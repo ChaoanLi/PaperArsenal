@@ -1,0 +1,48 @@
+Central Limit Theorem
+Law of Large Numbers
+Strong Law of Large Numbers
+Weak Law of Large Numbers
+Reproducing Kernel Hilbert Space
+Reproducing Kernel Hilbert Spaces
+Gaussian Process
+Gaussian Processes
+Gaussian Process Regression
+Kernel Ridge Regression
+Support Vector Machine
+Support Vector Machines
+False Discovery Rate
+False Discovery Proportion
+Family-Wise Error Rate
+Positive Regression Dependence
+Empirical Bayes
+Markov Chain Monte Carlo
+Sequential Monte Carlo
+Stochastic Gradient Descent
+Ordinary Least Squares
+Generalized Least Squares
+Penalized Least Squares
+Generalized Cross-Validation
+Cross-Validation
+Maximum Likelihood Estimator
+Maximum Likelihood Estimation
+Minimum Mean Squared Error
+Mean Squared Error
+Integrated Squared Error
+Root Mean Squared Error
+Uncertainty Quantification
+Bayesian Optimization
+Latin Hypercube Design
+Latin Hypercube Sampling
+Analysis of Variance
+Principal Component Analysis
+Functional Data Analysis
+Kolmogorov-Arnold Network
+Kolmogorov-Arnold Networks
+Multi-Layer Perceptron
+Implicit Function Theorem
+Inverse Function Theorem
+Dominated Convergence Theorem
+Monotone Convergence Theorem
+Sobolev Embedding Theorem
+Continuous Mapping Theorem
+ Social Relations Model

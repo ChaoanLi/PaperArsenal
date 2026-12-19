@@ -1,0 +1,46 @@
+# Institution-neutral HPC profile for Lustre/DDN parallel scratch + Pyxis/Enroot + strict $HOME quotas
+profile_name = "hpc-lustre-enroot"
+description = "DGX/GPU Slurm cluster with tight backed-up $HOME (10 GB / 10k inodes), fast unbacked-up Lustre $SCRATCH, Pyxis/Enroot .sqfs containers, and FairShare QoS ledger."
+
+[storage]
+home_env = "HOME"
+scratch_env = "SCRATCH"
+project_scratch_root = "/scratch/project"
+tmpdir_env = "TMPDIR"
+home_quota_gb = 10.0
+home_inode_limit = 10000
+home_budget_gb = 1.5
+home_budget_inodes = 2500
+scratch_quota_gb = 1024.0
+scratch_inode_limit = 5000000
+scratch_backed_up = false
+quota_warn_pct = 70.0
+quota_soft_stop_pct = 85.0
+quota_hard_stop_pct = 90.0
+quarantine_days = 14
+quota_cmd = "showquota"
+lustre_find_cmd = "lfs"
+
+[containers]
+runtime = "enroot-pyxis"
+cache_relpath = "enroot/cache"
+data_relpath = "enroot/data"
+images_relpath = "containers"
+use_node_tmpdir_runtime = true
+
+[slurm]
+login_host_regex = "^(login| head|gateway|front|vis-login)"
+helper_qos = "low"
+exploratory_qos = "low"
+standard_qos = "standard"
+deadline_qos = "high"
+startup_qos = "startup"
+max_walltime_hours = 48.0
+default_job_hours = 47.5
+pre_timeout_signal_seconds = 600
+max_submit_jobs_default = 200
+submit_headroom_pct = 20.0
+startup_max_gpus = 40
+startup_gpu_hour_cap = 970.0
+tier2_max_gpus_per_job = 240
+tier3_max_gpus_per_job = 720

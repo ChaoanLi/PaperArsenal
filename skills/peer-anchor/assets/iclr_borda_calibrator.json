@@ -1,0 +1,14 @@
+{
+  "calibrator_id": "openreview_borda_prior_odds_v1",
+  "source_venue": "ICLR",
+  "source_base_rate": 0.318,
+  "intercept": -2.42,
+  "slope_borda": 3.35,
+  "validation_provenance": {
+    "dataset": "OpenReview ICLR 2023-2025 out-of-fold symmetric Borda benchmark (adapted from mikutyan4/P-Accept MIT)",
+    "n_validation": 200,
+    "roc_auc": 0.778,
+    "ece": 0.042,
+    "note": "Valid ONLY for Tier C one-shot ML conferences with comparable OpenReview review protocols. Never extrapolated as calibrated probability for journals or grants."
+  }
+}

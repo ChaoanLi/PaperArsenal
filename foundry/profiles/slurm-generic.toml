@@ -1,0 +1,46 @@
+# Generic university/lab Slurm cluster profile
+profile_name = "slurm-generic"
+description = "Standard NFS/GPFS Slurm cluster with Apptainer/uv environments and GPU partitions."
+
+[storage]
+home_env = "HOME"
+scratch_env = "SCRATCH"
+project_scratch_root = ""
+tmpdir_env = "TMPDIR"
+home_quota_gb = 50.0
+home_inode_limit = 100000
+home_budget_gb = 5.0
+home_budget_inodes = 15000
+scratch_quota_gb = 2048.0
+scratch_inode_limit = 1000000
+scratch_backed_up = false
+quota_warn_pct = 75.0
+quota_soft_stop_pct = 88.0
+quota_hard_stop_pct = 93.0
+quarantine_days = 14
+quota_cmd = "quota"
+lustre_find_cmd = ""
+
+[containers]
+runtime = "apptainer"
+cache_relpath = "apptainer/cache"
+data_relpath = "apptainer/tmp"
+images_relpath = "containers"
+use_node_tmpdir_runtime = true
+
+[slurm]
+login_host_regex = "^(login|head|submit)"
+helper_qos = "normal"
+exploratory_qos = "normal"
+standard_qos = "normal"
+deadline_qos = "high"
+startup_qos = "normal"
+max_walltime_hours = 72.0
+default_job_hours = 71.5
+pre_timeout_signal_seconds = 600
+max_submit_jobs_default = 500
+submit_headroom_pct = 20.0
+startup_max_gpus = 64
+startup_gpu_hour_cap = 10000.0
+tier2_max_gpus_per_job = 128
+tier3_max_gpus_per_job = 512

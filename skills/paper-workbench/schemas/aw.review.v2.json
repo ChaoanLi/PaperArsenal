@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ChaoanLi/academic-writing/schemas/aw.review.v2.json",
+  "title": "Academic Writing Overhaul, Review & R&R Workbench Specification (aw.review/2)",
+  "type": "object",
+  "required": ["schema_version", "review_id", "mode", "sources", "proposals"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "enum": ["aw.review/1", "aw.review/2"] },
+    "review_id": { "type": "string", "minLength": 1 },
+    "project_id": { "type": "string" },
+    "archive_id": { "type": "string" },
+    "title": { "type": "string" },
+    "created_at": { "type": "string" },
+    "mode": {
+      "enum": [
+        "draft_review",
+        "pre_submit_overhaul",
+        "revise_and_resubmit",
+        "post_review_relaunch"
+      ]
+    },
+    "macros": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "crosswalk": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "git_commit": { "type": ["string", "null"] },
+          "eol": { "enum": ["lf", "crlf"] }
+        }
+      }
+    },
+    "comments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "reviewer", "verbatim"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "reviewer": { "type": "string" },
+          "verbatim": { "type": "string" },
+          "concern": { "type": "string" },
+          "severity": { "enum": ["blocker", "major", "minor", "editorial"] }
+        }
+      }
+    },
+    "proposals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "severity", "kind", "title", "why"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "revision": { "type": "integer", "minimum": 1, "default": 1 },
+          "category": {
+            "enum": [
+              "evidence_claims",
+              "math_proofs",
+              "structure",
+              "figures_tables",
+              "citations",
+              "prose"
+            ]
+          },
+          "severity": { "enum": ["blocker", "major", "minor", "polish"] },
+          "kind": {
+            "enum": [
+              "edit",
+              "triage",
+              "packaging_alternatives",
+              "structural_overhaul",
+              "experiment_redo"
+            ]
+          },
+          "title": { "type": "string", "minLength": 1 },
+          "target_label": { "type": "string" },
+          "addresses": { "type": "array", "items": { "type": "string" } },
+          "rule_ids": { "type": "array", "items": { "type": "string" } },
+          "why": { "type": "string", "minLength": 1 },
+          "evidence_basis": { "type": "string" },
+          "consequences": { "type": "array", "items": { "type": "string" } },
+          "requires": { "type": "array", "items": { "type": "string" } },
+          "conflicts": { "type": "array", "items": { "type": "string" } },
+          "reply_draft": { "type": "string" },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "label", "replacement"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "label": { "type": "string", "minLength": 1 },
+                "angle": { "type": "string" },
+                "replacement": { "type": "string" },
+                "declared_deltas": { "type": "object", "additionalProperties": true }
+              }
+            }
+          },
+          "structural_plan": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "experiment_plan": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "risk": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "touches_math": { "type": "boolean" },
+              "touches_numbers": { "type": "boolean" },
+              "touches_protected": { "type": "boolean" }
+            }
+          },
+          "declared_deltas": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["path", "anchor", "replacement"],
+              "additionalProperties": false,
+              "properties": {
+                "path": { "type": "string", "minLength": 1 },
+                "section_hint": { "type": "string" },
+                "line_hint": { "type": "integer", "minimum": 1 },
+                "anchor": {
+                  "type": "object",
+                  "required": ["before", "target", "after"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "before": { "type": "string" },
+                    "target": { "type": "string", "minLength": 1 },
+                    "after": { "type": "string" }
+                  }
+                },
+                "replacement": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

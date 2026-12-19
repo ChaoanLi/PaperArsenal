@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ChaoanLi/academic-writing/schemas/aw.decisions.v1.json",
+  "title": "Academic Writing Author Decision Export (aw.decisions/1)",
+  "type": "object",
+  "required": ["schema_version", "review_id", "review_sha256", "decisions"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "aw.decisions/1" },
+    "review_id": { "type": "string", "minLength": 1 },
+    "review_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "exported_at": { "type": "string" },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["proposal_id", "verdict"],
+        "additionalProperties": false,
+        "properties": {
+          "proposal_id": { "type": "string", "minLength": 1 },
+          "proposal_revision": { "type": "integer", "minimum": 1 },
+          "verdict": { "enum": ["accept", "reject", "defer", "pending"] },
+          "selected_alternative": { "type": ["string", "null"] },
+          "custom_replacement": { "type": ["string", "null"] },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  }
+}

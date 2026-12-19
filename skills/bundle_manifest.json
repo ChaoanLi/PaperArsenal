@@ -1,0 +1,111 @@
+{
+  "file_hashes": {
+    "academic-writing": {
+      "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
+      "SKILL.md": "9cbb2bdf5d6ea7a43ffd14eab32bdb2b021ae837e2536e482084ea41b54d06d2",
+      "assets/profiles.json": "7deb276ea0064ff263914705c10757cfaae0fda2dac47a32e8fce25a4b70fd07",
+      "assets/standard-terms.txt": "dd7d1425cc0c7181af8b329ca85c89a8d797b963941db0a5143628efe8ac9a1b",
+      "references/editorial-principles.md": "d147532f394239ee2837b7b6bccaa4df32558e0900fd28654b0f9f97639fe3d7",
+      "references/figures-and-tables.md": "64742fb4e174b04876868bf6de23696d7dbe474d3d4918c613db397c2a9822fb",
+      "references/mathematical-exposition.md": "8a7b3bd55bf2166e25a3a176c4b7f05d9907b9c21a2063835187b2e8f7e89c7b",
+      "references/structural-triage.md": "336873f39efe8ac8e65dee76f0175bd8cecaff68ff3cce2d1530dde07f3291bd",
+      "references/style-calibration.md": "1512bfc688a10ed7cea6c47626ffc1adacf155f6eace70f48dde588a2337fc8e",
+      "references/venue-and-register.md": "c8e7c9ac46933aa40dd900c017dc849fd6be9b4ebd9b9f439c6f193894008542",
+      "scripts/audit_manuscript.py": "90103fbb99c3586e95fa5f0f391a7655a48af8508a405aa8676eb12cfa8336be",
+      "scripts/aw_lint/__init__.py": "0763caf39b9f1fe0f1103f22962a8ccb6fc3c119ecd9529214d0a257d090dd52",
+      "scripts/aw_lint/craft_layers.py": "6d5d392d9018e91bcd0aa3903cf6cfa0bcbea94dd2d2f63e34554b072b8f2aa2",
+      "scripts/aw_lint/evidence.py": "2b73f5e1d82acb01efd2e2d15b958f6fc4988e4457be427853c7aaa7d859159a",
+      "scripts/aw_lint/lexer.py": "0aa8fd37ce01ab3b2ba5c06bd854f54268b8e75293eae741f32243b820d7de5e",
+      "scripts/aw_lint/overhaul.py": "d387667f834a393e7534f35ea57c507ba1af8b25068415144b445cbd121c43f5",
+      "scripts/aw_lint/profiles.py": "a7baf5ec2d9116c6937ad3d8d9158f9dcbf046f03510e18d7b88dbac33f2ab3c",
+      "scripts/aw_lint/ratchet.py": "a39acfcb241f85a9db05fbf4a24bb0b6bf8baef6073d261377c4f2ebb91b31ea",
+      "scripts/aw_lint/rules.py": "9d7304c3f7a6a1a4588eb732ff3803f476271649844b74a499a899865cee0090",
+      "scripts/aw_lint/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30"
+    },
+    "code-release": {
+      "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
+      "SKILL.md": "127786b61386adc6180223b4ad9258c0c83dee5ee1275addfec39b02a0be925a",
+      "references/reproducibility-profiles.md": "1126ad7a38ce2e1070c41cbb4b795539f9389e57e3efe72e2cce4a06006d23d8",
+      "scripts/anonymize_code.py": "42511019039ad88ebc95edf65a9e317699d0d1963387647ad8a537fb7e5a4115",
+      "scripts/release_audit.py": "bcfddc79eb7b6c574c90ef0f9e66ea157a08bb55c0aefb2ac4aadf74729dc9bb"
+    },
+    "paper-rigor": {
+      "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
+      "SKILL.md": "fd6a3fed226f543805c137712c85ab6cb26e25f204a997bc77d807662219418c",
+      "references/scientific-checks.md": "752526dd6bccb40d3a28893ea4c841b03ad522545e61eb48bbb46f14b2efffb7",
+      "scripts/_vendor/aw_lint/__init__.py": "0763caf39b9f1fe0f1103f22962a8ccb6fc3c119ecd9529214d0a257d090dd52",
+      "scripts/_vendor/aw_lint/_assets/profiles.json": "7deb276ea0064ff263914705c10757cfaae0fda2dac47a32e8fce25a4b70fd07",
+      "scripts/_vendor/aw_lint/_assets/standard-terms.txt": "dd7d1425cc0c7181af8b329ca85c89a8d797b963941db0a5143628efe8ac9a1b",
+      "scripts/_vendor/aw_lint/craft_layers.py": "6d5d392d9018e91bcd0aa3903cf6cfa0bcbea94dd2d2f63e34554b072b8f2aa2",
+      "scripts/_vendor/aw_lint/evidence.py": "2b73f5e1d82acb01efd2e2d15b958f6fc4988e4457be427853c7aaa7d859159a",
+      "scripts/_vendor/aw_lint/lexer.py": "0aa8fd37ce01ab3b2ba5c06bd854f54268b8e75293eae741f32243b820d7de5e",
+      "scripts/_vendor/aw_lint/overhaul.py": "d387667f834a393e7534f35ea57c507ba1af8b25068415144b445cbd121c43f5",
+      "scripts/_vendor/aw_lint/profiles.py": "a7baf5ec2d9116c6937ad3d8d9158f9dcbf046f03510e18d7b88dbac33f2ab3c",
+      "scripts/_vendor/aw_lint/ratchet.py": "a39acfcb241f85a9db05fbf4a24bb0b6bf8baef6073d261377c4f2ebb91b31ea",
+      "scripts/_vendor/aw_lint/rules.py": "9d7304c3f7a6a1a4588eb732ff3803f476271649844b74a499a899865cee0090",
+      "scripts/_vendor/aw_lint/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30",
+      "scripts/number_trace.py": "55a052167192c851482f4d12ffc0f33beca9ce62d2af173c7e8117013550f350"
+    },
+    "paper-workbench": {
+      "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
+      "SKILL.md": "98ec7d5c9d9e7122a0af2fe975b90d227dcc37a4e9e43a48c610a5b5a6106847",
+      "references/rr-workflow.md": "339a8ede33b257abcab46c68a57d8d4ff27cc8f0677fae46cfb075ad11589747",
+      "schemas/aw.decisions.v1.json": "975b42c98406677923c55eb049a806186cc358ed502ad982283ce5c06d096d6b",
+      "schemas/aw.review.v1.json": "75a5b787d6131d0549c18485420a8943fba0ed4e143f4277b2473f1cd220e136",
+      "schemas/aw.review.v2.json": "fe44e42d9203c8e1ab201ac7cda15a3f36a2ce35a719dd6e70269ce472dd33c5",
+      "scripts/_vendor/aw_lint/__init__.py": "0763caf39b9f1fe0f1103f22962a8ccb6fc3c119ecd9529214d0a257d090dd52",
+      "scripts/_vendor/aw_lint/_assets/profiles.json": "7deb276ea0064ff263914705c10757cfaae0fda2dac47a32e8fce25a4b70fd07",
+      "scripts/_vendor/aw_lint/_assets/standard-terms.txt": "dd7d1425cc0c7181af8b329ca85c89a8d797b963941db0a5143628efe8ac9a1b",
+      "scripts/_vendor/aw_lint/craft_layers.py": "6d5d392d9018e91bcd0aa3903cf6cfa0bcbea94dd2d2f63e34554b072b8f2aa2",
+      "scripts/_vendor/aw_lint/evidence.py": "2b73f5e1d82acb01efd2e2d15b958f6fc4988e4457be427853c7aaa7d859159a",
+      "scripts/_vendor/aw_lint/lexer.py": "0aa8fd37ce01ab3b2ba5c06bd854f54268b8e75293eae741f32243b820d7de5e",
+      "scripts/_vendor/aw_lint/overhaul.py": "d387667f834a393e7534f35ea57c507ba1af8b25068415144b445cbd121c43f5",
+      "scripts/_vendor/aw_lint/profiles.py": "a7baf5ec2d9116c6937ad3d8d9158f9dcbf046f03510e18d7b88dbac33f2ab3c",
+      "scripts/_vendor/aw_lint/ratchet.py": "a39acfcb241f85a9db05fbf4a24bb0b6bf8baef6073d261377c4f2ebb91b31ea",
+      "scripts/_vendor/aw_lint/rules.py": "9d7304c3f7a6a1a4588eb732ff3803f476271649844b74a499a899865cee0090",
+      "scripts/_vendor/aw_lint/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30",
+      "scripts/apply_decisions.py": "c724b746531b26e89360c19896be7c09f687df4df7ac751af96e2de54a192585",
+      "scripts/build_review_html.py": "05d7a4a97108445e42180f8777c2fbb9adf3f2c25093b4aa9946be8d7e0e9926",
+      "scripts/latexdiff_runner.py": "e01a8e3cd47a014a53f40cdf438f305cf0d6c7fd605e2533ccb9b045152c5975",
+      "scripts/validate_html.py": "c88352594e29176819e96b12ec3b5bd2cdead07853547b3e0f49160d9787e1c9"
+    },
+    "peer-anchor": {
+      "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
+      "SKILL.md": "9a90c72daa0f78da57d4695ba98dbec83e5fed117f6ea512b26540f009acff51",
+      "assets/iclr_borda_calibrator.json": "a6080a4b832e52d02854cbb35a8261445e74ac4484e6ac44006b289830849aa8",
+      "assets/venues.json": "aad016b357e3027dd9af41f373f41968c8b989cbcf7586aefbf8ed5aa5c1d4f8",
+      "references/venue-taste-guide.md": "e9398d3b669edbfbabae538c0ee26f126747605fbf5a2a2e169c9b581b587f12",
+      "scripts/pa_core/__init__.py": "ed98427d3d5bf6f6c4376865ad013deffcc6c502d89a4943b567be15e1316c82",
+      "scripts/pa_core/blinding.py": "65b4880e07bf61d82ecaf3514fc0b69ac31ca6b6667b9e3525055e3d4b3832a6",
+      "scripts/pa_core/broker.py": "09b340de3fa3bb0775139a9ed7ccd6dda989d38aac53bb2a18afd2e427875c79",
+      "scripts/pa_core/dashboard.py": "6aa1a4161b7cb3174f1922647cb0dbe878c575ef65beb7df27ccbbbd48309340",
+      "scripts/pa_core/fetchers.py": "cc82728b729043d733cd7957e78b421f93660cd2ea185bcc7330c67a10783039",
+      "scripts/pa_core/overhaul_gate.py": "ccc5b3f88ff1235c2605793c536f4e02bf073fdd0ce2db15caebf995ff906458",
+      "scripts/pa_core/routing_and_voice.py": "2cb2ad1b004ed15a6535fdbacd7759085acc33f4c5bfcd93ce1d99b8439ddf31",
+      "scripts/pa_core/similarity.py": "d5a24d17317b4b31e841b049f95a8e35923a7c6a482c861430657321c4ef5bb0",
+      "scripts/pa_core/stats.py": "7beef105861904b99b511547fb0bf6ec7834a4d722f9704b88af6cd723950244",
+      "scripts/pa_core/taste_card.py": "81ba813e56c019896b08296180815907e2573dc23dcb83dcea6478448996f14a",
+      "scripts/pa_core/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30",
+      "scripts/pa_core/venues.py": "cd3946fd0fcbf691e1cf8b88a71bd50ace4ae102ae7098a31f05e7422760e764",
+      "scripts/peer_anchor_cli.py": "4bcfe32a4806eb3b0c04b414de4c1849a1e7eb9b097c7fed2ad17dca16b4c6e5"
+    },
+    "research-foundry": {
+      "SKILL.md": "5dd189c9d772adfc5aba5bad158c8a8d198289ff9e08aa8b8ee7977d05a5590c"
+    }
+  },
+  "license": "MIT",
+  "schema_version": "foundry.skill_bundle/2.0",
+  "skills": [
+    "research-foundry",
+    "academic-writing",
+    "paper-workbench",
+    "paper-rigor",
+    "code-release",
+    "peer-anchor"
+  ],
+  "skills_count": 6,
+  "upstream_commits": {
+    "academic-writing": "fa57ef6ed75a",
+    "peer-anchor": "e46f6c79881c"
+  }
+}

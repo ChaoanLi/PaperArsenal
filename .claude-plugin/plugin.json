@@ -1,0 +1,21 @@
+{
+  "name": "research-foundry",
+  "description": "Autonomous research, paper production & lifecycle revision engine: idea kill-tests, Cardiff 6-file full-text evidence matrix, 3-vendor blind verification, Lean 4 & anti-mathiness gates, peer .tex & Kaiming-He visual craft, 5-mode R&R overhauls, PI briefings, and Slurm/HPC guardrails.",
+  "version": "2.0.0",
+  "author": {
+    "name": "Chaoan Li"
+  },
+  "homepage": "https://github.com/ChaoanLi/research-foundry",
+  "repository": "https://github.com/ChaoanLi/research-foundry",
+  "license": "MIT",
+  "keywords": [
+    "autonomous-research",
+    "slurm",
+    "hpc",
+    "academic-writing",
+    "peer-review",
+    "citation-verification",
+    "scientific-visualization",
+    "reproducibility"
+  ]
+}

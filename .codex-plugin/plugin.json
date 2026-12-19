@@ -1,0 +1,11 @@
+{
+  "name": "research-foundry",
+  "version": "2.0.0",
+  "description": "Autonomous research, paper production & lifecycle revision engine: Cardiff 6-file evidence matrix, 3-vendor blind verification, Lean 4 & anti-mathiness gates, peer .tex & Kaiming-He visual craft, 5-mode R&R overhauls, PI briefings, and Slurm/HPC guardrails.",
+  "author": {
+    "name": "Chaoan Li"
+  },
+  "homepage": "https://github.com/ChaoanLi/research-foundry",
+  "repository": "https://github.com/ChaoanLi/research-foundry",
+  "license": "MIT"
+}

@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use research-foundry in your research workflow, please cite it as below."
+title: "research-foundry: Autonomous Research, Multi-Model Verification, and Manuscript Acceptance Engine"
+version: 2.0.0
+date-released: "2026-12-19"
+license: MIT
+authors:
+  - family-names: Li
+    given-names: Chaoan
+repository-code: "https://github.com/ChaoanLi/research-foundry"
+url: "https://github.com/ChaoanLi/research-foundry"

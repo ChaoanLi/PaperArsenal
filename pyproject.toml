@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "research-foundry"
+version = "2.0.0"
+description = "Autonomous research, 3-vendor verification, and manuscript acceptance engine with anti-amnesia Work-Beads, anti-Goodhart editorial governance, 100% full-text citations, Kaiming-He/Wilke visuals, Lean 4 axiom checks, PI interactive briefings, and HPC Slurm/storage guardrails."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Chaoan Li", email = "cali@mail.bnu.edu.cn" }]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+foundry = "foundry.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["foundry*"]
+
+[tool.setuptools.package-data]
+foundry = ["profiles/*.toml", "contracts/*.jsonl", "_bundled_skills/*.json", "_bundled_skills/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
