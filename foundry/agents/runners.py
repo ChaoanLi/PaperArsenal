@@ -189,17 +189,40 @@ def invoke_headless_vendor_agent(
             summary=f"OS error invoking {role}: {exc}",
         )
 
-    combined_err = (proc.stderr or "").lower()
+    combined_err = f"{proc.stderr or ''}\n{proc.stdout or ''}".lower()
     if proc.returncode != 0:
         is_quota_or_auth = any(
-            tok in combined_err for tok in ("quota", "rate limit", "unauthorized", "401", "429", "network", "connection")
+            tok in combined_err
+            for tok in (
+                "quota",
+                "rate limit",
+                "rate_limit",
+                "usage limit",
+                "hit your limit",
+                "credit balance",
+                "insufficient_quota",
+                "too many requests",
+                "overloaded",
+                "capacity",
+                "billing",
+                "unauthorized",
+                "401",
+                "429",
+                "502",
+                "503",
+                "504",
+                "network",
+                "connection",
+            )
         )
+        detail = ((proc.stderr or "").strip() or (proc.stdout or "").strip())[:180]
+        sum_msg = f"{role} exited with code {proc.returncode}" + (f": {detail}" if detail else ".")
         return GateResult(
             gate_name=f"agent_{role}",
             status="BLOCKED" if is_quota_or_auth else "FAIL",
-            summary=f"{role} exited with code {proc.returncode}.",
-            evidence={"stderr": (proc.stderr or "")[:600]},
-            remediation="Reconnect API credentials / check compute-node egress before resuming autopilot.",
+            summary=sum_msg,
+            evidence={"stderr": (proc.stderr or "")[:600], "stdout_tail": (proc.stdout or "")[-600:]},
+            remediation="Reconnect API credentials / wait for quota reset / check compute-node egress before resuming autopilot.",
         )
 
     text_out = (
@@ -208,18 +231,28 @@ def invoke_headless_vendor_agent(
         else (proc.stdout or "")
     )
     if role == "carbon":
+        raw_stream = text_out
         try:
-            events = [json.loads(line) for line in text_out.splitlines() if line.strip()]
+            events = [json.loads(line) for line in raw_stream.splitlines() if line.strip()]
             models = [e["init"]["model"] for e in events if e["event"] == "init"]
             result = events[-1]["result"]
             if models != [c.carbon_model] or result["status"] != "SUCCESS":
                 raise ValueError
-            text_out = result["response"]
-            if not isinstance(text_out, str):
+            resp_val = result["response"]
+            if not isinstance(resp_val, str):
                 raise TypeError
+            text_out = resp_val
         except (ValueError, TypeError, IndexError, KeyError):
-            return GateResult(gate_name="agent_carbon", status="FAIL",
-                              summary="Invalid agy stream, unsuccessful result or unexpected model.")
+            low_stream = raw_stream.lower()
+            stream_quota = any(
+                tok in low_stream for tok in ("quota", "rate limit", "rate_limit", "429", "overloaded", "capacity", "resource_exhausted")
+            )
+            return GateResult(
+                gate_name="agent_carbon",
+                status="BLOCKED" if stream_quota else "FAIL",
+                summary="Invalid agy stream, unsuccessful result or unexpected model.",
+                evidence={"stdout_tail": raw_stream[-600:]},
+            )
     if not text_out.strip():
         return GateResult(
             gate_name=f"agent_{role}",
@@ -381,16 +414,39 @@ def invoke_workspace_executor_agent(
             summary=f"Blocked escaping symlink(s) created in trial worktree: {escapes}",
         )
 
-    combined_err = (proc.stderr or "").lower()
+    combined_err = f"{proc.stderr or ''}\n{proc.stdout or ''}".lower()
     if proc.returncode != 0:
         is_quota_or_auth = any(
-            tok in combined_err for tok in ("quota", "rate limit", "unauthorized", "401", "429", "network", "connection")
+            tok in combined_err
+            for tok in (
+                "quota",
+                "rate limit",
+                "rate_limit",
+                "usage limit",
+                "hit your limit",
+                "credit balance",
+                "insufficient_quota",
+                "too many requests",
+                "overloaded",
+                "capacity",
+                "billing",
+                "unauthorized",
+                "401",
+                "429",
+                "502",
+                "503",
+                "504",
+                "network",
+                "connection",
+            )
         )
+        detail = ((proc.stderr or "").strip() or (proc.stdout or "").strip())[:180]
+        sum_msg = f"{role} executor exited with code {proc.returncode}" + (f": {detail}" if detail else ".")
         return GateResult(
             gate_name=f"executor_{role}",
             status="BLOCKED" if is_quota_or_auth else "FAIL",
-            summary=f"{role} executor exited with code {proc.returncode}.",
-            evidence={"stderr": (proc.stderr or "")[:600]},
+            summary=sum_msg,
+            evidence={"stderr": (proc.stderr or "")[:600], "stdout_tail": (proc.stdout or "")[-600:]},
         )
 
     text_out = (
@@ -399,20 +455,27 @@ def invoke_workspace_executor_agent(
         else (proc.stdout or "")
     )
     if role == "carbon":
+        raw_stream = text_out
         try:
-            events = [json.loads(line) for line in text_out.splitlines() if line.strip()]
+            events = [json.loads(line) for line in raw_stream.splitlines() if line.strip()]
             models = [e["init"]["model"] for e in events if e["event"] == "init"]
             result = events[-1]["result"]
             if models != [c.carbon_model] or result["status"] != "SUCCESS":
                 raise ValueError
-            text_out = result["response"]
-            if not isinstance(text_out, str):
+            resp_val = result["response"]
+            if not isinstance(resp_val, str):
                 raise TypeError
+            text_out = resp_val
         except (ValueError, TypeError, IndexError, KeyError):
+            low_stream = raw_stream.lower()
+            stream_quota = any(
+                tok in low_stream for tok in ("quota", "rate limit", "rate_limit", "429", "overloaded", "capacity", "resource_exhausted")
+            )
             return GateResult(
                 gate_name="executor_carbon",
-                status="FAIL",
+                status="BLOCKED" if stream_quota else "FAIL",
                 summary="Invalid agy stream, unsuccessful result or unexpected model.",
+                evidence={"stdout_tail": raw_stream[-600:]},
             )
 
     return GateResult(

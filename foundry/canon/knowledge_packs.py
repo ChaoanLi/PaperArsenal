@@ -194,34 +194,15 @@ def summarize_peer_fingerprint_for_writer(peer_fp: dict[str, Any], venue: str) -
 
 
 def build_writer_canon_brief(stage: str, venue: str, project_dir: Path | None = None) -> str:
-    """Compile a positive, non-Goodhartable canon brief for the Writer agent (zero numeric quota leakage!)."""
+    """Compile a strictly ordered `T0 > T1 > T2`, task-filtered canon brief for the Writer agent (zero rule dilution!)."""
+    from foundry.canon.authority_hierarchy import compile_task_filtered_authority_brief
+
     user_exemplars = discover_project_exemplars(project_dir) if project_dir is not None else []
     peer_fp = discover_or_build_project_peer_fingerprint(project_dir, venue) if project_dir is not None else None
     peer_norms = summarize_peer_fingerprint_for_writer(peer_fp, venue) if peer_fp is not None else []
-
-    lines = [
-        f"# Canonical Craft Guidance (Target Venue: `{venue}` · Stage: `{stage}`)",
-        "Write and design like a confident senior scholar in this community. Do NOT optimize for artificial proxy counts;",
-        "never insert defensive disclaimers ('It is important to note that we do not claim...'); state scope positively once.",
-        "",
-    ]
-    if peer_norms:
-        lines.append(
-            f"## Priority 0 — Empirical Matched-Peer `.tex` Section Norms (Real `{venue}` Sources — Overrides Generic Guides!)"
-        )
-        for pn in peer_norms:
-            lines.append(f"- {pn}")
-        lines.append("")
-
-    if user_exemplars:
-        lines.append("## Priority 1 — PI-Curated & Downloaded Real Venue Exemplars (Study & Match Their Natural Rhythm)")
-        for ex in user_exemplars[:10]:
-            lines.append(f"- `{ex}`")
-        lines.append("")
-
-    lines.append("## Built-In Gold-Standard Authorities")
-    for group_key in ("exposition_and_proofs", "figures_and_tables", "discovery_and_positioning"):
-        for entry in CANONICAL_AUTHORITIES[group_key]:
-            lines.append(f"- **{entry['source']}**: {entry['core_rules']}")
-    lines.append("")
-    return "\n".join(lines)
+    return compile_task_filtered_authority_brief(
+        action_type=stage,
+        venue=venue,
+        peer_norms=peer_norms,
+        user_exemplars=user_exemplars,
+    )

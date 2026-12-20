@@ -338,10 +338,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev = sub.add_parser("revise", help="Parse AE & Referee decision letters with priority ranking & conflict detection")
     p_rev.add_argument("letter_file")
 
-    p_canon = sub.add_parser("canon", help="Emit positive non-Goodhartable writing/figure guidance (Tao, Z-Lab, He, Wilke + Priority-0 Peer .tex Norms)")
+    p_canon = sub.add_parser("canon", help="Emit strictly ordered T0>T1>T2 writing/figure hierarchy & run monotonic taste ratchet checks")
     p_canon.add_argument("--venue", default="ICML")
     p_canon.add_argument("--stage", default="stage5_peer_anchored_craft")
     p_canon.add_argument("--project-dir", default="")
+    p_canon.add_argument("--hierarchy", action="store_true", help="Emit full 5-tier backward-induction authority pyramid (`T0 > T1 > T2 > T3 > T4`)")
+    p_canon.add_argument("--ratchet-before", default="", help="Optional baseline `.tex` path for monotonic taste/style non-regression check")
+    p_canon.add_argument("--ratchet-after", default="", help="Optional candidate `.tex` path for monotonic taste/style non-regression check")
 
     p_ctex = sub.add_parser("calibrate-tex", help="Fetch/unpack K=5..10 matched peer arXiv .tex sources, compute 23-feature fingerprint & detect over-steering")
     p_ctex.add_argument("--peers-dir", required=True, help="Directory of peer .tex sources/archives (e.g. reviews/peers/tex_src)")
@@ -1066,7 +1069,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "canon":
+        from foundry.canon.authority_hierarchy import AUTHORITY_PYRAMID, verify_monotonic_style_and_taste_ratchet
+
         p_dir = Path(args.project_dir).resolve() if args.project_dir else None
+        if args.ratchet_before and args.ratchet_after:
+            bef = Path(args.ratchet_before).read_text(encoding="utf-8", errors="ignore")
+            aft = Path(args.ratchet_after).read_text(encoding="utf-8", errors="ignore")
+            res_r = verify_monotonic_style_and_taste_ratchet(bef, aft, venue=args.venue, project_dir=p_dir)
+            _print_out(res_r, as_json=True)
+            return 0 if res_r["passed"] else 2
+        if args.hierarchy:
+            _print_out({"precedence": "T0 > T1 > T2 > T3 > T4", "tiers": AUTHORITY_PYRAMID}, as_json=True)
+            return 0
         print(build_writer_canon_brief(args.stage, args.venue, project_dir=p_dir))
         return 0
 

@@ -42,7 +42,7 @@ _OPAQUE_SUPP_TITLE_RE = re.compile(
 )
 
 _FORMAL_ENV_RE = re.compile(
-    r"\\begin\s*\{\s*(?P<env>theorem|thm|lemma|lem|proposition|prop|corollary|cor|assumption|ass)\s*\}"
+    r"\\begin\s*\{\s*(?P<env>(?:theorem|thm|lemma|lem|proposition|prop|corollary|cor|assumption|ass)\*?)\s*\}"
     r"(?:\s*\[(?P<opt>[^\]]{1,120})\])?(?P<body>.*?)\\end\s*\{\s*(?P=env)\s*\}",
     re.I | re.S,
 )
@@ -250,7 +250,7 @@ def _build_supplement_navigator(
     theorems: list[dict[str, str]] = []
     for sec in main_sections:
         for fm in _FORMAL_ENV_RE.finditer(sec["body"]):
-            env = fm.group("env").lower()
+            env = fm.group("env").lower().rstrip("*")
             if env in {"assumption", "ass"}:
                 continue
             lbl_m = _LABEL_RE.search(fm.group("body"))
@@ -558,9 +558,10 @@ def _extract_math_diet_metrics(clean_tex: str) -> dict[str, Any]:
             if running > max_burst:
                 max_burst = running
 
-    # 2. Deep nested / high-arity multi-index script expressions
+    # 2. Deep nested / high-arity multi-index script expressions OUTSIDE locked formal theorem/assumption environments
+    prose_outside_theorems = _FORMAL_ENV_RE.sub(" ", main_no_proofs)
     deep_spans: list[str] = []
-    for mm in list(_INLINE_MATH_RE.finditer(main_no_proofs)) + list(_DISPLAY_BLOCK_RE.finditer(main_no_proofs)):
+    for mm in list(_INLINE_MATH_RE.finditer(prose_outside_theorems)) + list(_DISPLAY_BLOCK_RE.finditer(prose_outside_theorems)):
         raw_m = mm.group(0)
         exp_m = _expand_macros(raw_m, macros)
         if _DEEP_SCRIPT_RE.search(exp_m):
@@ -568,12 +569,15 @@ def _extract_math_diet_metrics(clean_tex: str) -> dict[str, Any]:
             if snippet not in deep_spans:
                 deep_spans.append(snippet)
 
-    # 3. Unbridged consecutive display-equation chains (>=3 displays in main body with <15 prose words between)
-    disp_matches = list(_DISPLAY_BLOCK_RE.finditer(main_no_proofs))
+    # 3. Unbridged consecutive display-equation chains OUTSIDE locked formal theorem/assumption environments
+    # NOTE: Use space-separated alphabetic words (no underscores!) so `_WORD_RE` (`\b[A-Za-z]{2,}\b`) counts 20 words >= 15!
+    theorem_barrier = " " + ("locked " * 20) + " "
+    prose_for_displays = _FORMAL_ENV_RE.sub(theorem_barrier, main_no_proofs)
+    disp_matches = list(_DISPLAY_BLOCK_RE.finditer(prose_for_displays))
     unbridged_chains = 0
     cur_chain = 1 if disp_matches else 0
     for i in range(len(disp_matches) - 1):
-        gap_txt = main_no_proofs[disp_matches[i].end() : disp_matches[i + 1].start()]
+        gap_txt = prose_for_displays[disp_matches[i].end() : disp_matches[i + 1].start()]
         gap_words = len(_WORD_RE.findall(gap_txt))
         if gap_words < 15:
             cur_chain += 1
@@ -587,7 +591,7 @@ def _extract_math_diet_metrics(clean_tex: str) -> dict[str, Any]:
     # 4. Theorem statement token load
     thm_loads: list[dict[str, Any]] = []
     for idx, fm in enumerate(_FORMAL_ENV_RE.finditer(main_seg), start=1):
-        env = fm.group("env").lower()
+        env = fm.group("env").lower().rstrip("*")
         if env in {"assumption", "ass"}:
             continue
         body_exp = _expand_macros(fm.group("body"), macros)
@@ -663,6 +667,10 @@ def audit_math_cognitive_load(tex_source: str, peer_tex_dir: Path | None = None)
     )
 
     prescriptions: list[dict[str, str]] = []
+    thm_lock_notice = (
+        "THEOREM LOCK: Keep every `\\begin{theorem|lemma|proposition|corollary|assumption}` block 100% byte-identical; "
+        "apply changes strictly in surrounding prose."
+    )
     if metrics["max_new_symbols_per_300_words"] > burst_ceiling:
         prescriptions.append(
             {
@@ -670,8 +678,8 @@ def audit_math_cognitive_load(tex_source: str, peer_tex_dir: Path | None = None)
                 "severity": "advisory",
                 "action": (
                     f"Peak 300-word window introduces {metrics['max_new_symbols_per_300_words']} new symbols "
-                    f"(benchmark ceiling: {burst_ceiling}). Defer auxiliary proof-only notation to the Appendix "
-                    "and define symbols immediately before first use rather than in an upfront symbol dump."
+                    f"(benchmark ceiling: {burst_ceiling}). Add a concise prose notation roadmap before first use and "
+                    f"defer proof-only scratch explanations to surrounding Appendix prose. ({thm_lock_notice})"
                 ),
             }
         )
@@ -681,9 +689,9 @@ def audit_math_cognitive_load(tex_source: str, peer_tex_dir: Path | None = None)
                 "code": "MATH_DEEP_MULTI_INDEX",
                 "severity": "advisory",
                 "action": (
-                    f"Found {metrics['deep_nested_script_count']} deeply nested/multi-index expressions "
-                    f"(e.g. {metrics['deep_nested_script_examples'][:2]}). Introduce named intermediate quantities "
-                    "or suppress fixed ambient parameters when clear from context (Terence Tao readability rule)."
+                    f"Found {metrics['deep_nested_script_count']} deeply nested multi-index prose expressions outside theorems "
+                    f"(e.g. {metrics['deep_nested_script_examples'][:2]}). Explain or alias multi-index intuition in surrounding "
+                    f"narrative prose (Terence Tao readability rule). ({thm_lock_notice})"
                 ),
             }
         )
@@ -694,8 +702,8 @@ def audit_math_cognitive_load(tex_source: str, peer_tex_dir: Path | None = None)
                 "severity": "advisory",
                 "action": (
                     f"Found {metrics['unbridged_display_chains']} main-body chain(s) of >=3 consecutive display blocks "
-                    "with <15 prose words between them. Add a one-sentence plain-English intuition bridge explaining "
-                    "what each step accomplishes (never inline displays just to game counts)."
+                    "with <15 prose words between them. Insert a one-sentence plain-English intuition bridge between displays "
+                    f"explaining what each step accomplishes. ({thm_lock_notice})"
                 ),
             }
         )
@@ -706,8 +714,8 @@ def audit_math_cognitive_load(tex_source: str, peer_tex_dir: Path | None = None)
                 "severity": "advisory",
                 "action": (
                     f"Heaviest main-body theorem reaches load {metrics['max_theorem_load']} (benchmark ceiling: {thm_ceiling}). "
-                    "Factor regularity conditions into a named Assumption environment, keep exact quantifiers intact, "
-                    "and follow the theorem with one plain-English sentence interpreting each term."
+                    "Add a short plain-English setup paragraph immediately BEFORE the theorem and a one-sentence term-by-term "
+                    f"Remark immediately AFTER the theorem so readers grasp every quantity effortlessly. ({thm_lock_notice})"
                 ),
             }
         )
@@ -731,7 +739,7 @@ def _extract_formal_math_signatures(tex_source: str) -> dict[str, dict[str, str]
     macros = _parse_zero_arg_macros(clean)
     sigs: dict[str, dict[str, str]] = {}
     for idx, fm in enumerate(_FORMAL_ENV_RE.finditer(clean), start=1):
-        env = fm.group("env").lower()
+        env = fm.group("env").lower().rstrip("*")
         canonical_env = {
             "thm": "theorem",
             "lem": "lemma",

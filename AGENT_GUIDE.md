@@ -2,7 +2,7 @@
 
 > **For AI agents (Claude Code, Codex CLI, Antigravity, Cursor, Copilot) reading this repository cold.**
 > If a human gave you the link `https://github.com/ChaoanLi/PaperArsenal` and asked you to set up, deploy, or manage their research workspace, **follow the 5-step Socratic Alignment Protocol below instead of forcing rigid directory rules or dumping 70 CLI flags.**
-> *(Human visitors: see [`README.md`](README.md), [`README.zh-CN.md`](README.zh-CN.md), or the live interactive showcase at [`https://chaoanli.github.io/PaperArsenal/`](https://chaoanli.github.io/PaperArsenal/).)*
+> *(Human visitors: see [`README.md`](README.md), [`README.zh-CN.md`](README.zh-CN.md), [`docs/AUTHORITY_HIERARCHY.md`](docs/AUTHORITY_HIERARCHY.md), or the live interactive showcase at [`https://chaoanli.com/PaperArsenal/`](https://chaoanli.com/PaperArsenal/).)*
 
 ---
 

@@ -8,7 +8,7 @@
 
 <br/>
 
-**[在线 `.tex` 论文核查工具](https://chaoanli.com/PaperArsenal/?lang=zh)** · **[Agent 接入协议 (`AGENT_GUIDE.md`)](AGENT_GUIDE.md)** · **[十支柱方法论与开源项目来源 (`DESIGN_PLAYBOOK`)](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md)** · **[完整命令手册](docs/CLI_REFERENCE.md)** · **[能力契约 (`CAPABILITIES.md`)](CAPABILITIES.md)** · **[English (`README.md`)](README.md)**
+**[在线 `.tex` 论文核查工具](https://chaoanli.com/PaperArsenal/?lang=zh)** · **[Agent 接入协议 (`AGENT_GUIDE.md`)](AGENT_GUIDE.md)** · **[五级信息权重与自主恢复 (`AUTHORITY_HIERARCHY`)](docs/AUTHORITY_HIERARCHY.md)** · **[十支柱方法论 (`DESIGN_PLAYBOOK`)](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md)** · **[命令手册](docs/CLI_REFERENCE.md)** · **[能力契约](CAPABILITIES.md)** · **[English (`README.md`)](README.md)**
 
 [![CI](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml/badge.svg)](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml)
 

@@ -8,7 +8,7 @@
 
 <br/>
 
-**[Online `.tex` Checker](https://chaoanli.com/PaperArsenal/)** · **[Agent Guide (`AGENT_GUIDE.md`)](AGENT_GUIDE.md)** · **[10-Pillar Methodology & References](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[Verified Capabilities](CAPABILITIES.md)** · **[Chinese Edition (`README.zh-CN.md`)](README.zh-CN.md)**
+**[Online `.tex` Checker](https://chaoanli.com/PaperArsenal/)** · **[Agent Guide (`AGENT_GUIDE.md`)](AGENT_GUIDE.md)** · **[5-Tier Authority & Recovery (`AUTHORITY_HIERARCHY`)](docs/AUTHORITY_HIERARCHY.md)** · **[10-Pillar Methodology](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[Capabilities](CAPABILITIES.md)** · **[Chinese Edition (`README.zh-CN.md`)](README.zh-CN.md)**
 
 [![CI](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml/badge.svg)](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml)
 

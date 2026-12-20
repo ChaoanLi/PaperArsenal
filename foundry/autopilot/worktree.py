@@ -12,13 +12,16 @@ Combines:
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import threading
 import time
 from typing import Any
 
@@ -139,11 +142,24 @@ def clone_worktree(src_worktree: Path, dst_worktree: Path) -> None:
         shutil.copy2(fp, target)
 
 
-def _run_git(repo_dir: Path, args: list[str]) -> subprocess.CompletedProcess[str] | None:
+_PROMOTION_LOCKS: dict[str, tuple[threading.RLock, list[int]]] = {}
+_PROMOTION_LOCKS_GUARD = threading.Lock()
+
+
+def _get_process_promotion_lock(lock_key: str) -> tuple[threading.RLock, list[int]]:
+    with _PROMOTION_LOCKS_GUARD:
+        entry = _PROMOTION_LOCKS.get(lock_key)
+        if entry is None:
+            entry = (threading.RLock(), [0])
+            _PROMOTION_LOCKS[lock_key] = entry
+        return entry
+
+
+def _run_git(repo_dir: Path, args: list[str], *, check_rc: bool = False) -> subprocess.CompletedProcess[str] | None:
     git_bin = shutil.which("git")
     if not git_bin:
         return None
-    return subprocess.run(
+    pr = subprocess.run(
         [git_bin, "-C", str(repo_dir), *args],
         capture_output=True,
         text=True,
@@ -152,6 +168,10 @@ def _run_git(repo_dir: Path, args: list[str]) -> subprocess.CompletedProcess[str
         timeout=25,
         check=False,
     )
+    if check_rc and pr.returncode != 0:
+        detail = (pr.stderr or pr.stdout or "").strip()[:300]
+        raise RuntimeError(f"Git operation {' '.join(args)!r} failed (rc={pr.returncode}): {detail}")
+    return pr
 
 
 def _sync_tree_into_git_repo(src_worktree: Path, git_repo: Path) -> None:
@@ -180,20 +200,118 @@ class AutoresearchGitRepo:
     def __init__(self, project_dir: Path) -> None:
         self.project_dir = project_dir.resolve()
         self.repo_dir = self.project_dir / ".foundry" / "autoresearch_repo"
+        self.lock_path = self.project_dir / ".foundry" / "promotion.lock"
+        self.pending_journal_path = self.project_dir / ".foundry" / "pending_git_promotion.json"
+
+    @contextlib.contextmanager
+    def promotion_lock(self):
+        """Re-entrant per-project mutex across threads and OS processes (`R17-01`)."""
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_key = str(self.lock_path.resolve())
+        rlock, depth_box = _get_process_promotion_lock(lock_key)
+        rlock.acquire()
+        fh = None
+        os_locked = False
+        try:
+            if depth_box[0] == 0:
+                fh = self.lock_path.open("a+b")
+                fh.seek(0, os.SEEK_END)
+                if fh.tell() == 0:
+                    fh.write(b"0")
+                    fh.flush()
+                if os.name == "nt":
+                    import msvcrt
+
+                    deadline = time.monotonic() + 60.0
+                    while True:
+                        try:
+                            fh.seek(0)
+                            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                            os_locked = True
+                            break
+                        except OSError:
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError(f"Timed out acquiring project promotion lock `{self.lock_path}`.")
+                            time.sleep(0.02)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                    os_locked = True
+            depth_box[0] += 1
+            yield
+        finally:
+            depth_box[0] = max(0, depth_box[0] - 1)
+            if depth_box[0] == 0 and fh is not None:
+                try:
+                    if os_locked:
+                        if os.name == "nt":
+                            import msvcrt
+
+                            fh.seek(0)
+                            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                        else:
+                            import fcntl
+
+                            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                finally:
+                    fh.close()
+            rlock.release()
+
+    def write_pending_promotion(
+        self,
+        *,
+        trial_epoch_id: str,
+        prev_git_full_sha: str,
+        expected_parent_epoch_id: str,
+    ) -> None:
+        self.pending_journal_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "trial_epoch_id": trial_epoch_id,
+            "prev_git_full_sha": prev_git_full_sha,
+            "expected_parent_epoch_id": expected_parent_epoch_id,
+            "recorded_at": time.time(),
+        }
+        tmp_p = self.pending_journal_path.with_suffix(".json.tmp")
+        tmp_p.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+        tmp_p.replace(self.pending_journal_path)
+
+    def read_pending_promotion(self) -> dict[str, Any] | None:
+        if not self.pending_journal_path.is_file():
+            return None
+        try:
+            obj = json.loads(self.pending_journal_path.read_text(encoding="utf-8"))
+            return obj if isinstance(obj, dict) else None
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def clear_pending_promotion(self) -> None:
+        try:
+            self.pending_journal_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _rev_parse(self, ref: str) -> str:
+        if (self.repo_dir / ".git").exists():
+            pr = _run_git(self.repo_dir, ["rev-parse", "--verify", "--quiet", ref], check_rc=False)
+            if pr is not None and pr.returncode == 0 and pr.stdout.strip():
+                return pr.stdout.strip()
+        return ""
 
     def ensure_initialized(self, seed_worktree: Path) -> str:
         """Initialize `autoresearch/incumbent` branch & `v0_seed` tag from `seed_worktree` if not yet present."""
-        self.repo_dir.mkdir(parents=True, exist_ok=True)
-        if not (self.repo_dir / ".git").exists():
-            _sync_tree_into_git_repo(seed_worktree, self.repo_dir)
-            if _run_git(self.repo_dir, ["init"]) is not None:
-                _run_git(self.repo_dir, ["config", "user.name", "foundry-autoresearch"])
-                _run_git(self.repo_dir, ["config", "user.email", "autoresearch@foundry.local"])
-                _run_git(self.repo_dir, ["checkout", "-B", "autoresearch/incumbent"])
-                _run_git(self.repo_dir, ["add", "-A"])
-                _run_git(self.repo_dir, ["commit", "--allow-empty", "-m", "seed(epoch_000_v0): immutable baseline"])
-                _run_git(self.repo_dir, ["tag", "-f", "v0_seed"])
-        return self.head_short_sha(fallback_dir=seed_worktree)
+        with self.promotion_lock():
+            self.repo_dir.mkdir(parents=True, exist_ok=True)
+            if not (self.repo_dir / ".git").exists():
+                _sync_tree_into_git_repo(seed_worktree, self.repo_dir)
+                if _run_git(self.repo_dir, ["init"], check_rc=True) is not None:
+                    _run_git(self.repo_dir, ["config", "user.name", "foundry-autoresearch"], check_rc=True)
+                    _run_git(self.repo_dir, ["config", "user.email", "autoresearch@foundry.local"], check_rc=True)
+                    _run_git(self.repo_dir, ["checkout", "-B", "autoresearch/incumbent"], check_rc=True)
+                    _run_git(self.repo_dir, ["add", "-A"], check_rc=True)
+                    _run_git(self.repo_dir, ["commit", "--allow-empty", "-m", "seed(epoch_000_v0): immutable baseline"], check_rc=True)
+                    _run_git(self.repo_dir, ["tag", "-f", "v0_seed"], check_rc=True)
+            return self.head_short_sha(fallback_dir=seed_worktree)
 
     def head_short_sha(self, fallback_dir: Path | None = None) -> str:
         if (self.repo_dir / ".git").exists():
@@ -203,24 +321,127 @@ class AutoresearchGitRepo:
         target = fallback_dir or self.repo_dir
         return compute_worktree_content_hash(target)[:7]
 
+    def head_full_sha(self) -> str:
+        return self._rev_parse("HEAD")
+
+    def rollback_tentative_commit(
+        self,
+        *,
+        target_sha: str,
+        expected_head_sha: str = "",
+        fallback_worktree: Path | None = None,
+        drop_epoch_tag: str = "",
+    ) -> str:
+        """Roll back a tentative `keep_commit` ONLY when this attempt still owns `HEAD` (`R17-01`)."""
+        with self.promotion_lock():
+            pending = self.read_pending_promotion()
+            if (self.repo_dir / ".git").exists():
+                cur_head = self.head_full_sha()
+                safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", drop_epoch_tag) if drop_epoch_tag else ""
+                tag_sha = self._rev_parse(f"refs/tags/{safe_tag}^{{commit}}") if safe_tag else ""
+                if expected_head_sha:
+                    owns_head = bool(target_sha and cur_head == expected_head_sha)
+                    if owns_head:
+                        _run_git(self.repo_dir, ["reset", "--hard", target_sha], check_rc=True)
+                        _run_git(self.repo_dir, ["clean", "-fdx"], check_rc=True)
+                    if safe_tag and (not tag_sha or tag_sha == expected_head_sha):
+                        _run_git(self.repo_dir, ["tag", "-d", safe_tag], check_rc=False)
+                else:
+                    pending_owns = bool(pending and str(pending.get("trial_epoch_id") or "") == drop_epoch_tag)
+                    subj_pr = _run_git(self.repo_dir, ["log", "-1", "--pretty=%s", "HEAD"], check_rc=False)
+                    head_subj = (subj_pr.stdout or "").strip() if (subj_pr is not None and subj_pr.returncode == 0) else ""
+                    head_positively_this_trial = bool(
+                        drop_epoch_tag
+                        and ((tag_sha and cur_head == tag_sha) or head_subj.startswith(f"keep({drop_epoch_tag}):"))
+                    )
+                    head_is_unmoved_target = bool(
+                        target_sha and cur_head == target_sha and (pending is None or pending_owns)
+                    )
+                    owns_head = bool(target_sha and (head_positively_this_trial or head_is_unmoved_target))
+                    if owns_head:
+                        _run_git(self.repo_dir, ["reset", "--hard", target_sha], check_rc=True)
+                        _run_git(self.repo_dir, ["clean", "-fdx"], check_rc=True)
+                    if safe_tag and tag_sha and (tag_sha != cur_head or head_positively_this_trial):
+                        _run_git(self.repo_dir, ["tag", "-d", safe_tag], check_rc=False)
+                if pending is None or str(pending.get("trial_epoch_id") or "") in {"", drop_epoch_tag}:
+                    self.clear_pending_promotion()
+            else:
+                if fallback_worktree is not None and self.repo_dir.exists():
+                    _sync_tree_into_git_repo(fallback_worktree, self.repo_dir)
+                self.clear_pending_promotion()
+            return self.head_short_sha(fallback_dir=fallback_worktree)
+
+    def reset_to_commit(
+        self,
+        target_sha: str,
+        fallback_worktree: Path | None = None,
+        drop_epoch_tag: str = "",
+        expected_head_sha: str = "",
+    ) -> str:
+        return self.rollback_tentative_commit(
+            target_sha=target_sha,
+            expected_head_sha=expected_head_sha,
+            fallback_worktree=fallback_worktree,
+            drop_epoch_tag=drop_epoch_tag,
+        )
+
+    def reconcile_with_incumbent(
+        self,
+        *,
+        authoritative_epoch_id: str,
+        authoritative_worktree: Path,
+        summary: str = "Reconciled authoritative SQLite incumbent",
+    ) -> str:
+        """Reconcile `autoresearch_repo` Git HEAD and tags to SQLite's authoritative `incumbent_epoch_id` on startup/step (`R17-01`)."""
+        with self.promotion_lock():
+            self.ensure_initialized(authoritative_worktree)
+            pending = self.read_pending_promotion()
+            auth_ep = str(authoritative_epoch_id or "epoch_000_v0").strip() or "epoch_000_v0"
+            auth_tag = "v0_seed" if auth_ep == "epoch_000_v0" else re.sub(r"[^A-Za-z0-9._-]+", "_", auth_ep)
+            if (self.repo_dir / ".git").exists():
+                auth_sha = self._rev_parse(f"refs/tags/{auth_tag}^{{commit}}")
+                cur_head = self.head_full_sha()
+                st_pr = _run_git(self.repo_dir, ["status", "--porcelain"], check_rc=False)
+                is_dirty = bool(st_pr is not None and st_pr.stdout.strip())
+                if auth_sha:
+                    if cur_head != auth_sha or is_dirty:
+                        _run_git(self.repo_dir, ["reset", "--hard", auth_sha], check_rc=True)
+                        _run_git(self.repo_dir, ["clean", "-fdx"], check_rc=True)
+                elif authoritative_worktree.is_dir():
+                    _sync_tree_into_git_repo(authoritative_worktree, self.repo_dir)
+                    _run_git(self.repo_dir, ["add", "-A"], check_rc=True)
+                    clean_msg = re.sub(r"[\r\n\t]+", " ", summary).strip()[:160]
+                    _run_git(self.repo_dir, ["commit", "--allow-empty", "-m", f"keep({auth_ep}): {clean_msg}"], check_rc=True)
+                    _run_git(self.repo_dir, ["tag", "-f", auth_tag], check_rc=True)
+                if pending and pending.get("trial_epoch_id") and str(pending["trial_epoch_id"]) != auth_ep:
+                    p_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", str(pending["trial_epoch_id"]))
+                    if p_tag != auth_tag:
+                        _run_git(self.repo_dir, ["tag", "-d", p_tag], check_rc=False)
+            elif authoritative_worktree.is_dir() and self.repo_dir.exists():
+                _sync_tree_into_git_repo(authoritative_worktree, self.repo_dir)
+            self.clear_pending_promotion()
+            return self.head_short_sha(fallback_dir=authoritative_worktree)
+
     def keep_commit(self, promoted_worktree: Path, epoch_id: str, summary: str) -> str:
-        """Commit a promoted candidate onto `autoresearch/incumbent` (`keep` in `karpathy/autoresearch`)."""
-        self.ensure_initialized(promoted_worktree)
-        _sync_tree_into_git_repo(promoted_worktree, self.repo_dir)
-        if (self.repo_dir / ".git").exists():
-            _run_git(self.repo_dir, ["add", "-A"])
-            clean_msg = re.sub(r"[\r\n\t]+", " ", summary).strip()[:160]
-            _run_git(self.repo_dir, ["commit", "--allow-empty", "-m", f"keep({epoch_id}): {clean_msg}"])
-            safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", epoch_id)
-            _run_git(self.repo_dir, ["tag", "-f", safe_tag])
-        return self.head_short_sha(fallback_dir=promoted_worktree)
+        """Commit a promoted candidate onto `autoresearch/incumbent` with strict return-code validation (`R17-01`)."""
+        with self.promotion_lock():
+            self.ensure_initialized(promoted_worktree)
+            _sync_tree_into_git_repo(promoted_worktree, self.repo_dir)
+            if (self.repo_dir / ".git").exists():
+                _run_git(self.repo_dir, ["add", "-A"], check_rc=True)
+                clean_msg = re.sub(r"[\r\n\t]+", " ", summary).strip()[:160]
+                _run_git(self.repo_dir, ["commit", "--allow-empty", "-m", f"keep({epoch_id}): {clean_msg}"], check_rc=True)
+                safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", epoch_id)
+                _run_git(self.repo_dir, ["tag", "-f", safe_tag], check_rc=True)
+            return self.head_short_sha(fallback_dir=promoted_worktree)
 
     def discard_reset(self) -> str:
-        """Hard-reset any unpromoted edits back to `autoresearch/incumbent` HEAD (`discard` in `karpathy/autoresearch`)."""
-        if (self.repo_dir / ".git").exists():
-            _run_git(self.repo_dir, ["reset", "--hard", "HEAD"])
-            _run_git(self.repo_dir, ["clean", "-fdx"])
-        return self.head_short_sha()
+        """Hard-reset any unpromoted edits back to `autoresearch/incumbent` HEAD under `promotion_lock`."""
+        with self.promotion_lock():
+            if (self.repo_dir / ".git").exists():
+                _run_git(self.repo_dir, ["reset", "--hard", "HEAD"], check_rc=True)
+                _run_git(self.repo_dir, ["clean", "-fdx"], check_rc=True)
+            return self.head_short_sha()
 
 
 def append_autoresearch_result_tsv(
@@ -361,54 +582,69 @@ def ensure_incumbent_seeded(
     project_id: str,
     project_dir: Path,
 ) -> dict[str, str]:
-    """Create immutable `epoch_000_v0` candidate worktree, initialize `AutoresearchGitRepo`, and log `seed` in `results.tsv`."""
+    """Create immutable `epoch_000_v0` candidate worktree atomically under `promotion_lock`, initialize `AutoresearchGitRepo`, and reconcile (`R18-01`/`R19-03`)."""
     p_dir = project_dir.resolve()
     seed_epoch = "epoch_000_v0"
     seed_wt = p_dir / ".foundry" / "candidates" / seed_epoch / "worktree"
 
-    first_time = not seed_wt.is_dir()
-    if first_time:
-        seed_wt.mkdir(parents=True, exist_ok=True)
-        for fp in sorted(p_dir.rglob("*")):
-            if fp.is_symlink() or not fp.is_file():
-                continue
-            try:
-                if not fp.resolve().is_relative_to(p_dir):
-                    continue
-                rel = fp.relative_to(p_dir)
-            except (OSError, ValueError):
-                continue
-            if any(part in _SEED_EXCLUDE_DIRS or part.startswith(".foundry_") for part in rel.parts):
-                continue
-            if fp.suffix.lower() not in _EDITABLE_SEED_SUFFIXES and fp.name not in {"LICENSE", "Makefile", "lean-toolchain"}:
-                continue
-            if fp.stat().st_size > _MAX_SEED_FILE_BYTES:
-                continue
-            dst = seed_wt / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(fp, dst)
-
     git_mgr = AutoresearchGitRepo(p_dir)
-    commit_sha = git_mgr.ensure_initialized(seed_wt)
-    if not (p_dir / ".foundry" / "results.tsv").is_file():
-        append_autoresearch_result_tsv(
-            p_dir,
-            commit_sha=commit_sha,
-            epoch_id=seed_epoch,
-            action_type="SEED_BASELINE",
-            must_fix_count=0,
-            review_score=0.0,
-            status="seed",
-            description="Immutable v0 baseline worktree seeded",
-        )
+    with git_mgr.promotion_lock():
+        if not seed_wt.is_dir():
+            seed_wt.parent.mkdir(parents=True, exist_ok=True)
+            tmp_seed_wt = seed_wt.parent / f".tmp_seed_{os.getpid()}_{threading.get_ident()}"
+            if tmp_seed_wt.exists():
+                shutil.rmtree(tmp_seed_wt, ignore_errors=True)
+            tmp_seed_wt.mkdir(parents=True, exist_ok=True)
+            try:
+                for fp in sorted(p_dir.rglob("*")):
+                    if fp.is_symlink() or not fp.is_file():
+                        continue
+                    try:
+                        if not fp.resolve().is_relative_to(p_dir):
+                            continue
+                        rel = fp.relative_to(p_dir)
+                    except (OSError, ValueError):
+                        continue
+                    if any(part in _SEED_EXCLUDE_DIRS or part.startswith(".foundry_") for part in rel.parts):
+                        continue
+                    if fp.suffix.lower() not in _EDITABLE_SEED_SUFFIXES and fp.name not in {"LICENSE", "Makefile", "lean-toolchain"}:
+                        continue
+                    if fp.stat().st_size > _MAX_SEED_FILE_BYTES:
+                        continue
+                    dst = tmp_seed_wt / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(fp, dst)
+                tmp_seed_wt.replace(seed_wt)
+            finally:
+                if tmp_seed_wt.exists():
+                    shutil.rmtree(tmp_seed_wt, ignore_errors=True)
 
-    seed_sha = compute_worktree_content_hash(seed_wt)
-    return ledger.seed_or_get_incumbent_pointer(
-        project_id=project_id,
-        seed_epoch_id=seed_epoch,
-        seed_content_sha256=seed_sha,
-        worktree_dir=str(seed_wt),
-    )
+        commit_sha = git_mgr.ensure_initialized(seed_wt)
+        if not (p_dir / ".foundry" / "results.tsv").is_file():
+            append_autoresearch_result_tsv(
+                p_dir,
+                commit_sha=commit_sha,
+                epoch_id=seed_epoch,
+                action_type="SEED_BASELINE",
+                must_fix_count=0,
+                review_score=0.0,
+                status="seed",
+                description="Immutable v0 baseline worktree seeded",
+            )
+
+        seed_sha = compute_worktree_content_hash(seed_wt)
+        inc_ptr = ledger.seed_or_get_incumbent_pointer(
+            project_id=project_id,
+            seed_epoch_id=seed_epoch,
+            seed_content_sha256=seed_sha,
+            worktree_dir=str(seed_wt),
+        )
+        auth_wt = Path(str(inc_ptr.get("worktree_dir") or seed_wt))
+        git_mgr.reconcile_with_incumbent(
+            authoritative_epoch_id=str(inc_ptr.get("incumbent_epoch_id") or seed_epoch),
+            authoritative_worktree=auth_wt if auth_wt.is_dir() else seed_wt,
+        )
+    return inc_ptr
 
 
 def locate_worktree_main_tex(worktree_dir: Path) -> Path | None:

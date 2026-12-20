@@ -157,7 +157,12 @@ WORK_STATE_LABELS: dict[str, tuple[str, str]] = {
     "IN_REVIEW_DUEL": ("In order-swapped blind A/B review", "正反换序双盲评审中"),
     "WAITING_SLURM": ("Waiting on cluster experiment job", "等待超算实验作业完成"),
     "WAITING_AGENTS": ("Waiting on external review model", "等待外部评审模型响应"),
+    "WAITING_QUOTA_RECOVERY": ("Waiting for model quota recovery (auto-resumes)", "等待模型额度恢复（恢复后自动继续原任务）"),
+    "ADVISE_ONLY": ("Read-only advise tier", "只读体检建议模式"),
+    "BUDGET_EXHAUSTED": ("Paused — configured call/GPU budget reached", "已达预设调用或算力上限"),
+    "BASELINE_DRIFT_HALTED": ("Paused — unexpected external edit on locked v0", "暂停：检测到原稿外部改动（待确认基线）"),
     "CONVERGED": ("Submission-ready (converged)", "已收敛达标（可准备投稿）"),
+    "CONVERGED_READY_FOR_PI": ("Submission-ready (converged)", "已收敛达标（可准备投稿）"),
     "SCOPE_LOCKED": ("Read-only layout monitoring", "仅版面只读监测"),
     "BLOCKED_NEEDS_PI": ("Paused — author decision needed", "暂停：需作者拍板确认"),
     "STALLED_NO_IMPROVEMENT": ("Paused — no further blind-win gain", "已达当前局部最优（暂停空转）"),
@@ -614,6 +619,16 @@ def compute_project_progress_and_history(
             slurm_note = " (incl. Slurm queue)" if slurm_pad else ""
             eta_display = f"~{low_min}-{high_min} min (~{est_rounds} revision round(s)){slurm_note}"
 
+    taste_echoes: list[dict[str, str]] = []
+    echo_fp = workspace_dir / ".foundry" / "taste_echo_log.jsonl"
+    if echo_fp.is_file():
+        for ln in echo_fp.read_text(encoding="utf-8", errors="ignore").splitlines()[-10:]:
+            if ln.strip():
+                try:
+                    taste_echoes.append(json.loads(ln))
+                except ValueError:
+                    pass
+
     return {
         "lang": ui_lang,
         "current_version": current_version,
@@ -636,6 +651,8 @@ def compute_project_progress_and_history(
         "milestones": milestones,
         "discarded_trials_total": discarded_total,
         "discarded_recent_reasons": discarded_reasons[-3:],
+        "taste_echo_events": taste_echoes[-3:],
+        "taste_echo_total": len(taste_echoes),
     }
 
 
@@ -676,6 +693,9 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 lines.append(f"         验证与提升：{ms['how_verified']}")
             if prog["discarded_trials_total"] > 0:
                 lines.append(f"    （另已自动拦截并回滚 {prog['discarded_trials_total']} 次未达标或退化修改，不污染主干）")
+            if prog.get("taste_echo_total", 0) > 0:
+                last_r = (prog.get("taste_echo_events") or [{}])[-1].get("rule_id", "T0")
+                lines.append(f"    （品味门禁回响：已累计拦截 {prog['taste_echo_total']} 次违反作者文风禁令的尝试，最近触发 `{last_r}`）")
         else:
             lines = [
                 f"=== {p['title']} (`{p['project_id']}` · {p['target_venue']}) ===",
@@ -693,6 +713,9 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 lines.append(f"         Verified: {ms['how_verified']}")
             if prog["discarded_trials_total"] > 0:
                 lines.append(f"    ({prog['discarded_trials_total']} regressive trial(s) automatically reverted in background)")
+            if prog.get("taste_echo_total", 0) > 0:
+                last_r = (prog.get("taste_echo_events") or [{}])[-1].get("rule_id", "T0")
+                lines.append(f"    (PI Taste Ratchet intercepted {prog['taste_echo_total']} style regression(s); latest: `{last_r}`)")
 
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
