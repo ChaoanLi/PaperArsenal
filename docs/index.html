@@ -1,1528 +1,251 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>PaperArsenal — LaTeX Manuscript Checker &amp; P(Accept) Tracker</title>
-<meta name="description" content="Check LaTeX manuscripts for arithmetic drift, broken references, venue structure mismatches, citation grammar, and AI prose tells. Track submission readiness % and venue-anchored P(Accept) across v0 -> v1 -> v2 revisions." />
-<link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>PaperArsenal · LaTeX checker</title>
+<meta name="description" content="Review percentages, cross-references and prose in a LaTeX file locally in your browser.">
+<link rel="icon" href="assets/logo-mark.svg">
 <style>
-  :root {
-    --paper: #f7f6f2;
-    --surface: #fcfbf8;
-    --code-bg: #f0efe9;
-    --ink: #252820;
-    --muted: #62695b;
-    --line: #dedfd5;
-    --line-strong: #c2c4b6;
-    --green: #2f5e41;
-    --red: #d63629;
-    --burgundy: #8a231c;
-    --amber: #7a5413;
-    --serif: "Newsreader", "Noto Serif SC", Georgia, "Songti SC", "STSong", serif;
-    --sans: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    --mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: 84px; }
-  body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font-family: var(--sans);
-    font-size: 15px;
-    line-height: 1.75;
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
-  }
-  ::selection { background: #dce5cd; color: #263728; }
-  a {
-    color: inherit;
-    text-decoration: none;
-    border-bottom: 1px solid var(--line-strong);
-  }
-  a:hover { border-color: var(--ink); }
-  button, select, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible {
-    outline: 2px solid var(--green);
-    outline-offset: 3px;
-  }
-  h1, h2, h3, p { margin: 0; }
-  code {
-    font-family: var(--mono);
-    font-size: 0.88em;
-    background: var(--code-bg);
-    padding: 1px 5px;
-  }
-
-  .wrap {
-    width: min(980px, calc(100% - 48px));
-    margin-inline: auto;
-  }
-
-  /* Header: Nice Try hand-drawn pen mark + editorial wordmark */
-  .site-header {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background: rgba(247, 246, 242, 0.94);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--line);
-  }
-  .header-inner {
-    height: 70px;
-    display: flex;
-    align-items: center;
-    gap: 24px;
-  }
-  .brand-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 11px;
-    border-bottom: none;
-    white-space: nowrap;
-  }
-  .brand-mark {
-    width: 34px;
-    height: 34px;
-    display: block;
-    flex-shrink: 0;
-  }
-  .wordmark {
-    font-family: var(--serif);
-    font-size: 23px;
-    font-weight: 500;
-    letter-spacing: -0.4px;
-  }
-  .wordmark-accent {
-    color: var(--red);
-  }
-  .wordmark-sub {
-    font-family: var(--sans);
-    font-size: 12px;
-    color: var(--muted);
-    margin-left: 6px;
-  }
-  .nav {
-    display: flex;
-    align-items: center;
-    gap: 22px;
-    margin-left: auto;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .nav a {
-    border-bottom: 1px solid transparent;
-    padding: 4px 0;
-  }
-  .nav a:hover {
-    color: var(--ink);
-    border-color: var(--ink);
-  }
-  .lang-btn {
-    border: 1px solid var(--ink);
-    background: transparent;
-    padding: 3px 10px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--ink);
-  }
-  .lang-btn:hover { background: var(--ink); color: var(--paper); }
-
-  /* Intro with Nice Try illustration aside */
-  .intro {
-    padding: 46px 0 34px;
-    border-bottom: 1px solid var(--line);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 156px;
-    gap: 28px;
-    align-items: center;
-  }
-  @media (max-width: 760px) {
-    .intro { grid-template-columns: 1fr; }
-    .intro-art { display: none; }
-    .wordmark-sub { display: none; }
-    .nav { gap: 14px; }
-  }
-  .intro-acro {
-    font-family: var(--serif);
-    font-size: 16.5px;
-    color: var(--ink);
-    margin: 0 0 10px;
-    letter-spacing: 0.1px;
-  }
-  .intro-acro b {
-    color: var(--red);
-    font-weight: 700;
-  }
-  .intro h1 {
-    font-family: var(--serif);
-    font-weight: 500;
-    font-size: clamp(32px, 4.3vw, 46px);
-    line-height: 1.16;
-    letter-spacing: -0.9px;
-    margin-bottom: 14px;
-  }
-  .intro-lead {
-    max-width: 700px;
-    font-size: 15.5px;
-    line-height: 1.8;
-    color: var(--muted);
-  }
-  .intro-meta {
-    margin-top: 16px;
-    font-family: var(--mono);
-    font-size: 11.8px;
-    color: var(--muted);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 20px;
-  }
-  .intro-art {
-    width: 148px;
-    height: 148px;
-    justify-self: end;
-  }
-
-  /* Live In-Browser .tex Checker */
-  .checker-section {
-    padding: 34px 0 46px;
-    border-bottom: 1px solid var(--line);
-  }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
-  .toolbar-left, .toolbar-right {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-  }
-  .btn-primary {
-    background: var(--ink);
-    color: var(--paper);
-    border: 1px solid var(--ink);
-    padding: 7px 14px;
-    font-size: 13px;
-    font-weight: 500;
-  }
-  .btn-primary:hover { background: var(--green); border-color: var(--green); }
-  .btn-plain {
-    background: transparent;
-    color: var(--ink);
-    border: 1px solid var(--line-strong);
-    padding: 7px 12px;
-    font-size: 13px;
-  }
-  .btn-plain:hover { border-color: var(--ink); }
-  .venue-select {
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    padding: 6px 10px;
-    font-size: 13px;
-  }
-  .privacy-note {
-    font-size: 12.5px;
-    color: var(--muted);
-  }
-
-  .workbench-split {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
-    border: 1.5px solid var(--ink);
-    background: var(--surface);
-  }
-  @media (max-width: 840px) {
-    .workbench-split { grid-template-columns: 1fr; }
-  }
-  .editor-col {
-    border-right: 1px solid var(--line-strong);
-    display: flex;
-    flex-direction: column;
-  }
-  @media (max-width: 840px) {
-    .editor-col { border-right: none; border-bottom: 1px solid var(--line-strong); }
-  }
-  .pane-head {
-    padding: 9px 14px;
-    border-bottom: 1px solid var(--line);
-    background: #f0efe9;
-    font-family: var(--mono);
-    font-size: 11.5px;
-    color: var(--muted);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-  }
-  #tex-input {
-    width: 100%;
-    min-height: 430px;
-    border: none;
-    resize: vertical;
-    padding: 14px 16px;
-    background: var(--surface);
-    font-family: var(--mono);
-    font-size: 12.4px;
-    line-height: 1.66;
-    color: var(--ink);
-  }
-  #tex-input:focus { outline: none; }
-
-  .results-col {
-    display: flex;
-    flex-direction: column;
-    max-height: 480px;
-  }
-
-  /* Live Readiness % + Venue-Anchored Est. P(Accept) Bar */
-  .progress-strip {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
-    padding: 11px 14px;
-    border-bottom: 1px solid var(--line);
-    background: #f5f4ee;
-  }
-  @media (max-width: 520px) {
-    .progress-strip { grid-template-columns: 1fr; }
-  }
-  .meter-box {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .meter-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    font-family: var(--mono);
-    font-size: 11.5px;
-  }
-  .meter-lbl { color: var(--muted); }
-  .meter-val { font-weight: 600; color: var(--ink); font-size: 13px; }
-  .meter-val.good { color: var(--green); }
-  .bar-track {
-    height: 7px;
-    background: #e2e3d9;
-    width: 100%;
-    overflow: hidden;
-  }
-  .bar-fill {
-    height: 100%;
-    background: var(--green);
-    transition: width 0.16s ease;
-  }
-  .bar-fill.blocked {
-    background: var(--red);
-  }
-  .meter-sub {
-    font-size: 11.3px;
-    color: var(--muted);
-    line-height: 1.35;
-  }
-
-  .metrics-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 16px;
-    padding: 7px 14px;
-    border-bottom: 1px solid var(--line);
-    font-family: var(--mono);
-    font-size: 11.2px;
-    color: var(--muted);
-    background: #faf9f5;
-  }
-  .results-scroll {
-    overflow-y: auto;
-    flex: 1;
-  }
-  .findings-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-  }
-  .findings-table th {
-    text-align: left;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--line);
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--muted);
-  }
-  .findings-table td {
-    padding: 9px 12px;
-    border-bottom: 1px solid var(--line);
-    vertical-align: top;
-    line-height: 1.55;
-  }
-  .finding-row { cursor: pointer; }
-  .finding-row:hover { background: #efefea; }
-  .sev-err {
-    color: var(--burgundy);
-    font-family: var(--mono);
-    font-size: 11.4px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .sev-warn {
-    color: var(--amber);
-    font-family: var(--mono);
-    font-size: 11.4px;
-    white-space: nowrap;
-  }
-  .line-cell {
-    font-family: var(--mono);
-    font-size: 11.8px;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .clean-state {
-    padding: 26px 18px;
-    color: var(--green);
-    font-size: 13.8px;
-  }
-  .scope-footnote {
-    margin-top: 12px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-
-  /* Editorial Content Sections */
-  .entry {
-    padding: 40px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .entry h2 {
-    font-family: var(--serif);
-    font-weight: 500;
-    font-size: 27px;
-    letter-spacing: -0.4px;
-    margin-bottom: 12px;
-  }
-  .entry p {
-    max-width: 760px;
-    color: var(--muted);
-    margin-bottom: 16px;
-  }
-  .preview-frame {
-    margin: 18px 0 20px;
-  }
-  .preview-frame img {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .two-col {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 30px;
-    margin-top: 18px;
-  }
-  .two-col > div { min-width: 0; }
-  @media (max-width: 780px) {
-    .two-col { grid-template-columns: 1fr; gap: 22px; }
-  }
-  .col-label {
-    font-family: var(--mono);
-    font-size: 12px;
-    color: var(--ink);
-    margin-bottom: 8px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .copy-inline {
-    border: 1px solid var(--line-strong);
-    background: transparent;
-    padding: 2px 8px;
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .copy-inline:hover { color: var(--ink); border-color: var(--ink); }
-  pre.code-block {
-    margin: 0;
-    padding: 14px 16px;
-    background: var(--code-bg);
-    border: 1px solid var(--line);
-    font-family: var(--mono);
-    font-size: 12.2px;
-    line-height: 1.65;
-    overflow-x: auto;
-    color: var(--ink);
-  }
-  pre.code-block.wrap-lines {
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  .ref-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 14px;
-    font-size: 14px;
-  }
-  .ref-table th, .ref-table td {
-    text-align: left;
-    padding: 11px 12px 11px 0;
-    border-bottom: 1px solid var(--line);
-    vertical-align: top;
-  }
-  .ref-table th {
-    font-family: var(--mono);
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--muted);
-  }
-  .ref-table td:first-child {
-    white-space: nowrap;
-    padding-right: 22px;
-    font-family: var(--mono);
-    font-size: 13px;
-  }
-
-  footer {
-    padding: 32px 0 56px;
-    font-size: 13px;
-    color: var(--muted);
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 12px;
-  }
+:root { --ink:#252820; --muted:#596154; --green:#2f5e41; --line:#d5d7ca; --sheet:#fcfbf8; --mono:Consolas,Menlo,monospace }
+* { box-sizing:border-box }
+body { margin:0 auto; width:min(1080px,92%); background:#f7f6f2; color:var(--ink); font:16px/1.6 system-ui,sans-serif }
+a { color:var(--green); text-underline-offset:4px }
+header, nav, .tools, .bar, footer { display:flex; flex-wrap:wrap; align-items:center; gap:1rem }
+header, footer, .bar { justify-content:space-between }
+header { padding:1rem 0; border-bottom:1px solid var(--line); font-size:.9rem }
+.brand { display:flex; align-items:center; gap:.65rem; font: bold 1.55rem Georgia,serif }
+h1,h2 { font:normal clamp(2rem,5vw,3.8rem)/1.1 Georgia,serif; letter-spacing:-.035em; margin:2.5rem 0 .8rem }
+h2 { font-size:2rem }
+p { color:var(--muted); max-width:78ch; margin:.5rem 0 1rem }
+button { font:inherit; cursor:pointer; background:transparent; color:var(--green); border:0; padding:.35rem .15rem }
+button:hover { text-decoration:underline; text-underline-offset:3px }
+:focus-visible { outline:2px solid var(--green); outline-offset:2px }
+.tools { margin:1.5rem 0 .65rem; font-size:.91rem }
+#open { background:var(--green); color:white; padding:.5rem 1rem; border-radius:4px }
+#copy { margin-left:auto }
+.grid { display:grid; grid-template-columns:1fr 1fr; background:var(--sheet); border:1px solid var(--line) }
+.grid>div { min-width:0 }
+.grid>div+div { border-left:1px solid var(--line) }
+.bar { padding:.65rem 1rem; background:#eeeee6; font-size:.85rem; color:var(--muted); gap:.3rem }
+#name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:75% }
+textarea,#results { display:block; width:100%; height:24rem; overflow:auto; border:0; margin:0; padding:1rem; color:var(--ink); background:transparent }
+textarea { resize:none; font:14px/1.6 var(--mono); tab-size:2 }
+#results { padding:0; font-size:.94rem }
+#results button { display:grid; grid-template-columns:4.8rem 1fr; text-align:left; width:100%; padding:.85rem 1rem; border-bottom:1px solid var(--line); color:inherit; overflow-wrap:anywhere }
+#results button:hover { background:#f2f2e9; text-decoration:none }
+#results button:focus-visible, textarea:focus-visible { outline-offset:-2px }
+#results span { color:#8a231c; font:14px/1.7 var(--mono) }
+#results p { padding:0 1rem }
+#note, #status,footer { font-size:.89rem; color:var(--muted) }
+#status:empty { display:none }
+pre { font:14px/1.8 var(--mono); background:#eeeee6; padding:1rem; white-space:pre-wrap; overflow-wrap:anywhere }
+footer { margin:2.5rem 0 1.5rem; padding-top:1rem; border-top:1px solid var(--line) }
+@media(max-width:760px) {
+ .grid { grid-template-columns:1fr }
+ .grid>div+div { border:0; border-top:1px solid var(--line) }
+ textarea { height:17rem; font-size:16px }
+ #results { height:auto; max-height:19rem }
+ .tools { gap:.7rem }
+ #copy { margin-left:0 }
+}
 </style>
 </head>
 <body>
-
-<header class="site-header">
-  <div class="wrap header-inner">
-    <a class="brand-link" href="#">
-      <img class="brand-mark" src="assets/logo-mark.svg" alt="PaperArsenal hand-drawn pen mark" />
-      <span class="wordmark">Paper<span class="wordmark-accent">Arsenal</span></span>
-      <span class="wordmark-sub" id="hdr-sub">by Chaoan Li</span>
-    </a>
-    <nav class="nav">
-      <a href="#checker" id="nav-chk">Checker</a>
-      <a href="#progress" id="nav-prg">Progress &amp; P(Accept)</a>
-      <a href="#usage" id="nav-use">CLI &amp; Agent</a>
-      <a href="#modules" id="nav-mod">Modules</a>
-      <a href="https://github.com/ChaoanLi/PaperArsenal">GitHub</a>
-      <a href="https://chaoanli.com/">chaoanli.com</a>
-      <button class="lang-btn" id="btn-lang" type="button">中文</button>
-    </nav>
-  </div>
+<header>
+  <div class="brand"><img src="assets/logo-mark.svg" width="40" height="40" alt="">PaperArsenal</div>
+  <nav><a id="guide" href="https://github.com/ChaoanLi/PaperArsenal/blob/main/AGENT_GUIDE.md">Agent setup</a>
+    <a href="https://github.com/ChaoanLi/PaperArsenal">GitHub</a><button id="lang">中文</button></nav>
 </header>
-
-<main class="wrap">
-  <!-- INTRO -->
-  <section class="intro">
-    <div>
-      <p class="intro-acro"><b>A</b>utonomous <b>R</b>esearch, <b>S</b>cientific <b>E</b>vidence, <b>N</b>arrative &amp; <b>A</b>udit <b>L</b>oop</p>
-      <h1 id="hero-title">Check a LaTeX paper before reviewers do.</h1>
-      <p class="intro-lead" id="hero-lead">
-        Coding agents draft fast, yet they routinely leave behind quiet manuscript defects: rounding 6.34% up to 6.4%, miscomputing 190/200 as 94.8%, chopping an introduction into seven bold mini-headings, stuffing undefined math into the abstract, or citing a theorem the primary paper never proved. PaperArsenal checks these mechanically, tracks how close your draft is to submission-ready, and leaves your original files untouched.
-      </p>
-      <div class="intro-meta" id="hero-meta">
-        <span>MIT License</span>
-        <span>Python 3.10+ stdlib (0 third-party pip packages)</span>
-        <span>Windows · macOS · Linux · Slurm SSH</span>
-      </div>
-    </div>
-    <img class="intro-art" src="assets/logo-mark.svg" alt="" aria-hidden="true" />
-  </section>
-
-  <!-- LIVE IN-BROWSER LATEX CHECKER -->
-  <section class="checker-section" id="checker">
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <label class="btn-primary" for="file-upload" style="display:inline-block;cursor:pointer" id="btn-open">Open .tex file</label>
-        <input id="file-upload" type="file" accept=".tex,.ltx,.txt,.md" style="display:none" />
-        <button class="btn-plain" id="btn-clear" type="button">Paste your own</button>
-        <button class="btn-plain" id="btn-sample" type="button">Reset example</button>
-        <label style="font-size:13px;color:var(--muted)">
-          <span id="lbl-venue">Venue:</span>
-          <select class="venue-select" id="venue-select">
-            <option value="icml">ICML / NeurIPS / ICLR</option>
-            <option value="jasa">JASA / AoS / Biometrika</option>
-            <option value="ms">Management Science / OR</option>
-            <option value="juq">SIAM/ASA JUQ</option>
-            <option value="acl">ACL / EMNLP</option>
-          </select>
-        </label>
-      </div>
-      <div class="toolbar-right">
-        <span class="privacy-note" id="priv-note">Local in browser · 0 uploads</span>
-        <button class="btn-plain" id="btn-copy-report" type="button">Copy report</button>
-      </div>
-    </div>
-
-    <div class="workbench-split">
-      <div class="editor-col">
-        <div class="pane-head">
-          <span id="file-label">example_draft.tex</span>
-          <span id="line-counter">0 lines</span>
-        </div>
-        <textarea id="tex-input" spellcheck="false" aria-label="LaTeX manuscript source"></textarea>
-      </div>
-
-      <div class="results-col">
-        <div class="pane-head">
-          <span id="findings-hdr">Audit findings (click a row to jump to line)</span>
-          <span id="finding-summary">0 issues</span>
-        </div>
-
-        <div class="progress-strip">
-          <div class="meter-box">
-            <div class="meter-top">
-              <span class="meter-lbl" id="lbl-readiness">Single-File Readiness</span>
-              <span class="meter-val" id="val-readiness">0%</span>
-            </div>
-            <div class="bar-track"><div class="bar-fill" id="bar-readiness" style="width:0%"></div></div>
-            <div class="meter-sub" id="sub-readiness">Edit or fix items on the left to watch readiness update live.</div>
-          </div>
-          <div class="meter-box">
-            <div class="meter-top">
-              <span class="meter-lbl" id="lbl-paccept">Venue-Prior Est. P(Accept)</span>
-              <span class="meter-val good" id="val-paccept">0.0%</span>
-            </div>
-            <div class="bar-track"><div class="bar-fill" id="bar-paccept" style="width:0%"></div></div>
-            <div class="meter-sub" id="sub-paccept">Anchored on historical venue acceptance rate.</div>
-          </div>
-        </div>
-
-        <div class="metrics-strip" id="metrics-strip"></div>
-        <div class="results-scroll" id="findings-container"></div>
-      </div>
-    </div>
-
-    <p class="scope-footnote" id="scope-note">
-      Note: The browser checker above inspects a single <code>.tex</code> file in real time (ratio arithmetic, cross-references, math hygiene, citation grammar, and target-venue structural norms). Cross-checking numbers against <code>.json</code>/<code>.csv</code> experiment outputs, verifying PDF fonts and overlap, checking primary citation quotes, and tracking multi-version <code>P(Accept)</code> gains require the local CLI below.
-    </p>
-  </section>
-
-  <!-- PROGRESS, P(ACCEPT) & MAJOR VERSION MILESTONES (NO LOG SOUP) -->
-  <section class="entry" id="progress">
-    <h2 id="prg-h2">Know where a paper stands without reading long logs</h2>
-    <p id="prg-p">
-      Nobody wants to scroll through hundreds of agent log lines to figure out what changed. Over bare cluster SSH (<code>arsenal top</code>, <code>arsenal progress</code>) or a 192-bit token-isolated loopback page (<code>arsenal serve</code>), PaperArsenal summarizes four things: <strong>submission readiness (<code>0–100%</code>), concrete remaining blockers, venue-calibrated <code>Est. P(Accept)</code> climb, and clean <code>v0 → v1 → v2</code> major milestones</strong> (automatically collapsing discarded trials).
-    </p>
-    <div class="preview-frame">
-      <img id="terminal-preview-img" src="assets/arsenal-top-preview.svg" alt="arsenal top showing readiness %, P(Accept) trajectory, and v0 to v3 major version milestones" />
-    </div>
-  </section>
-
-  <!-- CLI & AGENT WORKFLOW -->
-  <section class="entry" id="usage">
-    <h2 id="use-h2">Run on a full repository</h2>
-    <p id="use-p">
-      Install directly with Python 3.10+ (zero third-party packages, friendly to cluster <code>$HOME</code> file-count quotas) or drop the repository link to an existing coding agent. Original files outside <code>.arsenal/</code> and <code>.foundry/</code> are SHA-256 verified before and after every command; pass <code>--lang en</code> or <code>--lang zh</code> for strict single-language output.
-    </p>
-
-    <div class="two-col">
-      <div>
-        <div class="col-label">
-          <span id="cli-lbl">Option 1 · Command line (30 seconds)</span>
-          <button class="copy-inline" data-copy-target="snippet-cli" type="button">Copy</button>
-        </div>
-        <pre class="code-block" id="snippet-cli"></pre>
-      </div>
-
-      <div>
-        <div class="col-label">
-          <span id="agt-lbl">Option 2 · Drop one link to Claude Code / Codex</span>
-          <button class="copy-inline" data-copy-target="snippet-agent" type="button">Copy</button>
-        </div>
-        <pre class="code-block wrap-lines" id="snippet-agent"></pre>
-      </div>
-    </div>
-  </section>
-
-  <!-- INCLUDED MODULES, TEN-PILLAR METHODOLOGY & CITATION -->
-  <section class="entry" id="modules">
-    <h2 id="mod-h2">Six bundled modules &amp; ten-pillar methodology</h2>
-    <p id="mod-p">
-      PaperArsenal unifies six standalone agent skills with battle-tested writing guides, visualization standards, Lean 4 formal verification, Overleaf/Git hygiene, and open-source research harnesses (<a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/DESIGN_PLAYBOOK_AND_REFERENCES.md">10-Pillar Methodology &amp; 3–5 Solutions Matrix</a> · <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md">CLI reference</a> · <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md">39 CI-tested capabilities</a>):
-    </p>
-
-    <table class="ref-table">
-      <thead>
-        <tr>
-          <th id="th-mod">Module / Pillar</th>
-          <th id="th-what">Distilled Guides, Open-Source Lineage &amp; Executable Checks</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-arsenal/SKILL.md">paper-arsenal</a></td>
-          <td id="m1">Workspace alignment (<code>arsenal align</code>), Git worktree revision loop (<code>karpathy/autoresearch</code> + <code>wanshuiyin/ARIS</code> + <code>steveyegge/beads</code>), readiness/<code>P(Accept)</code>/<code>ETA</code> tracking, Cardiff 6-file citation vault, and <code>arsenal top</code> / <code>arsenal serve</code>.</td>
-        </tr>
-        <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/academic-writing/SKILL.md">academic-writing</a></td>
-          <td id="m2">Terence Tao, Knuth/Halmos/Higham, Gopen &amp; Swan, and Princeton <code>zlab-princeton-internal/writing-guide</code> + <code>figure-guide</code>, Kaiming He <code>booktabs</code> tables, Okabe-Ito CVD linting, and 23-feature peer <code>.tex</code> calibration.</td>
-        </tr>
-        <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/foundry/formal/lean_bridge.py">formal (Lean 4)</a></td>
-          <td id="m_lean">Patrick Massot <code>leanblueprint</code> + Google DeepMind <code>formal-papers</code> (<code>@[megatheorem]</code>): extracts LaTeX theorems into Lean 4 (<code>arsenal formal scaffold</code>), runs <code>#print axioms</code>, and checks quantifier alignment &amp; non-vacuous bounds.</td>
-        </tr>
-        <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-workbench/SKILL.md">paper-workbench</a></td>
-          <td id="m3">Belcher/Cayley Reverse Outlining &amp; Noble R&amp;R rules: single-file KaTeX side-by-side HTML diff (<code>workbench.html</code>), <code>Old → New</code> crosswalk, <code>response_letter.tex</code>, and <code>latexdiff</code>.</td>
-        </tr>
-        <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-rigor/SKILL.md">paper-rigor</a></td>
-          <td id="m4">Morris ADEMP, Dwork Reusable Holdout &amp; Stanford <code>Auto-Empirical-Research-Skills</code>: exact <code>Decimal</code> number tracing, order-shuffled recomputation, and causal-design checklists (<code>did</code>, <code>iv</code>, <code>rdd</code>, <code>rct</code>).</td>
-        </tr>
-        <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/code-release/SKILL.md">code-release &amp; git</a></td>
-          <td id="m5">Mineault <em>Good Research Code</em>, NeurIPS Code Checklist, Overleaf Git sync &amp; <code>arxiv-latex-cleaner</code>: <code>arsenal git status / sync-overleaf / promote</code>, single-core R/pip/Julia wrappers, and double-blind export.</td>
-        </tr>
-        <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/peer-anchor/SKILL.md">peer-anchor</a></td>
-          <td id="m6"><code>mikutyan4/P-Accept</code>, OpenReview Expertise / TPMS / SPECTER &amp; <code>HKUSTDial/Supervisor-Skills</code>: blind K=10 peer benchmarking, 1-Page Kill-Test, and order-swapped <code>v0</code> vs. <code>Candidate</code> duel gate.</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <div style="margin-top:28px">
-      <div class="col-label">
-        <span>BibTeX</span>
-        <button class="copy-inline" data-copy-target="snippet-bib" type="button">Copy</button>
-      </div>
-      <pre class="code-block" id="snippet-bib">@software{li2026paperarsenal,
-  author  = {Li, Chaoan},
-  title   = {{PaperArsenal}: LaTeX Manuscript Verification and Research Workflow Suite},
-  year    = {2026},
-  version = {2.1.0},
-  url     = {https://github.com/ChaoanLi/PaperArsenal}
-}</pre>
-    </div>
-  </section>
+<main>
+<h1 id="title">Check a LaTeX draft</h1>
+<p id="lead">Paste a passage or open a file. The checker runs locally in your browser, no agent needed. Your text stays on this page.</p>
+<noscript>Enable JavaScript to check a draft.</noscript>
+<div class="tools">
+  <input id="file" type="file" accept=".tex,.ltx,.txt" hidden>
+  <button id="open">Open .tex file</button><button id="clear">Clear</button>
+  <button id="sample">Load example</button><button id="copy">Copy findings</button>
+</div>
+<div class="grid">
+  <div>
+    <div class="bar"><label id="name" for="source">Example</label><span id="lines"></span></div>
+    <textarea id="source" spellcheck="false" autocomplete="off" translate="no"></textarea>
+  </div>
+  <div>
+    <div class="bar"><span id="hint">Select a finding to see the line</span><strong id="count" aria-live="polite"></strong></div>
+    <div id="results"></div>
+  </div>
+</div>
+<p id="status" role="status"></p>
+<p id="note">These pattern checks cover one file. They can miss macros and flag labels defined elsewhere. They do not compile TeX, verify source data or estimate acceptance.</p>
+<h2 id="next">Review the whole project</h2>
+<p id="install">With Git and Python 3.10+ in a virtual environment, run these commands from your project folder. Open the HTML report at the path printed by the CLI.</p>
+<pre>python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git
+arsenal check</pre>
+<a id="quick" href="https://github.com/ChaoanLi/PaperArsenal#quickstart">Quickstart and limitations</a>
 </main>
-
-<footer class="wrap">
-  <div>MIT License · <a href="https://github.com/ChaoanLi/PaperArsenal">github.com/ChaoanLi/PaperArsenal</a> · <a href="https://chaoanli.com/">Chaoan Li</a></div>
-  <div id="ftr-note">Independent open-source academic project (named in tribute to the author's favorite football club; unaffiliated with Arsenal FC).</div>
-</footer>
-
+<footer><span>PaperArsenal</span><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/CITATION.cff">CITATION.cff</a></footer>
 <script>
-(function() {
-  const SAMPLE_TEX = [
-    "\\documentclass{article}",
-    "\\title{Unleashing a Unified Paradigm for Adaptive Conformal Calibration}",
-    "\\begin{document}",
-    "\\maketitle",
-    "",
-    "\\begin{abstract}",
-    "We delve into conformal calibration under heavy-tailed noise where $\\rho_n = \\sqrt{2} z_\\alpha / \\sigma_k$ diverges at rate $\\Theta(\\log k)$.",
-    "Across 200 heavy-tailed simulation trials, our estimator achieves 94.8\\% empirical coverage (190 out of 200 runs) while cutting width by 0.312489 \\pm 0.04.",
-    "\\end{abstract}",
-    "",
-    "\\section{Introduction}",
-    "\\paragraph{Why adaptive calibration?}",
-    "Can black-box intervals remain valid when variance shifts? Why do classical split methods fail? And how can local scaling rescue coverage?",
-    "\\paragraph{Why existing methods break.}",
-    "As shown in \\citep{angelopoulos2023}, split conformal requires exchangeability.",
-    "\\paragraph{Why our framework works.}",
-    "We prove in Theorem~\\ref{thm:missing_bound} that coverage holds with high probability.",
-    "",
-    "\\section{Related Work}",
-    "\\citet{lei2018} proposed locally weighted intervals. \\citet{romano2019} introduced quantile regression intervals. \\citet{guan2023} developed localized conformal prediction. Unlike them, we solve adaptive calibration.",
-    "",
-    "\\section{Main Guarantee}\\label{sec:theory}",
-    "\\begin{theorem}\\label{thm:main}",
-    "Under heteroscedastic noise, $\\mathbb{E}[|Y - \\hat{\\mu}(X)|] \\le C / \\sqrt{n}$ with high probability.",
-    "\\end{theorem}",
-    "",
-    "\\section{Experiments}\\label{sec:theory}",
-    "\\vspace{-1.2em}",
-    "Figure~\\ref{fig:curve} plots `figures/error_curve.png` from `/scratch/user/alice/runs/exp1`.",
-    "% TODO: verify learning rate",
-    "\\todo{check table numbers before deadline}",
-    "\\end{document}"
-  ].join("\n");
+"use strict";
+const example = String.raw`\begin{abstract}
+We compare $x$ and $y$.
+\end{abstract}
 
-  const VENUE_NORMS = {
-    icml: { nameEn: "ICML / NeurIPS / ICLR", nameZh: "ICML / NeurIPS / ICLR", baseRate: 0.275, maxAbsMath: 0, maxIntroQuestions: 1 },
-    jasa: { nameEn: "JASA / AoS / Biometrika", nameZh: "JASA / AoS / Biometrika", baseRate: 0.120, maxAbsMath: 1, maxIntroQuestions: 1 },
-    ms:   { nameEn: "Management Science / OR", nameZh: "Management Science / OR", baseRate: 0.105, maxAbsMath: 0, maxIntroQuestions: 2 },
-    juq:  { nameEn: "SIAM/ASA JUQ", nameZh: "SIAM/ASA JUQ", baseRate: 0.220, maxAbsMath: 2, maxIntroQuestions: 1 },
-    acl:  { nameEn: "ACL / EMNLP", nameZh: "ACL / EMNLP", baseRate: 0.235, maxAbsMath: 0, maxIntroQuestions: 1 }
-  };
+\section{Introduction}
+\paragraph{Why compare them?}
+We delve into the cases; some agree; others differ.
+See Figure~\ref{fig:sample}.
 
-  const SNIPPETS = {
-    en: {
-      cli: [
-        "python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git",
-        "arsenal init --apply-symlinks",
-        "",
-        "cd path/to/your/paper",
-        "arsenal check                            # read-only audit + HTML diff",
-        "arsenal progress                         # readiness %, P(Accept), ETA & v0->vk",
-        "arsenal formal scaffold main.tex         # extract theorems to Lean 4 blueprint",
-        "arsenal git status                       # audit Scratch backup & Overleaf <20MB"
-      ].join("\n"),
-      agent: "Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current directory non-destructively, and ask me a few short questions to align our research workflow."
-    },
-    zh: {
-      cli: [
-        "python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git",
-        "arsenal init --apply-symlinks",
-        "",
-        "cd path/to/your/paper",
-        "arsenal check --lang zh                  # 只读体检 + 离线双栏 HTML 审阅台",
-        "arsenal progress --lang zh               # 查看准备进度 %、P(Accept)、ETA 与大版本",
-        "arsenal formal scaffold main.tex         # 提取 LaTeX 定理生成 Lean 4 蓝图",
-        "arsenal git status --lang zh             # 检查 $SCRATCH 未推送提交与 Overleaf 同步"
-      ].join("\n"),
-      agent: "请先阅读 https://github.com/ChaoanLi/PaperArsenal 中的 AGENT_GUIDE.md，在不改动我任何现有文件的前提下，自动探测当前课题目录，并通过几个简短问题帮我对齐工作流。"
-    }
-  };
+\section{Results}
+We counted 19 of 20 cases (94.8\%).`;
 
-  const COPY_I18N = {
-    en: {
-      hdrSub: "by Chaoan Li",
-      navChk: "Checker",
-      navPrg: "Progress & P(Accept)",
-      navUse: "CLI & Agent",
-      navMod: "Modules",
-      heroTitle: "Check a LaTeX paper before reviewers do.",
-      heroLead: "Coding agents draft fast, yet they routinely leave behind quiet manuscript defects: rounding 6.34% up to 6.4%, miscomputing 190/200 as 94.8%, chopping an introduction into seven bold mini-headings, stuffing undefined math into the abstract, or citing a theorem the primary paper never proved. PaperArsenal checks these mechanically, tracks how close your draft is to submission-ready, and leaves your original files untouched.",
-      heroMeta: "<span>MIT License</span><span>Python 3.10+ stdlib (0 third-party pip packages)</span><span>Windows · macOS · Linux · Slurm SSH</span>",
-      btnOpen: "Open .tex file",
-      btnClear: "Paste your own",
-      btnSample: "Reset example",
-      lblVenue: "Venue:",
-      privNote: "Local in browser · 0 uploads",
-      btnExport: "Copy report",
-      findingsHdr: "Audit findings (click a row to jump to line)",
-      lblReadiness: "Single-File Readiness",
-      lblPaccept: "Venue-Prior Est. P(Accept)",
-      scopeNote: "Note: The browser checker above inspects a single <code>.tex</code> file in real time (ratio arithmetic, cross-references, math hygiene, citation grammar, and target-venue structural norms). Cross-checking numbers against <code>.json</code>/<code>.csv</code> experiment outputs, verifying PDF fonts and overlap, checking primary citation quotes, and tracking multi-version <code>P(Accept)</code> gains require the local CLI below.",
-      prgH2: "Know where a paper stands without reading long logs",
-      prgP: "Nobody wants to scroll through hundreds of agent log lines to figure out what changed. Over bare cluster SSH (<code>arsenal top</code>, <code>arsenal progress</code>) or a 192-bit token-isolated loopback page (<code>arsenal serve</code>), PaperArsenal summarizes five things: <strong>submission readiness (<code>0–100%</code>), estimated remaining time (<code>ETA</code>), concrete remaining blockers, venue-calibrated <code>Est. P(Accept)</code>, and clean <code>v0 → v1 → v2</code> major milestones</strong> (the terminal SVG below is exported directly from <code>render_tui_frame()</code>).",
-      useH2: "Run on a full repository",
-      useP: "Install directly with Python 3.10+ (zero third-party packages, friendly to cluster <code>$HOME</code> file-count quotas) or drop the repository link to an existing coding agent. Original files outside <code>.arsenal/</code> and <code>.foundry/</code> are SHA-256 verified before and after every command; pass <code>--lang en</code> or <code>--lang zh</code> for clean English or scholarly Chinese output.",
-      cliLbl: "Option 1 · Command line (30 seconds)",
-      agtLbl: "Option 2 · Drop one link to Claude Code / Codex",
-      modH2: "Six bundled modules & ten-pillar methodology",
-      modP: "PaperArsenal unifies six standalone agent skills with battle-tested writing guides, visualization standards, Lean 4 formal verification, Overleaf/Git hygiene, and open-source research harnesses (<a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/DESIGN_PLAYBOOK_AND_REFERENCES.md'>10-Pillar Methodology &amp; 3–5 Solutions Matrix</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md'>CLI reference</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md'>39 CI-tested capabilities</a>):",
-      thMod: "Module / Pillar",
-      thWhat: "Distilled Guides, Open-Source Lineage & Executable Checks",
-      m1: "Workspace alignment (<code>arsenal align</code>), Git worktree revision loop (<code>karpathy/autoresearch</code> + <code>wanshuiyin/ARIS</code> + <code>steveyegge/beads</code>), readiness/<code>P(Accept)</code>/<code>ETA</code> tracking, Cardiff 6-file citation vault, and <code>arsenal top</code> / <code>arsenal serve</code>.",
-      m2: "Terence Tao, Knuth/Halmos/Higham, Gopen &amp; Swan, and Princeton <code>zlab-princeton-internal/writing-guide</code> + <code>figure-guide</code>, Kaiming He <code>booktabs</code> tables, Okabe-Ito CVD linting, and 23-feature peer <code>.tex</code> calibration.",
-      m_lean: "Patrick Massot <code>leanblueprint</code> + Google DeepMind <code>formal-papers</code> (<code>@[megatheorem]</code>): extracts LaTeX theorems into Lean 4 (<code>arsenal formal scaffold</code>), runs <code>#print axioms</code>, and checks quantifier alignment &amp; non-vacuous bounds.",
-      m3: "Belcher/Cayley Reverse Outlining &amp; Noble R&amp;R rules: single-file KaTeX side-by-side HTML diff (<code>workbench.html</code>), <code>Old → New</code> crosswalk, <code>response_letter.tex</code>, and <code>latexdiff</code>.",
-      m4: "Morris ADEMP, Dwork Reusable Holdout &amp; Stanford <code>Auto-Empirical-Research-Skills</code>: exact <code>Decimal</code> number tracing, order-shuffled recomputation, and causal-design checklists (<code>did</code>, <code>iv</code>, <code>rdd</code>, <code>rct</code>).",
-      m5: "Mineault <em>Good Research Code</em>, NeurIPS Code Checklist, Overleaf Git sync &amp; <code>arxiv-latex-cleaner</code>: <code>arsenal git status / sync-overleaf / promote</code>, single-core R/pip/Julia wrappers, and double-blind export.",
-      m6: "<code>mikutyan4/P-Accept</code>, OpenReview Expertise / TPMS / SPECTER &amp; <code>HKUSTDial/Supervisor-Skills</code>: blind K=10 peer benchmarking, 1-Page Kill-Test, and order-swapped <code>v0</code> vs. <code>Candidate</code> duel gate.",
-      ftrNote: "Independent open-source academic project (named in tribute to the author's favorite football club; unaffiliated with Arsenal FC).",
-      copyBtn: "Copy",
-      copiedBtn: "Copied",
-      placeholder: "Paste your LaTeX abstract, introduction, theorem, or full .tex file here (or drag and drop a .tex file)..."
-    },
-    zh: {
-      hdrSub: "李超安 · 学术论文核查工具",
-      navChk: "在线核查",
-      navPrg: "完成度与接收率",
-      navUse: "命令行与 Agent",
-      navMod: "内置模块",
-      heroTitle: "在审稿人挑刺之前，先给 LaTeX 手稿对一遍账。",
-      heroLead: "AI 改稿和写代码很快，但常会留下隐蔽硬伤：把 6.34% 悄悄进位成 6.4%、把 190/200 算成 94.8%、把一页引言切成七个粗体小标题、在摘要里塞满未定义符号，或者引用原文根本没证过的结论。PaperArsenal 用确定性规则逐项核查，直观展示完成度与预估接收率变化，全程不改你的任何原始文件。",
-      heroMeta: "<span>MIT 开源协议</span><span>仅需 Python 3.10+ 标准库（0 第三方依赖）</span><span>兼容 Windows · macOS · Linux · Slurm 超算</span>",
-      btnOpen: "打开 .tex 文件",
-      btnClear: "清空粘贴自己的稿件",
-      btnSample: "重置示例稿",
-      lblVenue: "目标刊会：",
-      privNote: "浏览器本地运行 · 手稿零上传",
-      btnExport: "复制核查清单",
-      findingsHdr: "核查结果（点击任意行直接跳转到对应源码行）",
-      lblReadiness: "单文件投稿完成度",
-      lblPaccept: "刊会锚定预估接收率 P(Accept)",
-      scopeNote: "说明：上方浏览器工具在本地实时核查单份 <code>.tex</code> 文件的比例算术、交叉引用、公式规范、引用语法与目标刊会结构习惯。若需将正文数字溯源至 <code>.json</code>/<code>.csv</code> 实验产物、扫描 PDF 字体与重叠、核对参考文献原文页码，或按 <code>v0 → v1 → v2</code> 大版本追踪 <code>P(Accept)</code> 爬升，请使用下方本地命令行。",
-      prgH2: "不翻冗长日志，一眼看清准备进度、ETA 与大版本修改",
-      prgP: "没人想翻几百行运行日志来猜到底改了什么。无论在纯 SSH 终端（<code>arsenal top --lang zh</code>、<code>arsenal progress --lang zh</code>）还是 192 位随机密钥保护的本地网页端（<code>arsenal serve --lang zh</code>），界面只聚焦五个核心问题：<strong>投稿准备进度（<code>0–100%</code>）、预估剩余时间（<code>ETA</code>）、离可投稿还差哪几步、录用概率估计 <code>P(Accept)</code> 变化，以及每个主要版本（<code>v0 → v1 → v2</code>）具体改了什么与怎么验证的</strong>（下方终端图由真实 <code>render_tui_frame()</code> 直接导出）。",
-      useH2: "在完整论文仓库中运行",
-      useP: "仅依赖 Python 3.10+ 标准库（0 第三方 pip 包，不占超算 <code>$HOME</code> 文件数配额），也可直接把仓库链接发给 Claude Code 或 Codex 自动对话对齐。<code>.arsenal/</code> 与 <code>.foundry/</code> 之外的原始文件每步均校验 SHA-256；支持 <code>--lang en</code> 纯正英文与 <code>--lang zh</code> 自然学术中文（保留 <code>P(Accept)</code>、<code>Lean 4</code>、<code>Overleaf</code> 等通用专业术语）。",
-      cliLbl: "方式一 · 命令行零参数体检（30 秒）",
-      agtLbl: "方式二 · 发一条链接给 Claude Code / Codex",
-      modH2: "六大内置模块、十支柱方法论与开源项目来源",
-      modP: "PaperArsenal 将六个可独立调用的 Agent 技能与公认写作指南、图表规范、Lean 4 形式化证明、Git/Overleaf 管理及自主科研架构整合于单仓（<a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/DESIGN_PLAYBOOK_AND_REFERENCES.md'>十支柱方法论与每环节 3–5 成熟方案总表</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md'>完整命令手册</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md'>39 项 CI 持续验证能力</a>）：",
-      thMod: "模块 / 支柱",
-      thWhat: "吸收的经典规范、开源项目与实际核查内容",
-      m1: "工作区自动对齐（<code>arsenal align</code>）、基于 <code>karpathy/autoresearch</code> + <code>wanshuiyin/ARIS</code> + <code>steveyegge/beads</code> 的隔离 Git 改稿演进、进度/<code>P(Accept)</code>/<code>ETA</code> 追踪、Cardiff 六文件全文引文库，以及 <code>arsenal top</code> / <code>arsenal serve</code>。",
-      m2: "融合 Terence Tao、Knuth/Halmos/Higham、Gopen &amp; Swan 与 Princeton <code>zlab-princeton-internal/writing-guide</code> + <code>figure-guide</code>、何恺明 <code>booktabs</code> 表格语法、Okabe-Ito 色觉检查与同刊 <code>.tex</code> 23 维结构校准。",
-      m_lean: "基于 Patrick Massot <code>leanblueprint</code> 与 Google DeepMind <code>formal-papers</code> (<code>@[megatheorem]</code>)：从 LaTeX 自动提取定理生成 Lean 4 工程（<code>arsenal formal scaffold</code>），运行 <code>#print axioms</code> 并核对量词对齐与非平凡数值界。",
-      m3: "吸收 Belcher/Cayley 逆向提纲与 Noble R&amp;R 规范：单文件离线 KaTeX 双栏对比 HTML 审阅台（<code>workbench.html</code>）、<code>Old → New</code> 编号映射、回复信与 <code>latexdiff</code>。",
-      m4: "融合 Morris ADEMP、Dwork Reusable Holdout 与 Stanford <code>Auto-Empirical-Research-Skills</code>：正文数字到 JSON/CSV 的 <code>Decimal</code> 精确溯源、乱序独立复算与因果识别设计（<code>did</code> / <code>iv</code> / <code>rdd</code> / <code>rct</code>）检查。",
-      m5: "融合 Mineault <em>Good Research Code</em>、NeurIPS 代码清单、Overleaf Git 同步与 <code>arxiv-latex-cleaner</code>：<code>arsenal git status / sync-overleaf / promote</code>、R/pip/Julia 薄封装与双盲净室导出。",
-      m6: "融合 <code>mikutyan4/P-Accept</code>、OpenReview Expertise / TPMS / SPECTER 与 <code>HKUSTDial/Supervisor-Skills</code>：同领域 K=10 真论文双盲对照、一页纸归约测试与正反换序晋升门。",
-      ftrNote: "独立开源学术工具项目（名称致敬作者喜爱的足球俱乐部，与阿森纳足球俱乐部无官方关联）。",
-      copyBtn: "复制",
-      copiedBtn: "已复制",
-      placeholder: "在此粘贴你的 LaTeX 摘要、引言、定理或完整 .tex 源码（也可直接拖入 .tex 文件）……"
-    }
-  };
-
-  const AI_TITLE_CLICHES = /\b(unleashing|unlocking|demystifying|towards a unified|a unified framework for|empowering|revolutionizing|harnessing)\b/i;
-  const AI_PROSE_WORDS = /\b(delve|delves|delving|pivotal|tapestry|seamless|seamlessly|underscores|testament to|realm of)\b/i;
-
-  const inputEl = document.getElementById("tex-input");
-  const venueEl = document.getElementById("venue-select");
-  const fileLabelEl = document.getElementById("file-label");
-  const lineCounterEl = document.getElementById("line-counter");
-  const summaryEl = document.getElementById("finding-summary");
-  const metricsEl = document.getElementById("metrics-strip");
-  const findingsEl = document.getElementById("findings-container");
-
-  let lang = "en";
-  let lastFindings = [];
-  let lastProgress = { readiness: 0, pAccept: 0, basePct: 27.5, recoverable: 0 };
-
-  function stripCommentsKeepLines(src) {
-    return src.split("\n").map(function(line) {
-      let out = "";
-      for (let i = 0; i < line.length; i++) {
-        if (line[i] === "%" && (i === 0 || line[i - 1] !== "\\")) {
-          break;
-        }
-        out += line[i];
-      }
-      return out;
-    });
+// Keep offsets stable while masking comments, math and citation keys.
+function audit(source) {
+  const hits = [];
+  const mask = s => s.replace(/[^\n]/g, " ");
+  const clean = source.replace(/(\\.)|%[^\n]*/g, (s, escaped) => escaped || mask(s));
+  const math = /(?<!\\)\$[^$]+(?<!\\)\$|\\\([^)]+\\\)/g;
+  const prose = clean.replace(/\\begin\s*\{(equation|align|gather|multline|eqnarray)\*?\}[\s\S]*?\\end\s*\{\1\*?\}|\\\[[\s\S]*?\\\]/g, mask)
+    .replace(math, mask)
+    .replace(/\\(?:cite|citep|citet|parencite|textcite|ref|eqref|cref|Cref|label|url|href)\*?\s*(?:\[[^\]]*\]\s*)*\{[^}]*\}/g, mask);
+  function flag(offset, rule, en, zh) { hits.push({offset, rule, en, zh}); }
+  const abs = /\\begin\s*\{\s*abstract\s*\}([\s\S]*?)\\end\s*\{\s*abstract\s*\}/i.exec(clean);
+  if (abs) {
+    for (const m of abs[0].matchAll(math))
+      flag(abs.index + m.index, "math", "Inline math in the abstract. Can you state the result in words?", "摘要含行内公式，能否用文字说明结果？");
+  }
+  const intro = /\\section\*?(?:\s*\[[^\]]*\])?\s*\{\s*(?:1\.?\s*)?Introduction[^}]*\}[\s\S]*?(?=\\section\*?(?:\s*\[[^\]]*\])?\s*\{|\\appendix\b|\\end\s*\{\s*document\s*\}|$)/i.exec(prose);
+  if (intro) {
+    for (const m of intro[0].matchAll(/\?/g))
+      flag(intro.index + m.index, "question", "Question in the introduction. Is the answer explicit?", "引言中有问句，请检查是否给出了明确回答。");
+    for (const m of intro[0].matchAll(/\\(?:sub(?:sub)?section|(?:sub)?paragraph|textbf)\*?(?:\s*\[[^\]]*\])?\s*\{\s*Why\b/gi))
+      flag(intro.index + m.index, "why", "Consider stating the point of this “Why” heading directly.", "可考虑直接写出 Why 标题想表达的观点。");
+  }
+  for (const m of prose.matchAll(/\b(?:delve|delves|delving|pivotal|tapestry|unleashing|unlocking|demystifying|seamlessly|testament\s+to|realm\s+of|paradigm\s+shift|game[- ]changing|revolutionary)\b/gi))
+    flag(m.index, "phrase", "Consider a more specific phrase than “" + m[0] + "”.", "可考虑用更具体的表述替换 “" + m[0] + "”。");
+  let offset = 0;
+  for (const m of prose.matchAll(/(?<=[.!?])\s+|\n\s*\n|$/g)) {
+    const sentence = prose.slice(offset, m.index);
+    if (sentence.split(";").length > 2)
+      flag(offset + sentence.indexOf(";"), "chain", "Two or more semicolons in a sentence. Consider splitting it.", "一句中有多个分号，可考虑拆句。");
+    offset = m.index + m[0].length;
   }
 
-  function lineOfOffset(text, offset) {
-    let ln = 1;
-    for (let i = 0; i < offset && i < text.length; i++) {
-      if (text.charCodeAt(i) === 10) ln++;
-    }
-    return ln;
+  // Compare a fraction to the printed percentage at its stated precision.
+  // Integer arithmetic gives exact half-up rounding, including ties.
+  function ratio(m, a, b, pct) {
+    const n = BigInt(a.replaceAll(",", "")), d = BigInt(b.replaceAll(",", ""));
+    if (!d) return flag(m.index, "zero", "Zero denominator.", "分母为零。");
+    const places = (pct.split(".")[1] || "").length;
+    const scale = 10n ** BigInt(places);
+    const rounded = (200n * n * scale + d) / (2n * d);
+    if (rounded === BigInt(pct.replace(".", ""))) return;
+    const expected = String(rounded / scale) + (places ? "." + String(rounded % scale).padStart(places, "0") : "");
+    flag(m.index, "ratio", a + "/" + b + " rounds to " + expected + "%, not " + pct + "%.", a + "/" + b + " 四舍五入后应为 " + expected + "%，原文为 " + pct + "%。");
   }
+  for (const m of clean.matchAll(/(?<![\d.,-])(\d{1,3}(?:,\d{3})+|\d+)\s*(?:out\s+of|of|\/)\s*(\d{1,3}(?:,\d{3})+|\d+)\s*\(\s*(\d+(?:\.\d+)?)\s*(?:\\%|percent)\s*\)/gi))
+    ratio(m, m[1], m[2], m[3]);
+  for (const m of clean.matchAll(/(?<![\d.,-])(\d+(?:\.\d+)?)\s*(?:\\%|percent)\s*\(\s*(\d{1,3}(?:,\d{3})+|\d+)\s*(?:out\s+of|of|\/)\s*(\d{1,3}(?:,\d{3})+|\d+)\s*\)/gi))
+    ratio(m, m[2], m[3], m[1]);
 
-  function computeSingleFileMeters(errCnt, warnCnt, baseRate, hasContent) {
-    if (!hasContent) {
-      return { readiness: 0, pAccept: 0, basePct: Math.round(baseRate * 1000) / 10, recoverable: 0 };
-    }
-    let rawReady = 100 - Math.min(44, errCnt * 6.2) - Math.min(18, warnCnt * 1.4);
-    rawReady = Math.max(18, Math.min(100, rawReady));
-    if (errCnt > 0 && rawReady > 86) rawReady = 86;
+  const labels = new Set();
+  for (const m of clean.matchAll(/\\label\{([^}]+)\}/g)) {
+    if (labels.has(m[1])) flag(m.index, "duplicate", "Duplicate label “" + m[1] + "”.", "标签重复 “" + m[1] + "”。");
+    labels.add(m[1]);
+  }
+  for (const m of clean.matchAll(/\\(?:eq|C|c|auto)?ref\{([^}]+)\}/g))
+    for (const key of m[1].split(",").map(k => k.trim()))
+      if (!labels.has(key)) flag(m.index, "reference", "No label for “" + key + "” in this file.", "本文件未定义标签 “" + key + "”。");
+  for (const m of clean.matchAll(/\\todo\{|\[EVIDENCE NEEDED\]|\?\?/g))
+    flag(m.index, "draft", "Unresolved draft marker.", "仍有草稿占位符。");
 
-    const p0 = Math.min(0.85, Math.max(0.04, baseRate));
-    const logit0 = Math.log(p0 / (1 - p0));
-    // Clean hygiene yields a modest positive lift above raw submission average; blockers penalize proportionally
-    const cleanLogit = logit0 + 0.18;
-    const cleanP = (1 / (1 + Math.exp(-cleanLogit))) * 100;
+  let line = 1, start = 0;
+  for (const hit of hits.sort((a,b) => a.offset - b.offset)) {
+    line += source.slice(start, hit.offset).split("\n").length - 1;
+    start = hit.offset;
+    hit.line = line;
+  }
+  return hits;
+}
 
-    const curLogit = cleanLogit - Math.min(1.05, errCnt * 0.105 + warnCnt * 0.022);
-    const curP = (1 / (1 + Math.exp(-curLogit))) * 100;
-
-    return {
-      readiness: Math.round(rawReady),
-      pAccept: Math.round(curP * 10) / 10,
-      basePct: Math.round(baseRate * 1000) / 10,
-      recoverable: Math.max(0, Math.round((cleanP - curP) * 10) / 10)
+const el = id => document.getElementById(id);
+const editor = el("source");
+const translations = {
+  guide:"智能体设置", lang:"English", title:"检查 LaTeX 初稿",
+  lead:"粘贴文本或打开文件即可检查。所有检查均在浏览器本地运行，无需智能体，文本不会上传。",
+  open:"打开 .tex 文件", clear:"清空", sample:"载入示例", copy:"复制检查结果",
+  hint:"点击提示跳转到对应行", note:"规则仅检查单个文件，可能漏掉宏定义或误报其他文件中的标签。不会编译 TeX、核实原始数据或预测录用概率。",
+  next:"检查整个项目", install:"请准备 Git 和 Python 3.10 以上版本，激活虚拟环境，在项目目录运行以下命令。打开终端输出路径下的 HTML 报告。",
+  quick:"快速上手与局限"
+};
+const english = Object.fromEntries(Object.keys(translations).map(k => [k, el(k).textContent]));
+let zh = false, filename = "", report = "", pending = 0;
+function render() {
+  const text = editor.value, hits = audit(text);
+  const results = el("results");
+  results.replaceChildren();
+  el("status").textContent = "";
+  el("name").textContent = filename || (text === example ? (zh ? "示例" : "Example") : (zh ? "初稿" : "Draft"));
+  el("lines").textContent = (text ? text.split("\n").length : 0) + (zh ? " 行" : " lines");
+  el("count").textContent = hits.length + (zh ? " 项" : " found");
+  report = hits.map(hit => (zh ? "第 " + hit.line + " 行 " + hit.zh : "Line " + hit.line + "  " + hit.en)).join("\n");
+  el("copy").disabled = !hits.length;
+  if (!hits.length) {
+    const msg = document.createElement("p");
+    msg.textContent = text.trim() ? (zh ? "未发现匹配项。" : "No matches for these rules.") : (zh ? "请粘贴 LaTeX 文本。" : "Paste LaTeX to begin.");
+    results.append(msg);
+  }
+  for (const hit of hits) {
+    const button = document.createElement("button"), label = document.createElement("span");
+    label.textContent = zh ? "第" + hit.line + "行" : "Line " + hit.line;
+    button.append(label, zh ? hit.zh : hit.en);
+    button.onclick = () => {
+      const start = text.lastIndexOf("\n", hit.offset - 1) + 1, end = text.indexOf("\n", hit.offset);
+      editor.focus();
+      editor.setSelectionRange(start, end < 0 ? text.length : end);
+      editor.scrollTop = Math.max(0, (hit.line - 3) * parseFloat(getComputedStyle(editor).lineHeight));
     };
+    results.append(button);
   }
-
-  function auditLatex(rawSource, venueKey, uiLang) {
-    const isZh = uiLang === "zh";
-    const norm = VENUE_NORMS[venueKey] || VENUE_NORMS.icml;
-    const vName = isZh ? norm.nameZh : norm.nameEn;
-    const cleanLines = stripCommentsKeepLines(rawSource);
-    const cleanText = cleanLines.join("\n");
-    const findings = [];
-
-    function addFinding(line, severity, catEn, catZh, msgEn, msgZh) {
-      findings.push({
-        line: line,
-        severity: severity,
-        category: isZh ? catZh : catEn,
-        message: isZh ? msgZh : msgEn
-      });
-    }
-
-    // 1. Ratio vs percentage arithmetic check
-    const ratioA = /(?<![\d,])(\d{1,3}(?:,\d{3})+|\d+)\s*(?:out\s+of|of|\/)\s*(\d{1,3}(?:,\d{3})+|\d+)(?!\d|,\d)[^.!?\n()]{0,60}?\(\s*(\d+(?:\.\d+)?)\s*(?:\\%|%|\s*percent)\s*\)/gi;
-    const ratioB = /(\d+(?:\.\d+)?)\s*(?:\\%|%|\s*percent)\s*[^.!?\n()]{0,35}?\(\s*(\d{1,3}(?:,\d{3})+|\d+)\s*(?:out\s+of|of|\/)\s*(\d{1,3}(?:,\d{3})+|\d+)(?!\d|,\d)/gi;
-
-    let m;
-    while ((m = ratioA.exec(cleanText)) !== null) {
-      const num = parseInt(m[1].replace(/,/g, ""), 10);
-      const den = parseInt(m[2].replace(/,/g, ""), 10);
-      const stated = parseFloat(m[3]);
-      if (den > 0 && num <= den) {
-        const decs = (m[3].split(".")[1] || "").length;
-        const exactPct = (num / den) * 100;
-        const tol = 0.51 * Math.pow(10, -decs);
-        if (Math.abs(exactPct - stated) > tol) {
-          const ex = exactPct.toFixed(Math.max(1, decs));
-          addFinding(
-            lineOfOffset(cleanText, m.index),
-            "error",
-            "Arithmetic",
-            "算术核对",
-            m[1] + "/" + m[2] + " equals " + ex + "%, but draft states " + m[3] + "%.",
-            "比例与百分比不一致：" + m[1] + "/" + m[2] + " 精确值为 " + ex + "%，但稿件写成了 " + m[3] + "%。"
-          );
-        }
-      }
-    }
-    while ((m = ratioB.exec(cleanText)) !== null) {
-      const stated = parseFloat(m[1]);
-      const num = parseInt(m[2].replace(/,/g, ""), 10);
-      const den = parseInt(m[3].replace(/,/g, ""), 10);
-      if (den > 0 && num <= den) {
-        const decs = (m[1].split(".")[1] || "").length;
-        const exactPct = (num / den) * 100;
-        const tol = 0.51 * Math.pow(10, -decs);
-        if (Math.abs(exactPct - stated) > tol) {
-          const ex = exactPct.toFixed(Math.max(1, decs));
-          addFinding(
-            lineOfOffset(cleanText, m.index),
-            "error",
-            "Arithmetic",
-            "算术核对",
-            "Stated " + m[1] + "% conflicts with " + m[2] + "/" + m[3] + " = " + ex + "%.",
-            "正文所写 " + m[1] + "% 与括号内 " + m[2] + "/" + m[3] + " = " + ex + "% 矛盾。"
-          );
-        }
-      }
-    }
-
-    // 2. Pseudo-precision in `mean \pm err`
-    const pmRe = /(\d+\.(\d+))\s*(?:\\pm|\u00b1)\s*(\d+\.(\d+))/g;
-    while ((m = pmRe.exec(cleanText)) !== null) {
-      const meanDec = m[2].length;
-      const errDec = m[4].length;
-      if (meanDec - errDec >= 3) {
-        addFinding(
-          lineOfOffset(cleanText, m.index),
-          "warn",
-          "Precision",
-          "有效数字",
-          "Pseudo-precise uncertainty `" + m[0] + "`: point estimate has " + meanDec + " decimals while uncertainty has " + errDec + ".",
-          "伪精确有效数字 `" + m[0] + "`：点估计保留了 " + meanDec + " 位小数，而误差项仅有 " + errDec + " 位小数，建议对齐小数位。"
-        );
-      }
-    }
-
-    // 3. Labels (duplicates) and references (undefined)
-    const labelMap = new Map();
-    const labelRe = /\\label\{([^}]+)\}/g;
-    while ((m = labelRe.exec(cleanText)) !== null) {
-      const key = m[1].trim();
-      const ln = lineOfOffset(cleanText, m.index);
-      if (labelMap.has(key)) {
-        addFinding(
-          ln,
-          "error",
-          "LaTeX Ref",
-          "交叉引用",
-          "Duplicate `\\label{" + key + "}` (first defined on line " + labelMap.get(key) + ").",
-          "重复定义的标签 `\\label{" + key + "}`（已在第 " + labelMap.get(key) + " 行定义过）。"
-        );
-      } else {
-        labelMap.set(key, ln);
-      }
-    }
-    const refRe = /\\(?:eq|C|c|auto)?ref\{([^}]+)\}/g;
-    while ((m = refRe.exec(cleanText)) !== null) {
-      const keys = m[1].split(",");
-      const ln = lineOfOffset(cleanText, m.index);
-      keys.forEach(function(rawK) {
-        const k = rawK.trim();
-        if (k && !labelMap.has(k) && labelMap.size > 0) {
-          addFinding(
-            ln,
-            "error",
-            "LaTeX Ref",
-            "交叉引用",
-            "Reference to undefined label `" + k + "` within this file.",
-            "引用了本文件中未定义的标签 `" + k + "`（编译后会出现 `??`）。"
-          );
-        }
-      });
-    }
-
-    // 4. Title & AI prose tells
-    const titleM = /\\title(?:\[[^\]]*\])?\{([\s\S]*?)\}/.exec(cleanText);
-    if (titleM && AI_TITLE_CLICHES.test(titleM[1])) {
-      const hit = AI_TITLE_CLICHES.exec(titleM[1])[0];
-      addFinding(
-        lineOfOffset(cleanText, titleM.index),
-        "warn",
-        "Title",
-        "标题措辞",
-        "AI-cliche title phrasing (`" + hit + "`). State the concrete mechanism or estimand instead.",
-        "标题含典型 AI 浮夸套话（`" + hit + "`），建议直接点明具体统计量、机制或理论边界。"
-      );
-    }
-
-    // 5. Abstract math formula count vs venue norm
-    let absMathCount = 0;
-    const absM = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(cleanText);
-    if (absM) {
-      const absBody = absM[1];
-      const inlineMath = absBody.match(/\$[^$]+\$/g) || [];
-      absMathCount = inlineMath.length;
-      if (absMathCount > norm.maxAbsMath) {
-        addFinding(
-          lineOfOffset(cleanText, absM.index),
-          "warn",
-          "Venue Norm",
-          "刊会惯例",
-          "Abstract contains " + absMathCount + " `$...$` math spans (" + vName + " accepted peer median is <=" + norm.maxAbsMath + "; prefer plain English in abstracts).",
-          "摘要包含 " + absMathCount + " 处 `$...$` 数学公式（" + vName + " 录用论文中位数 <=" + norm.maxAbsMath + "；建议在摘要中用自然语言表述数学关系）。"
-        );
-      }
-    }
-
-    // 6. Introduction `\paragraph` fragmentation & rhetorical question burst
-    let introParas = 0;
-    let introQuestions = 0;
-    const introM = /\\section\*?\{Introduction\}([\s\S]*?)(?=\\section\*?\{|\\end\{document\}|$)/i.exec(cleanText);
-    if (introM) {
-      const introBody = introM[1];
-      const introLine = lineOfOffset(cleanText, introM.index);
-      const paraMatches = introBody.match(/\\paragraph\*?\{[^}]*\}/g) || [];
-      const whyParas = introBody.match(/\\paragraph\*?\{\s*Why\b/gi) || [];
-      introParas = paraMatches.length;
-      introQuestions = (introBody.match(/\?/g) || []).length;
-      if (whyParas.length >= 2 || introParas >= 3) {
-        addFinding(
-          introLine,
-          "warn",
-          "Structure",
-          "段落节奏",
-          "Introduction uses " + introParas + " `\\paragraph` mini-headings" + (whyParas.length >= 2 ? " (" + whyParas.length + " consecutive `Why...` blocks)" : "") + ". Cohesive prose paragraphs read far less like an LLM outline.",
-          "引言使用了 " + introParas + " 个 `\\paragraph` 粗体小标题" + (whyParas.length >= 2 ? "（含 " + whyParas.length + " 个连续 `Why...` 提纲块）" : "") + "；改用自然衔接的连贯段落更能消除 AI 提纲感。"
-        );
-      }
-      if (introQuestions > norm.maxIntroQuestions) {
-        addFinding(
-          introLine,
-          "warn",
-          "Venue Norm",
-          "刊会惯例",
-          "Introduction asks " + introQuestions + " rhetorical questions (`?`); " + vName + " exemplars typically use 0–" + norm.maxIntroQuestions + ".",
-          "引言连续抛出 " + introQuestions + " 个设问句（`?`）；" + vName + " 同刊范文通常控制在 0–" + norm.maxIntroQuestions + " 个以内。"
-        );
-      }
-    }
-
-    // 7. Related work author-by-author laundry list
-    const rwM = /\\section\*?\{Related Work\}([\s\S]*?)(?=\\section\*?\{|\\end\{document\}|$)/i.exec(cleanText);
-    if (rwM) {
-      const citetStarts = (rwM[1].match(/(?:^|[.!?]\s+)\\citet\{[^}]+\}\s+(?:proposed|introduced|developed|studied|showed)/gm) || []).length;
-      if (citetStarts >= 3) {
-        addFinding(
-          lineOfOffset(cleanText, rwM.index),
-          "warn",
-          "Narrative",
-          "文献综述",
-          "Related Work chains " + citetStarts + " consecutive `\\citet{...} proposed/introduced...` sentences. Group prior work by assumption school and shared failure boundary.",
-          "Related Work 连续罗列了 " + citetStarts + " 句 `\\citet{...} proposed/introduced...` 报菜名式综述；建议按核心假设流派与共同失效边界归类对比。"
-        );
-      }
-    }
-
-    // 8. Line-level checks
-    cleanLines.forEach(function(lnTxt, idx) {
-      const ln = idx + 1;
-      if (/\b(?:in|by|from|following|of)\s+\\citep\{/i.test(lnTxt)) {
-        addFinding(
-          ln,
-          "warn",
-          "Citation",
-          "引用语法",
-          "Parenthetical `\\citep{...}` used as a grammatical noun after a preposition; use `\\citet{...}` or rewrite the clause.",
-          "介词后直接跟括号引用 `\\citep{...}` 充当宾语（编译后形如 `in (Author, 2023)`）；请改用 `\\citet{...}` 或调整句式。"
-        );
-      }
-      const aiWord = AI_PROSE_WORDS.exec(lnTxt);
-      if (aiWord) {
-        addFinding(
-          ln,
-          "warn",
-          "Prose",
-          "AI 高频词",
-          "LLM giveaway word `" + aiWord[0] + "`; replace with a direct domain verb or cut.",
-          "检测到典型大模型高频词 `" + aiWord[0] + "`，建议替换为具体学科动词或直接删去。"
-        );
-      }
-      if (/\\(?:mathbb|mathrm)\{E\}\s*\[/.test(lnTxt)) {
-        addFinding(
-          ln,
-          "warn",
-          "Math Rigor",
-          "数学严谨性",
-          "Unindexed expectation `E[...]`; specify the random source (e.g. `\\mathbb{E}_{P_n}[...]`) if multiple distributions appear.",
-          "期望算子 `E[...]` 未标明下标分布；若文中涉及多个随机源，建议写清求期望的分布（如 `\\mathbb{E}_{P_n}[...]`）。"
-        );
-      }
-      if (/\bwith high probability\b|\bw\.h\.p\./i.test(lnTxt) && !/1\s*-\s*\\delta|n\^\{?-\d|\\exp\(/.test(lnTxt)) {
-        addFinding(
-          ln,
-          "warn",
-          "Math Rigor",
-          "数学严谨性",
-          "Bare 'with high probability' without explicit failure probability (state e.g. `with probability at least 1 - \\delta`).",
-          "使用了未量化失效概率的 `with high probability`，建议明确写出如 `with probability at least 1 - \\delta`。"
-        );
-      }
-      if (/\\vspace\{\s*-\d/.test(lnTxt)) {
-        addFinding(
-          ln,
-          "error",
-          "Compliance",
-          "排版合规",
-          "Negative `\\vspace{...}` layout squeeze detected (desk-reject trigger in ICML/NeurIPS/ACL style checks).",
-          "检测到负向间距压缩 `\\vspace{-...}`（在 ICML / NeurIPS / ACL 格式审查中极易触发直接拒稿）。"
-        );
-      }
-      if (/\.(?:png|jpg|jpeg)\b/i.test(lnTxt) && /curve|plot|chart|fig/i.test(lnTxt)) {
-        addFinding(
-          ln,
-          "warn",
-          "Figures",
-          "图表质量",
-          "Raster image (`.png`/`.jpg`) referenced for a plot; export vector `.pdf` to avoid blurry zooming and Type-3 rasterization.",
-          "数据图表引用了位图（`.png`/`.jpg`），放大阅读易发糊；建议导出为嵌入字体的矢量 `.pdf`。"
-        );
-      }
-      if (/\/scratch\/|\/Users\/|C:\\Users\\/i.test(lnTxt)) {
-        addFinding(
-          ln,
-          "error",
-          "Anonymity",
-          "双盲匿名",
-          "Local machine or cluster path (`/scratch/...` or `/Users/...`) leaked inside manuscript source.",
-          "源码中残留了个人电脑或超算用户路径（`/scratch/...` 或 `/Users/...`），存在双盲泄密风险。"
-        );
-      }
-      if (/\\todo\{|\[EVIDENCE NEEDED\]|\?\?/.test(lnTxt)) {
-        addFinding(
-          ln,
-          "error",
-          "Preflight",
-          "定稿清零",
-          "Unresolved draft placeholder (`\\todo`, `[EVIDENCE NEEDED]`, or `??`) remaining in text.",
-          "正文中仍残留未清理的草稿占位符（`\\todo`、`[EVIDENCE NEEDED]` 或 `??`）。"
-        );
-      }
-    });
-
-    findings.sort(function(a, b) {
-      if (a.severity !== b.severity) return a.severity === "error" ? -1 : 1;
-      return a.line - b.line;
-    });
-
-    const wordCount = (cleanText.replace(/\\[a-zA-Z]+/g, " ").match(/\b[A-Za-z0-9]+\b/g) || []).length;
-    return {
-      findings: findings,
-      norm: norm,
-      stats: {
-        lines: rawSource.split("\n").length,
-        words: wordCount,
-        labels: labelMap.size,
-        absMath: absMathCount,
-        introParas: introParas
-      }
-    };
+}
+function load(text, name = "") {
+  pending++;
+  filename = name;
+  editor.value = text;
+  editor.scrollTop = 0;
+  render();
+}
+async function openFile(file) {
+  if (!file) return;
+  const id = ++pending;
+  try {
+    const text = await file.text();
+    if (id === pending) load(text, file.name);
+  } catch {
+    if (id === pending) el("status").textContent = zh ? "无法读取文件。" : "Could not read the file.";
   }
-
-  function jumpToLine(lineNum) {
-    const lines = inputEl.value.split("\n");
-    let start = 0;
-    for (let i = 0; i < lineNum - 1 && i < lines.length; i++) {
-      start += lines[i].length + 1;
-    }
-    const end = start + (lines[lineNum - 1] ? lines[lineNum - 1].length : 0);
-    inputEl.focus();
-    inputEl.setSelectionRange(start, end);
-    const lineHeight = 20.5;
-    inputEl.scrollTop = Math.max(0, (lineNum - 5) * lineHeight);
-  }
-
-  function escapeHtml(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
-
-  function runAudit() {
-    const isZh = lang === "zh";
-    const src = inputEl.value;
-    const hasContent = Boolean(src.trim());
-    const res = auditLatex(src, venueEl.value, lang);
-    lastFindings = res.findings;
-
-    lineCounterEl.textContent = isZh
-      ? (res.stats.lines + " 行 · 约 " + res.stats.words + " 词")
-      : (res.stats.lines + " lines · ~" + res.stats.words + " words");
-
-    const errCnt = res.findings.filter(function(f) { return f.severity === "error"; }).length;
-    const warnCnt = res.findings.length - errCnt;
-    summaryEl.textContent = isZh
-      ? (errCnt + " 项必改 · " + warnCnt + " 项建议")
-      : (errCnt + " must-fix · " + warnCnt + " advisories");
-
-    // Update Readiness % & Est. P(Accept) meters
-    const meters = computeSingleFileMeters(errCnt, warnCnt, res.norm.baseRate, hasContent);
-    lastProgress = meters;
-
-    const valReadyEl = document.getElementById("val-readiness");
-    const barReadyEl = document.getElementById("bar-readiness");
-    const subReadyEl = document.getElementById("sub-readiness");
-    const valPacEl = document.getElementById("val-paccept");
-    const barPacEl = document.getElementById("bar-paccept");
-    const subPacEl = document.getElementById("sub-paccept");
-
-    valReadyEl.textContent = meters.readiness + "%";
-    valReadyEl.className = "meter-val" + (errCnt === 0 && hasContent ? " good" : "");
-    barReadyEl.style.width = meters.readiness + "%";
-    barReadyEl.className = "bar-fill" + (errCnt > 0 ? " blocked" : "");
-
-    valPacEl.textContent = meters.pAccept.toFixed(1) + "%";
-    barPacEl.style.width = Math.min(100, Math.round(meters.pAccept * 1.8)) + "%";
-
-    if (!hasContent) {
-      subReadyEl.textContent = isZh ? "粘贴或打开 .tex 手稿后自动计算完成度。" : "Paste or open a .tex draft to compute readiness.";
-      subPacEl.textContent = isZh ? ("刊会基准录用率约 " + meters.basePct + "%。") : ("Anchored on ~" + meters.basePct + "% venue base rate.");
-    } else if (errCnt > 0) {
-      subReadyEl.textContent = isZh
-        ? ("距单文件清零还需修复 " + errCnt + " 项必改项（点击下方行直接定位）。")
-        : (errCnt + " must-fix blocker(s) remaining before single-file pass.");
-      subPacEl.textContent = isZh
-        ? ("刊会基准 " + meters.basePct + "% · 清零当前缺陷预计可回升 +" + meters.recoverable.toFixed(1) + "%")
-        : ("Venue base " + meters.basePct + "% · +" + meters.recoverable.toFixed(1) + "% recoverable by clearing defects");
-    } else if (warnCnt > 0) {
-      subReadyEl.textContent = isZh
-        ? ("必改项已清零；剩余 " + warnCnt + " 项文风与刊会细节可继续打磨。")
-        : ("0 blockers left; " + warnCnt + " structural/style advisory item(s) to polish.");
-      subPacEl.textContent = isZh
-        ? ("刊会基准 " + meters.basePct + "% · 打磨剩余细节可再提升 +" + meters.recoverable.toFixed(1) + "%")
-        : ("Venue base " + meters.basePct + "% · +" + meters.recoverable.toFixed(1) + "% upside from style polish");
-    } else {
-      subReadyEl.textContent = isZh
-        ? "单文件检查已全部通过；建议继续运行本地 arsenal check 核验数据与引文。"
-        : "Single-file hygiene clear; run local `arsenal check` next for CSV/PDF parity.";
-      subPacEl.textContent = isZh
-        ? ("刊会基准 " + meters.basePct + "% · 单文件格式与文风损耗已清零")
-        : ("Venue base " + meters.basePct + "% · zero single-file hygiene penalty");
-    }
-
-    metricsEl.innerHTML = isZh
-      ? ("<span>摘要公式数: " + res.stats.absMath + "</span><span>引言小标题数: " + res.stats.introParas + "</span><span>已定义标签: " + res.stats.labels + "</span>")
-      : ("<span>Abstract math: " + res.stats.absMath + "</span><span>Intro \\paragraph: " + res.stats.introParas + "</span><span>Defined labels: " + res.stats.labels + "</span>");
-
-    if (!hasContent) {
-      findingsEl.innerHTML = "<div class='clean-state' style='color:var(--muted)'>" +
-        (isZh ? "请在左侧粘贴 LaTeX 内容，或点击左上方打开 .tex 文件。" : "Paste LaTeX on the left or open a .tex file to inspect.") +
-        "</div>";
-      return;
-    }
-    if (res.findings.length === 0) {
-      findingsEl.innerHTML = "<div class='clean-state'>" +
-        (isZh
-          ? "当前刊会配置下未检出单文件问题。可在本地运行 <code>arsenal check --lang zh</code> 继续核对 JSON/CSV 实验数字、引文原文与 PDF 字体。"
-          : "No single-file defects detected for this venue profile. Run <code>arsenal check</code> locally to verify CSV/JSON numbers, primary citations, and compiled PDF fonts.") +
-        "</div>";
-      return;
-    }
-
-    const rows = res.findings.map(function(f) {
-      const sevCls = f.severity === "error" ? "sev-err" : "sev-warn";
-      const sevLbl = f.severity === "error"
-        ? (isZh ? "必改" : "MUST FIX")
-        : (isZh ? "建议" : "ADVISORY");
-      return "<tr class='finding-row' data-line='" + f.line + "'>" +
-        "<td class='line-cell'>" + (isZh ? ("第 " + f.line + " 行") : ("L" + f.line)) + "</td>" +
-        "<td class='" + sevCls + "'>" + sevLbl + " · " + escapeHtml(f.category) + "</td>" +
-        "<td>" + escapeHtml(f.message) + "</td>" +
-      "</tr>";
-    }).join("");
-
-    const thLine = isZh ? "位置" : "Line";
-    const thType = isZh ? "级别与类别" : "Type";
-    const thMsg  = isZh ? "具体问题与修改方向" : "Finding";
-
-    findingsEl.innerHTML =
-      "<table class='findings-table'>" +
-        "<thead><tr><th>" + thLine + "</th><th>" + thType + "</th><th>" + thMsg + "</th></tr></thead>" +
-        "<tbody>" + rows + "</tbody>" +
-      "</table>";
-
-    findingsEl.querySelectorAll(".finding-row").forEach(function(tr) {
-      tr.addEventListener("click", function() {
-        jumpToLine(parseInt(tr.getAttribute("data-line") || "1", 10));
-      });
-    });
-  }
-
-  function applyLanguage() {
-    const t = COPY_I18N[lang];
-    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-    document.getElementById("btn-lang").textContent = lang === "en" ? "中文" : "English";
-
-    document.getElementById("hdr-sub").textContent = t.hdrSub;
-    document.getElementById("nav-chk").textContent = t.navChk;
-    document.getElementById("nav-prg").textContent = t.navPrg;
-    document.getElementById("nav-use").textContent = t.navUse;
-    document.getElementById("nav-mod").textContent = t.navMod;
-
-    document.getElementById("hero-title").textContent = t.heroTitle;
-    document.getElementById("hero-lead").textContent = t.heroLead;
-    document.getElementById("hero-meta").innerHTML = t.heroMeta;
-
-    document.getElementById("btn-open").textContent = t.btnOpen;
-    document.getElementById("btn-clear").textContent = t.btnClear;
-    document.getElementById("btn-sample").textContent = t.btnSample;
-    document.getElementById("lbl-venue").textContent = t.lblVenue;
-    document.getElementById("priv-note").textContent = t.privNote;
-    document.getElementById("btn-copy-report").textContent = t.btnExport;
-
-    document.getElementById("findings-hdr").textContent = t.findingsHdr;
-    document.getElementById("lbl-readiness").textContent = t.lblReadiness;
-    document.getElementById("lbl-paccept").textContent = t.lblPaccept;
-    document.getElementById("scope-note").innerHTML = t.scopeNote;
-
-    document.getElementById("prg-h2").textContent = t.prgH2;
-    document.getElementById("prg-p").innerHTML = t.prgP;
-    document.getElementById("terminal-preview-img").src =
-      lang === "zh" ? "assets/arsenal-top-preview-zh.svg" : "assets/arsenal-top-preview.svg";
-
-    document.getElementById("use-h2").textContent = t.useH2;
-    document.getElementById("use-p").innerHTML = t.useP;
-    document.getElementById("cli-lbl").textContent = t.cliLbl;
-    document.getElementById("agt-lbl").textContent = t.agtLbl;
-    document.getElementById("snippet-cli").textContent = SNIPPETS[lang].cli;
-    document.getElementById("snippet-agent").textContent = SNIPPETS[lang].agent;
-
-    document.getElementById("mod-h2").textContent = t.modH2;
-    document.getElementById("mod-p").innerHTML = t.modP;
-    document.getElementById("th-mod").textContent = t.thMod;
-    document.getElementById("th-what").textContent = t.thWhat;
-    document.getElementById("m1").innerHTML = t.m1;
-    document.getElementById("m2").innerHTML = t.m2;
-    document.getElementById("m_lean").innerHTML = t.m_lean;
-    document.getElementById("m3").innerHTML = t.m3;
-    document.getElementById("m4").innerHTML = t.m4;
-    document.getElementById("m5").innerHTML = t.m5;
-    document.getElementById("m6").innerHTML = t.m6;
-    document.getElementById("ftr-note").textContent = t.ftrNote;
-
-    document.querySelectorAll("[data-copy-target]").forEach(function(btn) {
-      btn.textContent = t.copyBtn;
-    });
-    inputEl.placeholder = t.placeholder;
-    runAudit();
-  }
-
-  inputEl.addEventListener("input", runAudit);
-  venueEl.addEventListener("change", runAudit);
-
-  document.getElementById("btn-sample").addEventListener("click", function() {
-    fileLabelEl.textContent = "example_draft.tex";
-    inputEl.value = SAMPLE_TEX;
-    runAudit();
-  });
-
-  document.getElementById("btn-clear").addEventListener("click", function() {
-    fileLabelEl.textContent = "your_draft.tex";
-    inputEl.value = "";
-    inputEl.placeholder = COPY_I18N[lang].placeholder;
-    runAudit();
-    inputEl.focus();
-  });
-
-  inputEl.addEventListener("dragover", function(ev) { ev.preventDefault(); });
-  inputEl.addEventListener("drop", function(ev) {
-    const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
-    if (!file) return;
-    ev.preventDefault();
-    fileLabelEl.textContent = file.name;
-    const reader = new FileReader();
-    reader.onload = function() {
-      inputEl.value = String(reader.result || "");
-      runAudit();
-    };
-    reader.readAsText(file);
-  });
-
-  document.getElementById("file-upload").addEventListener("change", function(ev) {
-    const file = ev.target.files && ev.target.files[0];
-    if (!file) return;
-    fileLabelEl.textContent = file.name;
-    const reader = new FileReader();
-    reader.onload = function() {
-      inputEl.value = String(reader.result || "");
-      runAudit();
-    };
-    reader.readAsText(file);
-  });
-
-  document.getElementById("btn-copy-report").addEventListener("click", function() {
-    const isZh = lang === "zh";
-    const btn = document.getElementById("btn-copy-report");
-    const hdr = isZh
-      ? ("# PaperArsenal 手稿核查清单（" + fileLabelEl.textContent + " · 目标刊会=" + venueEl.value.toUpperCase() + "）")
-      : ("# PaperArsenal Manuscript Check (" + fileLabelEl.textContent + " · venue=" + venueEl.value.toUpperCase() + ")");
-    const sub = isZh
-      ? ("- 单文件投稿完成度：" + lastProgress.readiness + "% | 预估接收率 P(Accept)：" + lastProgress.pAccept.toFixed(1) + "%（刊会基准 " + lastProgress.basePct + "%）")
-      : ("- Single-File Readiness: " + lastProgress.readiness + "% | Venue-Prior Est. P(Accept): " + lastProgress.pAccept.toFixed(1) + "% (base " + lastProgress.basePct + "%)");
-    const lines = [hdr, sub, ""];
-    if (!lastFindings.length) {
-      lines.push(isZh ? "- 未检出单文件问题。" : "- No single-file issues detected.");
-    } else {
-      lastFindings.forEach(function(f) {
-        const sev = f.severity === "error" ? (isZh ? "必改" : "MUST FIX") : (isZh ? "建议" : "ADVISORY");
-        const loc = isZh ? ("第 " + f.line + " 行") : ("Line " + f.line);
-        lines.push("- [" + loc + " · " + sev + " · " + f.category + "] " + f.message);
-      });
-    }
-    navigator.clipboard.writeText(lines.join("\n")).then(function() {
-      const prev = btn.textContent;
-      btn.textContent = COPY_I18N[lang].copiedBtn;
-      setTimeout(function() { btn.textContent = prev; }, 1600);
-    });
-  });
-
-  document.querySelectorAll("[data-copy-target]").forEach(function(btn) {
-    btn.addEventListener("click", function() {
-      const target = document.getElementById(btn.getAttribute("data-copy-target"));
-      if (!target) return;
-      navigator.clipboard.writeText(target.textContent).then(function() {
-        const prev = btn.textContent;
-        btn.textContent = COPY_I18N[lang].copiedBtn;
-        setTimeout(function() { btn.textContent = prev; }, 1600);
-      });
-    });
-  });
-
-  document.getElementById("btn-lang").addEventListener("click", function() {
-    lang = lang === "en" ? "zh" : "en";
-    applyLanguage();
-  });
-
-  // Allow `?lang=zh` URL param for instant pure-Chinese link sharing
-  if (window.location.search.indexOf("lang=zh") !== -1) {
-    lang = "zh";
-  }
-
-  fileLabelEl.textContent = "example_draft.tex";
-  inputEl.value = SAMPLE_TEX;
-  applyLanguage();
-})();
+}
+editor.oninput = () => { pending++; render(); };
+editor.ondragover = e => e.preventDefault();
+editor.ondrop = e => { if (e.dataTransfer.files.length) { e.preventDefault(); openFile(e.dataTransfer.files[0]); } };
+el("open").onclick = () => el("file").click();
+el("file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
+el("clear").onclick = () => { load(""); editor.focus(); };
+el("sample").onclick = () => load(example);
+el("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(report);
+    el("status").textContent = zh ? "已复制检查结果。" : "Findings copied.";
+  } catch { el("status").textContent = zh ? "剪贴板不可用。" : "Clipboard access unavailable."; }
+};
+el("lang").onclick = () => {
+  zh = !zh;
+  document.documentElement.lang = zh ? "zh-CN" : "en";
+  for (const [id, label] of Object.entries(zh ? translations : english)) el(id).textContent = label;
+  render();
+};
+load(example);
 </script>
 </body>
 </html>
