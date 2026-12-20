@@ -25,13 +25,13 @@
 
 市面上的 AI 科研工具往往走向两个极端：要么**幻觉频发**（编造引文、偷偷四舍五入改数字 `6.3% -> 6.4%`、满屏小标题与模板腔），要么**规则死板**（强迫特定目录结构与集群路径，一跑就把原项目搞乱）。**PaperArsenal** 将**「灵活的苏格拉底式对话对齐」**与**「写死在代码里的科学诚信铁律」**彻底解耦：
 
-- **丢一个链接就能对齐，绝不强迫改目录**：把仓库链接丢给超算或电脑上的任意 Agent，Agent 自动只读探测操作系统、Slurm 分区、工具链与现有稿件阶段，最多提 **5 个带默认预填的贴心问题**，生成一屏对齐契约 `ALIGNMENT.md`（导师或合作者可默认选纯只读 `advise` 档）。
+- **丢一个链接就能对齐，绝不强迫改目录**：把仓库链接丢给超算或电脑上的任意 Agent，Agent 自动只读探测操作系统、Slurm 分区、工具链与现有稿件阶段，最多提 **5 个带默认预填的贴心问题**，生成一屏对齐契约 `ALIGNMENT.md`（默认提供纯只读 `advise` 档，绝不触碰任何原文件）。
 - **原稿与原始数据 100% 零改动锁死**：`.arsenal/` 与 `.foundry/` 之外的所有用户文件每轮前后均校验 SHA-256 目录树哈希；一切改稿、重画图与补实验均在隔离 Git 候选仓（`autoresearch`）内演进——换序双盲互审胜出才 `git commit` 晋升，变差或违规当场 `git reset --hard` 回退。
 - **专为 SSH 终端打造的三栖实时观测**：彻底解决「超算 SSH 终端看不了 HTML」的痛点——终端内直接运行 **`arsenal top`** 即可打开全屏 5 标签实时看板（含 `results.tsv` 分数曲线 `▁▃▄▆▇█` 与彩色 Diff）；或运行 **`arsenal serve`** 启动带 **192 位随机 Token 保护**的 `127.0.0.1` 实时网页总控台（VS Code / Cursor Remote-SSH 自动一键转发，且对同一登录节点上的其他超算用户完全隔离）。
 
 ---
 
-## 把一条链接丢给 Agent（60 秒零门槛上手，发给导师也能直接用）
+## 把一条链接丢给 Agent（60 秒零门槛上手，无需改目录）
 
 无论是在超算登录节点还是本地 Windows / Mac 上，只需把下面两行话复制给你的 AI Agent（**Claude Code**、**Codex**、**Antigravity** 或 **Cursor**）：
 
@@ -58,7 +58,7 @@ Agent 会按 [`AGENT_GUIDE.md`](AGENT_GUIDE.md) 自动执行五步协议：
 | **5 标签全屏终端看板** | `arsenal top` | 纯 SSH 终端、`tmux`、Windows PowerShell | 零外部依赖；键盘 `[1-5]` 切换总览门禁、`results.tsv` 晋升曲线（`▁▃▄▆▇█`）、`ARIS` 审稿弱点追踪、彩色 `v0 -> incumbent` Diff 与 `squeue` 作业 |
 | **滚动流式监控** | `arsenal watch` | `tmux` 分屏常驻、Slurm 日志追踪 | 不清屏追加输出各课题晋升进度，支持 `--once` 与 `--ascii` |
 | **Token 保护实时网页桥** | `arsenal serve` | VS Code / Cursor Remote-SSH 或本地浏览器 | 默认仅绑定 `127.0.0.1` + 按用户名哈希分配独立端口（`8700..8949`）+ 强制校验 **192-bit `?token=...`**，防止超算共享登录节点他人窥探 |
-| **单文件离线对照门户** | `arsenal harmonize` / `arsenal portal` | 发给导师、合作者离线批注 | 单文件内嵌 KaTeX 公式渲染的双栏改稿对照卡片（`aw.review/2`）、修改理由、回应信与 5 分钟汇报页 |
+| **单文件离线对照门户** | `arsenal check` / `arsenal portal` | 合作者离线审阅与版本对照 | 单文件内嵌 KaTeX 公式渲染的双栏改稿对照卡片（`aw.review/2`）、修改理由、回应信与 5 分钟复盘页 |
 
 ---
 
@@ -75,7 +75,7 @@ flowchart LR
     C -- "0 硬伤" --> E["两家异构只读盲审裁判<br/>(A/B 与 B/A 交换顺序双盲对决)"]
     E -- "双向一致胜出" --> F["git commit (keep) 晋升主干<br/>更新 results.tsv 与终端看板"]
     E -- "打平或退化" --> D
-    F --> G["双盲净室投稿包<br/>与导师五段式简报"]
+    F --> G["双盲净室投稿包<br/>与五段式复盘简报"]
 ```
 
 ---
@@ -116,12 +116,16 @@ flowchart LR
 仅需 **Python 3.10+**（零第三方运行时依赖）：
 
 ```bash
-git clone https://github.com/ChaoanLi/PaperArsenal.git
-python -m pip install -e ./PaperArsenal
+# 一行命令直接安装（零第三方依赖，亦可 git clone 后 pip install -e ./PaperArsenal）
+python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git
 arsenal init --apply-symlinks    # 自动向 ~/.agents/skills、~/.claude/skills、~/.codex/skills 挂载全部 6 项技能
 
-# 对齐工作区并打开终端实时看板（或直接输入 `arsenal` 进入中英双语对话总控台）
-arsenal align --dir /path/to/your/projects
+# 进入任意论文目录，零参数一键生成只读体检报告与离线 HTML 双栏对照台
+cd /path/to/your/paper
+arsenal check
+
+# 或对齐多课题工作区并打开 5 标签终端实时看板（直接输入 `arsenal` 可进入双语对话总控台）
+arsenal align
 arsenal top
 ```
 

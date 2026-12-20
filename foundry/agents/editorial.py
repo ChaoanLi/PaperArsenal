@@ -143,7 +143,7 @@ def adjudicate_honest_mixed_results(
             action="SILENT_GRAVEYARD",
             core_regime_won=False,
             secondary_losses=losses,
-            framing_guidance_zh="核心痛点场景未取得实质优势或理论机理不自洽 -> 直接静默淘汰归档，不浪费老板时间。",
+            framing_guidance_zh="核心痛点场景未取得实质优势或理论机理不自洽 -> 直接静默淘汰归档，不浪费人工审阅时间。",
         )
     if losses:
         return MixedOutcomeVerdict(

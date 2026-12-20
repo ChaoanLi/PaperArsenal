@@ -707,7 +707,7 @@
 (function() {
   const INSTALL_SNIPPETS = {
     agent: "Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current workspace non-destructively, and interview me to align our research projects and autonomy level.",
-    cli: "git clone https://github.com/ChaoanLi/PaperArsenal.git\npython -m pip install -e ./PaperArsenal\narsenal init --apply-symlinks\narsenal align --dir . && arsenal top",
+    cli: "python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git\narsenal init --apply-symlinks\ncd your-paper && arsenal check\narsenal top",
     hpc: "export PIP_CACHE_DIR=$SCRATCH/.cache/pip\ngit clone https://github.com/ChaoanLi/PaperArsenal.git $SCRATCH/tools/PaperArsenal\npython -m pip install -e $SCRATCH/tools/PaperArsenal\narsenal init --apply-symlinks && arsenal top",
     plugin: "/plugin marketplace add ChaoanLi/PaperArsenal\n/plugin install paper-arsenal@paper-arsenal"
   };
@@ -728,7 +728,7 @@
 <div>  • Integrity Law       : G1..G6 deterministic gates active (cannot be overridden by prompts)</div>`,
       agents: [
         { role: "Discovery Probe", cls: "tag-gate", title: "100% Read-Only OS/HPC Scan", body: "Detected Slurm partitions via `sinfo`, TeX Live + Rscript, and 2 active manuscripts without assuming fixed `$SCRATCH` paths." },
-        { role: "Socratic Host Agent", cls: "tag-exec", title: "5 Adaptive Pre-Filled Questions", body: "Asked advisor/PI only unresolved choices: venue confirmation, admired exemplar papers, `advise|copilot|overnight` tier, and raw-data boundaries." },
+        { role: "Socratic Host Agent", cls: "tag-exec", title: "5 Adaptive Pre-Filled Questions", body: "Asked the author only unresolved choices: venue confirmation, admired exemplar papers, `advise|copilot|overnight` tier, and raw-data boundaries." },
         { role: "SQLite Hash-Chain Ledger", cls: "tag-judge", title: "v0 Snapshot & Contract Locked", body: "Saved `.arsenal/ALIGNMENT.md` and seeded isolated `.foundry/autoresearch_repo` Git branch `autoresearch/incumbent`." }
       ]
     },
@@ -921,7 +921,7 @@ Result  : PASS — prose "94.8% (190/200, SE 1.6%)" reconciles to 1 ulp.`
     zh: {
       eyebrow: "开源自主科研、叙事打磨与硬核真值审计套件 · v2.1",
       hero_lead: "在 Windows、macOS、Linux 与 Slurm 超算上，将 Claude Code、Codex 与 Antigravity 组织成自我审计的科研团队：外层是零死板的五问苏格拉底对齐（丢一条链接给 Agent 即可上手），底层是 36 项防幻觉确定性门禁与 SSH 原生终端看板。",
-      drop_title: "丢一条链接给 Agent（60 秒零门槛对齐，发给导师也能直接用）",
+      drop_title: "丢一条链接给 Agent（60 秒零门槛自动对齐，无需改目录）",
       st1_t: "六大专业技能单仓合一",
       st1_s: "总控循环、去 AI 腔写作、双栏 HTML 审稿台、数值溯源、代码洗包与同行盲评全内置",
       st2_t: "36 项 CI 锁定真值门禁",

@@ -1,8 +1,8 @@
 """Zero-dependency cross-platform Terminal TUI (`arsenal top`) and streaming monitor (`arsenal watch`).
 
-Designed specifically so professors and researchers working over bare SSH (e.g., Slurm HPC
-clusters where terminal HTML rendering is poor) or Windows PowerShell / macOS / Linux get an
-instant, keyboard-navigable 5-tab command center using only Python 3.10+ standard library.
+Designed specifically so researchers working over bare SSH (e.g., Slurm HPC clusters where
+terminal HTML rendering is poor) or Windows PowerShell / macOS / Linux get an instant,
+keyboard-navigable 5-tab command center using only Python 3.10+ standard library.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import Any
 
 from foundry import __version__
 from foundry.agents.runners import probe_agent_clis
+from foundry.align import _infer_project_profile
 from foundry.autopilot.engine import get_daemon_status
 from foundry.briefing.dashboard import CHECKLIST_SPEC
 from foundry.ledger.store import FoundryLedger
@@ -268,6 +269,7 @@ def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir:
             }
         )
 
+    cwd_profile = _infer_project_profile(Path.cwd()) if not projects_out else None
     return {
         "schema_version": "arsenal.dashboard/2.1",
         "version": __version__,
@@ -283,6 +285,7 @@ def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir:
             "slurm_available": bool(shutil.which("sbatch")),
             "live_squeue": live_squeue,
         },
+        "cwd_unregistered_hint": cwd_profile,
         "projects": projects_out,
     }
 
@@ -372,10 +375,19 @@ def render_tui_frame(
 
     projs: list[dict[str, Any]] = snapshot.get("projects") or []
     if not projs:
-        lines.append(pal.brass(" No projects registered yet."))
-        lines.append(" Quick onboarding:")
-        lines.append("   1. `arsenal align --dir <workspace>`          (5-question Socratic alignment & auto-discovery)")
-        lines.append("   2. `arsenal register <project_dir> --venue JASA`  (lock v0 SHA-256 snapshot & onboard)")
+        lines.append(pal.brass(" No projects registered in ledger yet."))
+        cwd_hint = snapshot.get("cwd_unregistered_hint")
+        if isinstance(cwd_hint, dict) and cwd_hint.get("main_tex"):
+            lines.append(
+                pal.cyan(
+                    f" Detected manuscript in current folder: `{cwd_hint['main_tex']}` "
+                    f"(inferred venue: {cwd_hint.get('inferred_venue', 'UNDETERMINED')})"
+                )
+            )
+        lines.append(" Zero-flag quick commands:")
+        lines.append("   1. `arsenal check`        (instant read-only 6-skill audit + offline HTML diff workbench)")
+        lines.append("   2. `arsenal align`        (5-question Socratic workspace alignment & auto-onboarding)")
+        lines.append("   3. `arsenal register`     (lock v0 SHA-256 baseline & add current folder to this TUI)")
         lines.append(pal.dim(rule_ch * w))
         lines.append(pal.dim(" Keys: [1-5] Switch Tab  [r] Refresh  [q] Quit  |  Live SSH Web Bridge: `arsenal serve`"))
         return "\n".join(lines)

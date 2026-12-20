@@ -29,9 +29,9 @@ arsenal align --dir <USER_WORKSPACE_PATH> --discover --json
 Summarize what Step 2 found in 3–4 crisp bullets, then ask **only the questions not yet obvious** (if the user says *"just set it up with safe defaults"*, skip straight to Step 4 using `--defaults` / `advise` mode!):
 1. **Active Projects & Immediate Goal**: Confirm which discovered folders to manage, their current stage (*Exploration / Experiments / Pre-Submission Overhaul / R&R Rebuttal / Camera-Ready*), and the user's #1 priority right now.
 2. **Target Venue**: Confirm or help choose the target journal/conference (*JASA, AoS, Biometrika, Management Science, Operations Research, SIAM/ASA JUQ, ICML, NeurIPS, ICLR, CVPR, ACL...*).
-3. **Narrative & Rigor Exemplars**: Ask if the user/professor has 1–3 favorite exemplar papers (arXiv IDs or local `.tex`/PDFs — such as their own group's best papers) to calibrate section rhythm and exposition voice, or whether PaperArsenal should auto-fetch recent accepted `.tex` exemplars from the target venue.
+3. **Narrative & Rigor Exemplars**: Ask if the author has 1–3 favorite exemplar papers (arXiv IDs or local `.tex`/PDFs — such as their group's published papers or favorite venue articles) to calibrate section rhythm and exposition voice, or whether PaperArsenal should auto-fetch recent accepted `.tex` exemplars from the target venue.
 4. **Autonomy Tier & Compute Budget**:
-   - **`advise`** *(safest default for professors)*: Read-only audits, peer positioning, and terminal/web dashboards — modifies zero files.
+   - **`advise`** *(safest read-only default)*: Read-only audits, peer positioning, and terminal/web dashboards — modifies zero files.
    - **`copilot`**: Drafts candidate improvements, tables, and figures inside isolated `.arsenal/` / `.foundry/` worktrees for human review; asks before submitting heavy compute jobs.
    - **`overnight`**: Continuous `autoresearch` + `ARIS` closed-loop iteration (edit/redraw/pre-registered experiment $\rightarrow$ deterministic gates $\rightarrow$ order-swapped 2-judge blind A/B promotion or `git reset --hard` rollback) within an agreed agent-call and GPU-hour cap, while keeping original project files 100% untouched.
 5. **Protected Boundaries**: Confirm any raw data folders, co-author sections, locked theorem statements, or `layout_only` projects that carry extra restrictions.

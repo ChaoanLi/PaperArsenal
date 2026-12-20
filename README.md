@@ -33,7 +33,7 @@ Most AI research tools fail in one of two ways: either they hallucinate citation
 
 ## Drop One Link to Your Agent (60-Second Onboarding)
 
-Whether you are a professor checking a student's draft on a cluster or a PhD researcher managing five papers across **JASA**, **Management Science**, **SIAM/ASA JUQ**, **ICML**, **NeurIPS**, or **ACL**, paste these two lines into your agent (**Claude Code**, **Codex**, **Antigravity**, or **Cursor**):
+Whether you are polishing a single manuscript on a laptop or running multi-project experiments on an HPC cluster across **JASA**, **Management Science**, **SIAM/ASA JUQ**, **ICML**, **NeurIPS**, or **ACL**, paste these two lines into your agent (**Claude Code**, **Codex**, **Antigravity**, or **Cursor**):
 
 ```text
 Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current
@@ -60,7 +60,7 @@ Terminal sessions over SSH handle raw HTML poorly, while shared HPC login nodes 
 | **5-Tab Terminal TUI** | `arsenal top` | Bare SSH, `tmux`, Windows PowerShell, macOS Terminal | Zero dependencies; keyboard tabs `[1-5]`, `results.tsv` Unicode sparklines (`▁▃▄▆▇█`), `ARIS` `W1..Wk` review status, colorized `v0 -> incumbent` diffs, and live `squeue` jobs |
 | **Streaming Log** | `arsenal watch` | `tmux` split panes & Slurm `.out` logs | Scrollback-safe append-only trajectory ticks (`--once` / `--ascii` supported) |
 | **Token-Protected SSH Web Bridge** | `arsenal serve` | VS Code / Cursor Remote-SSH & local browsers | Binds `127.0.0.1` on a deterministic per-user port (`8700..8949`) gated by a **192-bit cryptographic `?token=...`** so other users on a shared HPC login node cannot read your workspace |
-| **Offline HTML Workbenches** | `arsenal harmonize` / `arsenal portal` | Co-author & advisor sharing | Single-file offline KaTeX side-by-side manuscript diff cards (`aw.review/2`), `latexdiff`, and 5-section PI Chalk-Talk briefings |
+| **Offline HTML Workbenches** | `arsenal check` / `arsenal portal` | Offline review & co-author sharing | Single-file offline KaTeX side-by-side manuscript diff cards (`aw.review/2`), `latexdiff`, and 5-section technical briefings |
 
 ---
 
@@ -119,19 +119,23 @@ Everything is unified inside **`ChaoanLi/PaperArsenal`** — no multi-repo juggl
 
 ## Installation & Quick Start
 
-### Option A — CLI + All 6 Agent Skills (Windows, macOS, Linux, Slurm HPC)
+### Option A — 1-Line CLI + All 6 Agent Skills (Windows, macOS, Linux, Slurm HPC)
 
 Requires only **Python 3.10+** (zero external Python dependencies):
 
 ```bash
-git clone https://github.com/ChaoanLi/PaperArsenal.git
-python -m pip install -e ./PaperArsenal
+# Install directly in one line (or git clone + pip install -e ./PaperArsenal)
+python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git
 
 # Safely link/install all 6 skills into ~/.agents/skills, ~/.claude/skills, and ~/.codex/skills
 arsenal init --apply-symlinks
 
-# Align your workspace (5 Socratic questions or --defaults) & open the terminal dashboard
-arsenal align --dir /path/to/your/projects
+# Inside any paper repository: zero-flag read-only audit + offline HTML diff workbench
+cd /path/to/your/paper
+arsenal check
+
+# Or align a multi-project workspace & launch the 5-tab terminal dashboard
+arsenal align
 arsenal top
 ```
 

@@ -16,6 +16,7 @@ from foundry import __version__
 from foundry.align import (
     build_socratic_interview_questions,
     discover_environment_and_workspace,
+    infer_venue_for_dir,
     run_interactive_alignment_wizard,
     write_alignment_contract,
 )
@@ -199,13 +200,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--allow-lan", action="store_true", help="Explicitly permit binding a non-loopback interface")
     p_serve.add_argument("--open-browser", action="store_true", help="Open local desktop browser automatically when not inside an SSH session")
 
+    p_chk = sub.add_parser("check", help="Zero-flag instant manuscript & codebase audit on current folder (auto-infers venue & builds offline HTML workbench)")
+    p_chk.add_argument("project_dir", nargs="?", default=".", help="Project folder to inspect (defaults to current directory `.`)")
+    p_chk.add_argument("--venue", default="auto", help="Target journal/conference (defaults to `auto` inference from LaTeX macros/styles)")
+    p_chk.add_argument("--strict-submission", action="store_true", help="Enforce final submission gates including mandatory AI-usage disclosure")
+    p_chk.add_argument("--design", default="auto", choices=["auto", "theoretical", "observational", "rct", "did", "iv", "rdd"])
+    p_chk.add_argument("--json", action="store_true", help="Emit full machine-readable JSON report instead of human scorecard")
+
     # 0b. Interactive Conversational Terminal Console & Multi-Project Autopilot (v1.0+)
     p_chat = sub.add_parser("chat", help="Launch interactive bilingual PI Chief-of-Staff terminal console (default when running bare `arsenal` in a TTY)")
     p_chat.add_argument("--lead", default="", choices=["", "opus", "astra", "carbon"], help="Preferred lead conversational model")
 
     p_reg = sub.add_parser("register", help="Onboard an existing project with a restorable v0 snapshot and 100%% original-tree SHA-256 lock")
-    p_reg.add_argument("project_dir", help="Path to existing research project workspace")
-    p_reg.add_argument("--venue", default="ICML", help="Target journal or conference (e.g. JASA, ICML, ACL, Management Science, SIAM/ASA JUQ)")
+    p_reg.add_argument("project_dir", nargs="?", default=".", help="Path to existing research project workspace (defaults to `.`)")
+    p_reg.add_argument("--venue", default="auto", help="Target journal or conference (`auto` infers from .tex, or e.g. JASA, ICML, ACL, Management Science)")
     p_reg.add_argument("--id", default="", help="Optional project slug ID")
     p_reg.add_argument("--title", default="", help="Optional human-readable project title")
     p_reg.add_argument("--scope", default="full", choices=["full", "layout_only"], help="Use layout_only for read-only layout/math-diet monitoring")
@@ -484,9 +492,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_sm_pf.add_argument("--camera-ready", action="store_true")
     p_sm_pf.add_argument("--ai-assisted", action="store_true")
 
-    p_harm = sub.add_parser("harmonize", help="One-command cross-repo audit (`research-foundry` + `academic-writing` + `peer-anchor` -> `workbench.html`)")
-    p_harm.add_argument("--project-dir", required=True)
-    p_harm.add_argument("--venue", default="icml")
+    p_harm = sub.add_parser("harmonize", help="One-command cross-skill audit (`PaperArsenal` 6-skill suite -> `workbench.html` + `checkpoint.md`)")
+    p_harm.add_argument("--project-dir", default=".", help="Project folder to audit (defaults to `.`)")
+    p_harm.add_argument("--venue", default="auto", help="Target venue (`auto` infers from .tex, or explicit e.g. ICML, JASA)")
     p_harm.add_argument("--before-tex", default="")
     p_harm.add_argument("--old-rev", default="")
     p_harm.add_argument("--ai-assisted", action="store_true")
@@ -710,12 +718,56 @@ def main(argv: list[str] | None = None) -> int:
             open_browser=args.open_browser,
         )
 
+    if args.cmd == "check":
+        p_dir = Path(args.project_dir).resolve()
+        resolved_venue = infer_venue_for_dir(p_dir, fallback="ICML") if args.venue.lower() == "auto" else args.venue
+        rep_c = run_harmonized_cross_repo_check(
+            project_dir=p_dir,
+            venue=resolved_venue,
+            draft=not args.strict_submission,
+            design=args.design,
+            ai_assisted=args.strict_submission,
+            global_litdb_path=home / ".foundry" / "state" / "litdb.sqlite",
+        )
+        if args.json:
+            _print_out(rep_c, as_json=True)
+        else:
+            ver_map = rep_c.get("verifier_statuses") or {}
+            ver_line = " | ".join(f"{k}={v}" for k, v in ver_map.items())
+            reports = rep_c.get("reports") or {}
+            print(f"=== PaperArsenal v{__version__} · Instant Read-Only Audit (`arsenal check`) ===")
+            print(f"  Project     : {rep_c['project_dir']}")
+            print(f"  Manuscript  : {rep_c.get('main_tex') or '(none detected)'}  |  Venue: {rep_c['venue']}")
+            print(f"  Verdict     : {rep_c['status']}  (must_fix={rep_c['must_fix_count']}, total_suggestions={rep_c['total_triage_items']})")
+            if ver_line:
+                print(f"  Gates       : {ver_line}")
+            rev_fp = Path(str(reports.get("review_json") or ""))
+            if rev_fp.is_file():
+                try:
+                    rev_obj = json.loads(rev_fp.read_text(encoding="utf-8"))
+                    must_items = [it for it in (rev_obj.get("items") or []) if it.get("severity") == "must_fix"]
+                    if must_items:
+                        print("  Top Blockers:")
+                        for it in must_items[:3]:
+                            lbl = str(it.get("title") or it.get("category") or "Issue").strip()
+                            print(f"    - {lbl}")
+                except (OSError, json.JSONDecodeError):
+                    pass
+            if reports.get("workbench_html"):
+                print(f"  HTML Diff   : {reports['workbench_html']}")
+            if reports.get("checkpoint_md"):
+                print(f"  Summary MD  : {reports['checkpoint_md']}")
+            print("  Next Steps  : `arsenal align` (Socratic setup) | `arsenal top` (5-tab SSH TUI) | `arsenal serve` (live web)")
+        return 0 if rep_c["passed"] else 2
+
     if args.cmd == "register":
         ledger = _open_default_ledger(home, scratch)
+        reg_dir = Path(args.project_dir).resolve()
+        reg_venue = infer_venue_for_dir(reg_dir, fallback="ICML") if args.venue.lower() == "auto" else args.venue
         res = onboard_project_to_foundry(
             ledger,
-            Path(args.project_dir).resolve(),
-            venue=args.venue,
+            reg_dir,
+            venue=reg_venue,
             project_id=args.id,
             title=args.title,
             scope=args.scope,
@@ -1180,9 +1232,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "harmonize":
         bef = Path(args.before_tex).resolve() if args.before_tex else None
+        h_dir = Path(args.project_dir).resolve()
+        h_venue = infer_venue_for_dir(h_dir, fallback="icml") if args.venue.lower() == "auto" else args.venue
         rep_h = run_harmonized_cross_repo_check(
-            project_dir=Path(args.project_dir).resolve(),
-            venue=args.venue,
+            project_dir=h_dir,
+            venue=h_venue,
             before_tex_path=bef,
             old_git_rev=args.old_rev,
             draft=args.draft,

@@ -267,13 +267,87 @@ def test_flagship_docs_assets_and_relative_links() -> None:
     assert "AGENT_GUIDE.md" in pages_html
 
     md_link_re = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
-    for doc_rel in ("README.md", "README.zh-CN.md", "AGENT_GUIDE.md", "CLAUDE.md", "docs/CLI_REFERENCE.md"):
+    awkward_tone = re.compile(r"发给导师|老板|\bprofessor\b", re.IGNORECASE)
+    for doc_rel in ("README.md", "README.zh-CN.md", "AGENT_GUIDE.md", "CLAUDE.md", "docs/CLI_REFERENCE.md", "docs/index.html"):
         doc_fp = REPO_ROOT / doc_rel
         assert doc_fp.is_file(), f"Missing doc: {doc_rel}"
         txt = doc_fp.read_text(encoding="utf-8")
+        assert not awkward_tone.search(txt), f"Awkward hierarchy phrasing found in {doc_rel}"
+        if doc_rel.endswith(".html"):
+            continue
         for m in md_link_re.finditer(txt):
             target = m.group(1)
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
             resolved = (doc_fp.parent / target).resolve()
             assert resolved.exists(), f"Broken relative link `{target}` in {doc_rel}"
+
+
+def test_zero_flag_check_register_and_cli_reference_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import shlex
+    from foundry.cli import build_parser
+
+    # 1. Every `arsenal ...` command example in docs/CLI_REFERENCE.md must parse cleanly!
+    parser = build_parser()
+    cli_ref = (REPO_ROOT / "docs" / "CLI_REFERENCE.md").read_text(encoding="utf-8")
+    checked_cmds = 0
+    for raw_ln in cli_ref.splitlines():
+        ln = raw_ln.strip()
+        if not ln.startswith("arsenal "):
+            continue
+        cmd_part = ln.split("#", 1)[0].strip()
+        tokens = shlex.split(cmd_part)[1:]
+        if not tokens:
+            continue
+        ns = parser.parse_args(tokens)
+        assert ns.cmd is not None
+        checked_cmds += 1
+    assert checked_cmds >= 20
+
+    # 2. Zero-flag `arsenal check` and `arsenal register` inside a paper folder auto-infer venue & print human scorecard
+    home = tmp_path / "home"
+    scratch = tmp_path / "scratch"
+    p_dir = tmp_path / "auto_jasa_paper"
+    (p_dir / "paper").mkdir(parents=True)
+    (p_dir / "paper" / "main.tex").write_text(
+        r"""\documentclass{article}
+\begin{document}
+\section{Introduction}
+Journal of the American Statistical Association setup with clean flowing prose.
+\section{Methodology}
+Estimator construction and variance analysis.
+\section{Simulation Study}
+Empirical coverage across 200 replications.
+\section{Conclusion}
+Summary and limitations of the method.
+\end{document}
+""",
+        encoding="utf-8",
+    )
+    sha_before = compute_original_tree_digest(p_dir)
+    monkeypatch.chdir(p_dir)
+
+    # Empty `arsenal top --once` detects the manuscript in current working directory before registration!
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "top", "--once", "--no-color", "--ascii"]) == 0
+    empty_top = capsys.readouterr().out
+    assert "paper/main.tex" in empty_top and "JASA" in empty_top
+
+    # Zero-flag `arsenal check` (no path, no --venue) auto-infers JASA and prints human scorecard + Top Blockers
+    rc_chk = arsenal_main(["--home", str(home), "--scratch", str(scratch), "check"])
+    assert rc_chk in {0, 2}
+    chk_out = capsys.readouterr().out
+    assert "Instant Read-Only Audit" in chk_out
+    assert "Venue: JASA" in chk_out
+    assert "workbench.html" in chk_out
+    assert compute_original_tree_digest(p_dir) == sha_before
+
+    # Zero-flag `arsenal register` (no path, no --venue) auto-infers JASA
+    rc_reg = arsenal_main(["--home", str(home), "--scratch", str(scratch), "register"])
+    assert rc_reg == 0
+    reg_payload = json.loads(capsys.readouterr().out)
+    assert reg_payload["venue"] == "JASA"
+    assert compute_original_tree_digest(p_dir) == sha_before

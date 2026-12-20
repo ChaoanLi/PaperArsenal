@@ -1,4 +1,4 @@
-"""Generate 5-section offline interactive `briefing.html` ('Student Teaching the PI') and 15-min `chalk_talk.md`."""
+"""Generate 5-section offline interactive `briefing.html` and 15-min `chalk_talk.md`."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def build_briefing_pack(
   </div>
 
   <div class="card">
-    <h2>第五部分：仅需老板拍板的 &le; 3 件事</h2>
+    <h2>第五部分：仅需作者拍板的 &le; 3 件事</h2>
     <ol>{decisions_li}</ol>
   </div>
 </div>

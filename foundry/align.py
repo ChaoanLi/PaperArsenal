@@ -3,7 +3,7 @@
 Implements PaperArsenal's zero-rigidity "Drop-One-Link-to-Your-Agent" onboarding protocol:
 1. Read-only environment & workspace discovery across Windows, macOS, Linux, and Slurm HPC
    (never hardcoding `$SCRATCH`, specific partitions, CUDA, Conda, or `paper/main.tex`).
-2. Five adaptive, pre-filled Socratic interview questions so a professor or PhD student can
+2. Five adaptive, pre-filled Socratic interview questions so any researcher or co-author can
    align 1 or N projects in ~60 seconds (or pass `--defaults` for instant safe `advise` mode).
 3. Human-readable `ALIGNMENT.md` + `.arsenal/alignment.json` contract separating user-chosen
    autonomy/taste from non-negotiable deterministic scientific integrity gates.
@@ -192,6 +192,14 @@ def _infer_project_profile(proj_dir: Path) -> dict[str, Any] | None:
     }
 
 
+def infer_venue_for_dir(project_dir: Path, fallback: str = "ICML") -> str:
+    """Infer target venue from `.tex`/`.sty`/`.cls` markers in `project_dir`, returning `fallback` if undetermined."""
+    prof = _infer_project_profile(project_dir.expanduser().resolve())
+    if prof and prof.get("inferred_venue") and prof["inferred_venue"] != "UNDETERMINED":
+        return str(prof["inferred_venue"])
+    return fallback
+
+
 def discover_environment_and_workspace(target_dir: Path) -> dict[str, Any]:
     """Perform a fast, 100% read-only probe of OS, compute/Slurm, toolchains, agent CLIs, and research projects."""
     root = target_dir.expanduser().resolve()
@@ -311,7 +319,7 @@ def build_socratic_interview_questions(discovery: dict[str, Any]) -> list[dict[s
             "title_en": "Narrative & Rigor Exemplars",
             "title_zh": "文风与叙事标杆范文",
             "prefilled_observation": "PaperArsenal calibrates section structure, abstract math density, and figure layout against K=5..10 real accepted target-venue `.tex` papers.",
-            "question_en": "Are there 1–3 specific papers (e.g., your own/advisor's papers via arXiv IDs or a local `.tex` folder) whose exposition style we should honor, or should PaperArsenal auto-fetch recent accepted exemplars from your target venue?",
+            "question_en": "Are there 1–3 specific papers (e.g., your group's published papers or favorite venue exemplars via arXiv IDs or a local `.tex` folder) whose exposition style we should honor, or should PaperArsenal auto-fetch recent accepted exemplars from your target venue?",
             "question_zh": "有没有 1–3 篇你或课题组特别欣赏的标杆论文（给 arXiv 号或本地 `.tex` 目录即可）用来对齐叙述节奏？如果没有，我就自动拉取目标刊会近年真论文源码作标杆。",
             "default_value": "auto_fetch_target_venue_peers",
         },

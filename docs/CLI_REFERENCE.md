@@ -4,9 +4,12 @@ PaperArsenal installs three equivalent CLI entrypoints (`arsenal`, `paper-arsena
 
 ---
 
-## 1. Everyday Onboarding, Observability & Conversational Steering
+## 1. Zero-Flag Quick Audit, Onboarding & SSH/Web Observability
 
 ```bash
+# 0. Zero-flag instant read-only audit on the current folder (auto-infers venue & builds workbench.html)
+arsenal check                                        # Or: arsenal check ./my-paper --venue JASA
+
 # 1. Universal OS/HPC discovery + 5-question Socratic alignment contract (ALIGNMENT.md)
 arsenal align --dir <workspace> --discover --json
 arsenal align --dir <workspace>                      # Interactive 5-question alignment wizard
@@ -20,7 +23,7 @@ arsenal watch                                        # Scrollback / tmux-safe st
 # 3. Token-protected 127.0.0.1 Web Command Center (auto-forwarded by VS Code / Cursor Remote-SSH)
 arsenal serve                                        # Generates 192-bit ?token=... on per-user port 8700..8949
 
-# 4. Bilingual conversational PI terminal console (anti-amnesia SQLite 10-Point Checklists)
+# 4. Bilingual conversational terminal console (anti-amnesia SQLite 10-Point Checklists)
 arsenal                                              # Or: arsenal chat --lead opus
 ```
 
@@ -40,14 +43,15 @@ arsenal                                              # Or: arsenal chat --lead o
 
 ---
 
-## 2. Autonomous Closed-Loop Research &Harmonized Verification
+## 2. Autonomous Closed-Loop Research & Harmonized Verification
 
 ```bash
-# Onboard an existing draft/codebase (locks v0 SHA-256 tree digest; zero in-place edits)
+# Onboard an existing draft/codebase (defaults to `.` and auto-infers venue from .tex; locks v0 SHA-256)
+arsenal register
 arsenal register ./my-paper --venue JASA
 
 # Run one-command cross-skill audit (6 bundled skills -> workbench.html + latexdiff + ARIS checkpoint)
-arsenal harmonize --project-dir ./my-paper --venue JASA --draft
+arsenal harmonize --draft
 
 # Run continuous Git-backed autoresearch + ARIS closed-loop evolution within budget caps
 arsenal autopilot --continuous --max-cycles 50 --max-agent-calls 200 --max-gpu-hours 24
@@ -63,7 +67,7 @@ arsenal controller-job --project my-paper --dir /path/to/my-paper --max-hops 12 
 ```bash
 # Cardiff 6-file literature protocol & persistent PhD litdb.sqlite
 arsenal lit init-protocol --project-dir . --question "..." --design observational
-arsenal lit log-search --project-dir . --track T1 --database Crossref --query "..." --hits 42
+arsenal lit log-search --project-dir . --track T1 --database Crossref --query "..." --hits 42 --kept 12 --reason "Matched venue & design"
 arsenal cite fetch --key smith2024 --arxiv 2401.00001
 arsenal cite verify-quote --key smith2024 --source-file paper.tex --quote "..." --locator "Theorem 2, p. 6"
 arsenal cite audit-bib --tex paper/main.tex --bib paper/refs.bib --venue jasa
@@ -74,8 +78,9 @@ arsenal calibrate-tex --peers-dir .foundry/peers/tex_src --venue ICML --candidat
 
 # Anti-mathiness 6-trap suite, non-vacuous numerical bound check & Lean 4 alignment
 arsenal formal anti-mathiness paper/main.tex
-arsenal formal check-bound --expr "2 * sqrt(log(n) / n)" --bindings '{"n": 1000}' --trivial-ceiling 1.0
-arsenal formal align-lean --latex-theorem "..." --lean-file proofs/MainTheorem.lean --theorem-name main_thm
+arsenal formal check-bound --expr "2 * sqrt(log(n) / n)" --params-json '{"n": 1000}' --trivial-baseline 1.0
+arsenal formal check-lean proofs/MainTheorem.lean --theorems main_thm
+arsenal formal check-alignment paper/main.tex proofs/MainTheorem.lean
 ```
 
 ---
@@ -84,17 +89,19 @@ arsenal formal align-lean --latex-theorem "..." --lean-file proofs/MainTheorem.l
 
 ```bash
 # Two-layer figure/table/code-tell & compiled PDF pixel/Type-3/CVD linter
-arsenal visuals audit-draft paper/main.tex --code-dir src --venue ICML
-arsenal visuals lint-pdf paper/main.pdf --venue ICML
+arsenal fig-lint --tex paper/main.tex --pdf paper/main.pdf --venue icml
+arsenal table-compile tables/benchmark_spec.json --venue icml
 
-# Abstract 4-beat & 8-Score Champion diagnostic, TPMS routing rehearsal, and Rebuttal Bank
-arsenal submission champion-kit paper/main.tex --venue ICML
-arsenal submission routing-pack --title "..." --abstract-file abs.txt --keywords "conformal prediction,..." --venue JASA
-arsenal submission compliance paper/main.tex --venue ICML --ai-assisted
+# Abstract 4-beat & 8-Score Champion diagnostic, COI-screened nominations, Rebuttal Bank & preflight
+arsenal submission diagnose-paper paper/main.tex --venue icml
+arsenal submission nominations --venue "Management Science" --bib paper/refs.bib
+arsenal submission rebuttal-bank --venue icml --tex paper/main.tex
+arsenal submission preflight paper/main.tex --venue icml --ai-assisted
 
 # Clean-room double-blind release bundle, polyglot R/pip/Julia wrappers & 14:01 ET arXiv scrub
-arsenal release clean-room --src . --out ../anonymous_bundle --scrub-tokens "AuthorName,ClusterPath"
-arsenal release arxiv-prep paper/main.tex --locked-title "..." --out-clean-tex paper/main_arxiv.tex
+arsenal submission export-release --project-dir . --release-toml release.toml --export-dir ../anonymous_bundle
+arsenal submission scaffold-wrapper --out-dir wrappers/r_pkg --pkg-name mymethod --venue jasa
+arsenal submission clean-arxiv paper/main.tex --out paper/main_arxiv.tex --title "Manuscript Title"
 
 # HPC quota doctor & 4-tier reversible storage janitor
 arsenal init --apply-symlinks

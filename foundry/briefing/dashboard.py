@@ -61,7 +61,7 @@ def render_mission_control_html(
             d_st = html_mod.escape(str(d["status"]))
             d_ms = html_mod.escape(str(d["message"]))
             dirs_parts.append(f"<li>[#{d_id} · {d_st}] {d_ms}</li>")
-        dirs_li = "".join(dirs_parts) or "<li>暂无待执行老板灵感指令</li>"
+        dirs_li = "".join(dirs_parts) or "<li>暂无待执行研究转向指令</li>"
 
         p_title = html_mod.escape(str(p["title"]))
         p_id = html_mod.escape(str(p["project_id"]))
@@ -79,7 +79,7 @@ def render_mission_control_html(
               <p style="font-size:13px;color:#475569;">路径：<code>{p_wdir}</code></p>
               <h3>Slurm 赛马分支与静默淘汰账本</h3>
               <ul>{hyps_li}</ul>
-              <h3>老板灵感与转向收件箱（<code>foundry directive {p_id} "..."</code>）</h3>
+              <h3>研究灵感与转向收件箱（<code>arsenal directive {p_id} "..."</code>）</h3>
               <ul>{dirs_li}</ul>
             </div>
             """
@@ -90,7 +90,7 @@ def render_mission_control_html(
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>research-foundry 多项目总控后台 (Mission Control)</title>
+<title>PaperArsenal 多项目总控后台 (Mission Control)</title>
 <style>
   body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 28px; }}
   .wrap {{ max-width: 1020px; margin: 0 auto; }}
