@@ -519,7 +519,7 @@ def run_harmonized_cross_repo_check(
         "title": f"Harmonized Cross-Repo Audit — {p_dir.name} ({venue.upper()})",
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "mode": "draft_review",
-        "audit_scope": {"disclosure": disclosure, "peer_fingerprint": peer_status,
+        "audit_scope": {"venue": venue, "disclosure": disclosure, "peer_fingerprint": peer_status,
                         "doi_online_verified": False, "verifiers": coverage},
         "crosswalk": crosswalk_obj,
         "sources": [{"path": rel_tex}] if main_tex else [],

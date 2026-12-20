@@ -66,3 +66,15 @@ def test_peer_rankings_and_frozen_comparison(monkeypatch):
     assert compare_frozen_cohort_runs(run, run, strict_frozen=True)["cohort_frozen"]
     with pytest.raises(ValueError):
         compare_frozen_cohort_runs(run, {"cohort": dict(run["cohort"], cohort_sha256="b")}, strict_frozen=True)
+
+
+def test_progress_flags_an_audit_for_a_different_venue(tmp_path):
+    reports = tmp_path / ".foundry" / "reports"
+    reports.mkdir(parents=True)
+    report = {"audit_scope": {"venue": "ICML"}, "proposals": [{"severity": "must_fix", "title": "Example"}]}
+    (reports / "harmonized_review.json").write_text(json.dumps(report), encoding="utf-8")
+    args = dict(workspace_dir=tmp_path, checklist=[], review_state={}, open_backlog=[], tsv_rows=[])
+    assert compute_project_progress_and_history(venue="icml", **args)["active_must_fix"] == 1
+    other = compute_project_progress_and_history(venue="JASA", **args)
+    assert other["active_must_fix"] == 0
+    assert "another venue" in other["remaining_steps"][0]

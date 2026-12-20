@@ -836,12 +836,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"=== PaperArsenal v{__version__} · 稿件检查 (`arsenal check`) ===")
                 print(f"  项目目录   : {rep_c['project_dir']}")
                 print(f"  主稿与刊会 : {rep_c.get('main_tex') or '(未检测到)'}  |  目标刊会: {rep_c['venue']}")
-                print(f"  当前完成度 : {r_bar}  |  修订评分: {est_p:.1f}%  (必改项={mf}, 建议项={rep_c['total_triage_items']})")
+                print(f"  当前完成度 : {r_bar}  |  修订评分: {est_p:.1f}%  (必改项={mf}, 总项数={rep_c['total_triage_items']})")
             else:
                 print(f"=== PaperArsenal v{__version__} · Manuscript Audit (`arsenal check`) ===")
                 print(f"  Project     : {rep_c['project_dir']}")
                 print(f"  Manuscript  : {rep_c.get('main_tex') or '(none detected)'}  |  Venue: {rep_c['venue']}")
-                print(f"  Readiness   : {r_bar}  |  Revision score: {est_p:.1f}%  (must_fix={mf}, suggestions={rep_c['total_triage_items']})")
+                print(f"  Readiness   : {r_bar}  |  Revision score: {est_p:.1f}%  (must_fix={mf}, total_findings={rep_c['total_triage_items']})")
             if ver_line:
                 print(f"  {'子项状态   ' if is_zh else 'Gates       '}: {ver_line}")
             rev_fp = Path(str(reports.get("review_json") or ""))

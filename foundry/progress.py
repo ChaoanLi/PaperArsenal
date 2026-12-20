@@ -342,7 +342,7 @@ def _extract_peer_anchor_metrics(pos_data: dict[str, Any]) -> tuple[float | None
     return cal_p, win_w
 
 
-def _read_current_must_fix_items(workspace_dir: Path) -> tuple[int, list[str], bool]:
+def _read_current_must_fix_items(workspace_dir: Path, venue: str) -> tuple[int, list[str], bool, bool]:
     """Read latest `must_fix` findings across `harmonized_review.json`, `review.json`, and sibling Overleaf report folders."""
     w_res = workspace_dir.resolve()
     candidates = [
@@ -353,16 +353,22 @@ def _read_current_must_fix_items(workspace_dir: Path) -> tuple[int, list[str], b
     ]
     existing = [fp for fp in candidates if fp.is_file()]
     if not existing:
-        return 0, [], False
+        return 0, [], False, False
     rev_fp = max(existing, key=lambda p: p.stat().st_mtime)
     try:
         data = json.loads(rev_fp.read_text(encoding="utf-8", errors="replace"))
+        if not isinstance(data, dict):
+            return 0, [], False, False
+        scope = data.get("audit_scope")
+        target = scope.get("venue") if isinstance(scope, dict) else None
+        if target and _venue_key(str(target)) != _venue_key(venue):
+            return 0, [], False, True
         raw_list = data.get("proposals") if isinstance(data.get("proposals"), list) else (data.get("items") or [])
         items = [it for it in raw_list if isinstance(it, dict) and str(it.get("severity", "")).lower() in {"must_fix", "error", "critical"}]
         titles = [str(it.get("title") or it.get("why") or "Resolve mandatory defect").strip() for it in items[:4]]
-        return len(items), titles, True
+        return len(items), titles, True, False
     except (OSError, json.JSONDecodeError):
-        return 0, [], False
+        return 0, [], False, False
 
 
 def _humanize_action(action_raw: str, desc_raw: str, lang: str) -> str:
@@ -418,7 +424,7 @@ def compute_project_progress_and_history(
             pending_gate_labels.append(lbl)
 
     denom_gates = max(1, applicable_gates)
-    report_must_fix, must_fix_titles, has_report_file = _read_current_must_fix_items(workspace_dir)
+    report_must_fix, must_fix_titles, has_report_file, venue_changed = _read_current_must_fix_items(workspace_dir, venue)
     kept_rows = [r for r in tsv_rows if str(r.get("status") or "").lower() in {"seed", "keep", ""}]
     latest_tsv_must_fix = int(kept_rows[-1].get("must_fix_num", 0)) if kept_rows else report_must_fix
     active_must_fix = report_must_fix if has_report_file else latest_tsv_must_fix
@@ -434,6 +440,11 @@ def compute_project_progress_and_history(
 
     # Concrete "What's left before submission-ready?" list (max 4 items, zero log jargon!)
     remaining_steps: list[str] = []
+    if venue_changed:
+        remaining_steps.append(
+            f"上次检查的投稿目标不同，请按 {venue} 重新检查。"
+            if ui_lang == "zh" else f"Latest audit targets another venue. Run arsenal check for {venue}."
+        )
     if active_must_fix > 0:
         if must_fix_titles and ui_lang == "en":
             for t in must_fix_titles[:2]:
@@ -596,7 +607,7 @@ def compute_project_progress_and_history(
     open_wk_cnt = len(weaknesses)
     open_bl_cnt = len(open_backlog or [])
     st_up = str(work_state or "").upper()
-    if readiness_pct >= 98 and active_must_fix == 0 and open_wk_cnt == 0 and open_bl_cnt == 0:
+    if not venue_changed and readiness_pct >= 98 and active_must_fix == 0 and open_wk_cnt == 0 and open_bl_cnt == 0:
         eta_min = 0
         eta_short = "已就绪" if ui_lang == "zh" else "Ready"
         eta_display = "预计无剩余任务" if ui_lang == "zh" else "No estimated work remaining"
