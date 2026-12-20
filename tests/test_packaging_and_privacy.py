@@ -109,3 +109,26 @@ def test_python_310_fstring_and_ast_compatibility() -> None:
                         raise AssertionError(
                             f"Python 3.10 incompatible inner quote `{tok.string}` inside `{outer_q}` f-string at {py_fp}:{tok.start[0]}"
                         )
+
+
+def test_host_marketplaces_resolve_the_bundled_skills() -> None:
+    def load(rel):
+        return json.loads((REPO_ROOT / rel).read_text(encoding="utf-8"))
+
+    portable = load("plugin.json")
+    assert portable["$schema"] == "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+    claude = load(".claude-plugin/marketplace.json")
+    codex = load(".agents/plugins/marketplace.json")
+    assert claude["owner"]["name"] == portable["author"]["name"]
+    assert claude["plugins"][0]["version"] == __version__
+    for host, market in (("claude", claude), ("codex", codex)):
+        manifest = load(f".{host}-plugin/plugin.json")
+        entry, = market["plugins"]
+        assert manifest["name"] == entry["name"] == market["name"] == portable["name"] == "paper-arsenal"
+        assert entry["source"] == ("./" if host == "claude" else {"source": "local", "path": "./"})
+    assert load(".codex-plugin/plugin.json")["skills"] == "./skills/"
+    skills = {path.parent.name for path in REPO_ROOT.glob("skills/*/SKILL.md")}
+    assert skills == set(load("skills/bundle_manifest.json")["skills"])
+    for skill in skills:
+        header = (REPO_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8").split("---")[1]
+        assert f"name: {skill}" in header and "description:" in header

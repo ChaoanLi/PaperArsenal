@@ -1,12 +1,12 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "paper-arsenal",
   "version": "2.1.0",
-  "description": "PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop — drop-a-link Socratic project alignment, 3-vendor adversarial verification, 6 built-in paper/rigor/positioning skills, zero-dep terminal TUI + SSH web bridge, and laptop-to-Slurm execution.",
+  "description": "Review LaTeX drafts, trace claims to evidence and prepare research code for release.",
   "author": {
     "name": "Chaoan Li"
   },
-  "homepage": "https://chaoanli.github.io/PaperArsenal/",
+  "homepage": "https://chaoanli.com/PaperArsenal/",
   "repository": "https://github.com/ChaoanLi/PaperArsenal",
   "license": "MIT"
 }

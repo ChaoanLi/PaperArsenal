@@ -1,11 +1,11 @@
 {
   "name": "paper-arsenal",
-  "description": "PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop — Socratic project alignment, 3-vendor blind verification, 6 built-in paper/rigor/positioning skills, terminal TUI + SSH web dashboard, and laptop-to-Slurm execution.",
+  "description": "Review LaTeX drafts, trace claims to evidence and prepare research code for release.",
   "version": "2.1.0",
   "author": {
     "name": "Chaoan Li"
   },
-  "homepage": "https://chaoanli.github.io/PaperArsenal/",
+  "homepage": "https://chaoanli.com/PaperArsenal/",
   "repository": "https://github.com/ChaoanLi/PaperArsenal",
   "license": "MIT",
   "keywords": [

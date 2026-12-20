@@ -1,0 +1,20 @@
+{
+  "name": "paper-arsenal",
+  "interface": {
+    "displayName": "PaperArsenal"
+  },
+  "plugins": [
+    {
+      "name": "paper-arsenal",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

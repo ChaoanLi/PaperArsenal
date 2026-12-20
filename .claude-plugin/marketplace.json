@@ -7,7 +7,7 @@
     {
       "name": "paper-arsenal",
       "source": "./",
-      "description": "PaperArsenal: 6-skill autonomous research, scientific evidence, narrative & audit loop for Windows, macOS, Linux, and Slurm HPC.",
+      "description": "Review LaTeX drafts, trace claims to evidence and prepare research code for release.",
       "version": "2.1.0"
     }
   ]

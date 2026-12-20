@@ -1,11 +1,12 @@
 {
   "name": "paper-arsenal",
   "version": "2.1.0",
-  "description": "PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop — 6 built-in paper/rigor/positioning skills, Socratic alignment, terminal TUI + SSH web bridge, and laptop-to-Slurm execution.",
+  "description": "Review LaTeX drafts, trace claims to evidence and prepare research code for release.",
   "author": {
     "name": "Chaoan Li"
   },
-  "homepage": "https://chaoanli.github.io/PaperArsenal/",
+  "homepage": "https://chaoanli.com/PaperArsenal/",
   "repository": "https://github.com/ChaoanLi/PaperArsenal",
-  "license": "MIT"
+  "license": "MIT",
+  "skills": "./skills/"
 }
