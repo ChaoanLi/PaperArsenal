@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 500" width="100%" role="img" aria-label="arsenal top live 5-tab terminal dashboard over SSH">
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1040 500" width="100%" role="img" aria-label="arsenal top live 5-tab terminal dashboard over SSH">
+  <style>text { white-space: pre; }</style>
   <rect x="2" y="2" width="1036" height="496" rx="14" fill="#0B111E" stroke="#263656" stroke-width="2"/>
   <!-- Window Header -->
   <rect x="2" y="2" width="1036" height="36" rx="14" fill="#141E33"/>
@@ -10,7 +11,7 @@
     ssh cluster-login — arsenal top (zero-dependency ANSI dashboard)
   </text>
 
-  <g transform="translate(22, 56)" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-size="12.5">
+  <g xml:space="preserve" style="white-space: pre" transform="translate(22, 56)" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-size="12.5">
     <line x1="0" y1="0" x2="996" y2="0" stroke="#B82935" stroke-width="2"/>
     <text x="0" y="20" fill="#F4F6FB" font-weight="700">PAPERARSENAL v2.1.0 · TERMINAL RESEARCH &amp; INTEGRITY COMMAND CENTER</text>
     <text x="770" y="20" fill="#7D8CA8">2026-12-19 23:45:00 UTC</text>
