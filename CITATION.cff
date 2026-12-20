@@ -1,11 +1,12 @@
 cff-version: 1.2.0
-message: "If you use PaperArsenal in your research workflow, please cite it as below."
-title: "PaperArsenal: Autonomous Research, Scientific Evidence, Narrative & Audit Loop"
+message: "Use this metadata to cite PaperArsenal."
+title: PaperArsenal
+type: software
 version: 2.1.0
-date-released: "2026-12-20"
+date-released: "2026-12-19"
 license: MIT
 authors:
   - family-names: Li
     given-names: Chaoan
 repository-code: "https://github.com/ChaoanLi/PaperArsenal"
-url: "https://chaoanli.github.io/PaperArsenal/"
+url: "https://chaoanli.com/PaperArsenal/"
