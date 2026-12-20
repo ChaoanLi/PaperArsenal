@@ -71,7 +71,7 @@ Load companion references on demand:
 - Mathematical grammar, assumptions, and proof exposition: [references/mathematical-exposition.md](references/mathematical-exposition.md)
 - Figures, tables, captions, plots, and visual layout craft: [references/figures-and-tables.md](references/figures-and-tables.md)
 - Notation, proof reorganization, and experiment triage: [references/structural-triage.md](references/structural-triage.md)
-- Descriptive statistics from the 13-paper LaTeX reference corpus: [references/style-calibration.md](references/style-calibration.md)
+- Interpreting advisory style thresholds: [references/style-calibration.md](references/style-calibration.md)
 
 ### 1. Epistemic lock (never strengthen claims or invent mathematics)
 - Never upgrade epistemic strength during prose cleanup: `"suggests"` never becomes `"shows"`, `"may"` never becomes `"does"`, `"under our simulation settings"` never becomes universal, `"an upper bound"` never becomes `"the exact rate"`, and `"sufficient"` never becomes `"necessary"`.

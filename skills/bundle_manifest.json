@@ -2,14 +2,14 @@
   "file_hashes": {
     "academic-writing": {
       "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
-      "SKILL.md": "9cbb2bdf5d6ea7a43ffd14eab32bdb2b021ae837e2536e482084ea41b54d06d2",
+      "SKILL.md": "ebd8956df49ba74a9de1703e5b7f534d4ed192ba1969e9bde54f4d5300166e99",
       "assets/profiles.json": "7deb276ea0064ff263914705c10757cfaae0fda2dac47a32e8fce25a4b70fd07",
       "assets/standard-terms.txt": "dd7d1425cc0c7181af8b329ca85c89a8d797b963941db0a5143628efe8ac9a1b",
       "references/editorial-principles.md": "b0e12431c546f1c145673aacc612640a05ad327c237fca35762dab8f144f78ff",
       "references/figures-and-tables.md": "64742fb4e174b04876868bf6de23696d7dbe474d3d4918c613db397c2a9822fb",
       "references/mathematical-exposition.md": "8a7b3bd55bf2166e25a3a176c4b7f05d9907b9c21a2063835187b2e8f7e89c7b",
       "references/structural-triage.md": "336873f39efe8ac8e65dee76f0175bd8cecaff68ff3cce2d1530dde07f3291bd",
-      "references/style-calibration.md": "1512bfc688a10ed7cea6c47626ffc1adacf155f6eace70f48dde588a2337fc8e",
+      "references/style-calibration.md": "a90e02201c167b6c70c3fe177ac35eb3b6321d4db62f681e64da80c10421a701",
       "references/venue-and-register.md": "c8e7c9ac46933aa40dd900c017dc849fd6be9b4ebd9b9f439c6f193894008542",
       "scripts/audit_manuscript.py": "90103fbb99c3586e95fa5f0f391a7655a48af8508a405aa8676eb12cfa8336be",
       "scripts/aw_lint/__init__.py": "0763caf39b9f1fe0f1103f22962a8ccb6fc3c119ecd9529214d0a257d090dd52",
