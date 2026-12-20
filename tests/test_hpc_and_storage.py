@@ -45,8 +45,8 @@ def test_parse_showquota_and_doctor(tmp_path: Path) -> None:
     sq_sample = """
 Your current disk quotas are:
 Disk                        Disk Usage    Limit    File Usage    Limit
-/home/researcher            1.8G          10.0G    3,800         10,000
-/scratch/user/researcher    140.0G        1.0T     28,400        250,000
+/home/fixture            1.8G          10.0G    3,800         10,000
+/scratch/fixture    140.0G        1.0T     28,400        250,000
 """
     entries = parse_showquota_output(sq_sample)
     assert len(entries) == 2
@@ -136,7 +136,7 @@ def test_login_node_detection_and_slurm_guards(tmp_path: Path) -> None:
         event_dir=tmp_path / "events",
         hours=60.0,
         gpus=2,
-        container_sqfs="/scratch/user/u/containers/env.sqfs",
+        container_sqfs="/scratch/containers/env.sqfs",
     )
     script = render_sbatch_script(ok_spec, profile, array_expr="1-20%4")
     assert "#SBATCH --time=47:30:00" in script

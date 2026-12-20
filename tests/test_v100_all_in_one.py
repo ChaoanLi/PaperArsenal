@@ -210,7 +210,7 @@ def test_active_autopilot_immutability_scope_lock_and_console_repl(tmp_path: Pat
     (ms_dir / "LICENSE").write_text("MIT\n", encoding="utf-8")
     (ms_dir / "requirements.txt").write_text("numpy==1.26.4\n", encoding="utf-8")
     (ms_dir / "run_all.py").write_text("if __name__ == '__main__':\n    print('ok')\n", encoding="utf-8")
-    (ms_dir / "archive" / "legacy_v1_final.py").write_text("OLD = '/scratch/user/someone/old.csv'\n", encoding="utf-8")
+    (ms_dir / "archive" / "legacy_v1_final.py").write_text("OLD = '/scratch/fixture.csv'\n", encoding="utf-8")
     (ms_dir / "paper" / "main.tex").write_text(
         r"""\documentclass{article}
 \begin{document}

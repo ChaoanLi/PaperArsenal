@@ -626,8 +626,8 @@ Summary of findings.
     # Git remote URL credential redaction & candidate promote path validation
     from foundry.submission.git_workflow import _redact_git_remote_url, promote_verified_incumbent_to_working_tree
 
-    redacted = _redact_git_remote_url("HTTPS://alice:ghp_1234567890abcdefghij12345@github.com/alice/secret-paper.git?foo=1&token=my_secret_qp#frag")
-    assert "alice:" not in redacted and "ghp_" not in redacted and "my_secret_qp" not in redacted and "***@github.com" in redacted
+    redacted = _redact_git_remote_url("HTTPS://fixture:ghp_1234567890abcdefghij12345@github.com/example/project.git?foo=1&token=my_secret_qp#frag")
+    assert "fixture:" not in redacted and "ghp_" not in redacted and "my_secret_qp" not in redacted and "***@github.com" in redacted
     malformed_red = _redact_git_remote_url("http://[::1/repo.git?a=1&access_token=leak123#sec")
     assert "leak123" not in malformed_red and "sec" not in malformed_red
 

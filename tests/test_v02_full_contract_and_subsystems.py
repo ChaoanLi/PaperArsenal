@@ -374,7 +374,7 @@ def test_scholar_vault_formal_bounds_lean_tables_cvd_and_release(tmp_path: Path)
     assert scaffold_polyglot_trust_wrapper(tmp_path / "wrap_or", "robcp", "Operations Research")["ecosystem"] == "Julia_JuMP_OR"
     assert scaffold_polyglot_trust_wrapper(tmp_path / "wrap_cv", "robcp", "CVPR")["ecosystem"] == "Python_pip_Gradio"
 
-    # Clean-room export blocks `.foundry/` or `/scratch/user/...` leaks, passes clean allowlist, & builds Nerfies page
+    # Clean-room export blocks `.foundry/` or `/scratch/...` leaks, passes clean allowlist, & builds Nerfies page
     rel_proj = tmp_path / "rel_proj"
     (rel_proj / "src").mkdir(parents=True)
     (rel_proj / ".foundry").mkdir()

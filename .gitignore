@@ -5,8 +5,13 @@ dist/
 build/
 foundry/_bundled_skills/
 .foundry/
+.foundry_*/
 .arsenal/
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.whl
 .mypy_cache/
 .ruff_cache/
 .venv/
