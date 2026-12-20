@@ -52,6 +52,6 @@ The executor cannot judge its own edit. A kept trial updates a working copy unde
 
 - Checks can miss errors. They do not establish proof correctness, verify every citation or guarantee anonymity. PDF inspection and Lean verification need additional tools.
 - The continuous loop needs configured agent CLIs and can send material to providers, run code and submit jobs. Review permissions and budgets first.
-- Readiness summarizes checks. The dashboard’s P(Accept) is a heuristic estimate. [Peer comparison](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md) requires separate reviews against a fixed target-venue cohort. Neither predicts publication or citations.
+- Readiness summarizes checks. The revision score is a heuristic. Only an imported ICLR model result shows an estimated P(Accept). [Peer comparison](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md) requires separate reviews against a fixed target-venue cohort. Neither predicts publication or citations.
 
 [Agent setup](AGENT_GUIDE.md) · [Research workflow](handbook/SUPERVISOR_PLAYBOOK.md) · [Slurm](docs/HPC_DEPLOYMENT.md) · [Checks and tests](CAPABILITIES.md) · [Citation](CITATION.cff) · [MIT license](LICENSE)

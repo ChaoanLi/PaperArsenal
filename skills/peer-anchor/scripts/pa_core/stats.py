@@ -1,16 +1,7 @@
-"""Honest Three-Tier Statistical Positioning, Safe-Toy Guard, and Frozen-Cohort Delta Engine.
+"""Average permutation ranks for value and credibility, then combine them.
 
-Reporting Ladder:
-- Tier A (Anchored Peer Standing — Journals, Grants, Non-Calibrated Conferences):
-  Reports empirical peer win fraction q_hat = (W + 0.5*T)/K on Scientific Value (V),
-  Evidence Credibility (H), and Pairwise Duels, with 90% Jeffreys Beta(w+0.5, K-w+0.5)
-  intervals, permutation stability, bidirectional swap consistency, Safe-Toy alerts,
-  and deterministic veto flags. Never fabricates unidentifiable acceptance probabilities!
-- Tier C (Externally Validated Calibrated Conference — OpenReview ICLR):
-  Reports anchored peer standing PLUS prior-adjusted symmetric-Borda calibrated P(Accept)
-  alongside its validation N, ROC-AUC, and ECE provenance.
-- Tier D (Descriptive Only — K < 6 verified usable-text peers):
-  Reports Venue Taste Card and abstains from peer percentile estimates.
+Tier A reports relative standing. Tier C adds an illustrative ICLR model.
+Tier D has insufficient evidence for numerical rankings.
 """
 from __future__ import annotations
 
@@ -238,15 +229,15 @@ def summarize_rankings_and_duels(
     borda_ci = jeffreys_interval(q_borda * k_peers, k_peers, level=0.90)
 
     if q_overall >= 0.72 and not safe_toy_flag:
-        band = "Above Matched Accepted Cohort Median (Upper Quartile)"
+        band = "High composite standing (at least 0.72)"
     elif q_overall >= 0.42 and not safe_toy_flag:
-        band = "Within Matched Accepted Cohort IQR (Competitive)"
+        band = "Intermediate composite standing (0.42 to below 0.72)"
     elif safe_toy_flag:
         band = "Credible Execution / Below-Cohort Novelty (Safe-Toy Warning)"
     else:
-        band = "Below Matched Accepted Cohort IQR (Substantial Revision Needed)"
+        band = "Low composite standing (below 0.42)"
 
-    # Tier C calibrator MUST consume symmetric Borda win-share q_borda = 0.5 * (q_val + q_cred) on which it was fitted!
+    # Tier C calibrator MUST consume symmetric Borda win-share q_borda = 0.5 * (q_val + q_cred) for the illustrative model.
     calibrated_prob = None
     if tier_mode == "C" and calibrator is not None:
         pi_v = float(venue_meta.get("base_rate") or 0.317)

@@ -96,7 +96,7 @@ CANONICAL_AUTHORITIES: dict[str, list[dict[str, str]]] = {
             ),
         },
         {
-            "source": "`mikutyan4/P-Accept` & `ChaoanLi/peer-anchor` + Patrick Winston (*How to Speak*)",
+            "source": "`peer-anchor` + Patrick Winston (*How to Speak*)",
             "core_rules": (
                 "Anchor quality through blind side-by-side comparison against real recent venue papers separating Value "
                 "from Credibility; brief the PI via empowerment promise, near-miss contrast, and honest vulnerability disclosure."

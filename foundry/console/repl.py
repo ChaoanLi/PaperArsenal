@@ -37,12 +37,12 @@ from foundry.tui import build_dashboard_snapshot, render_tui_frame
 
 
 HELP_TEXT_EN = """Commands (or ask directly in natural language):
-  /progress [project_id]               Show completion %, Est. P(Accept) curve, remaining steps & v0->vk version summary
+  /progress [project_id]               Show completion %, Revision score curve, remaining steps & v0->vk version summary
   /history [project_id]                Show clean major version changelog (what changed & how verified)
   /lang en|zh                          Switch console language cleanly between pure English and pure Chinese
   /align [dir]                         Auto-discover workspace & write alignment contract (ALIGNMENT.md)
   /top [1-5]                           Render 5-tab terminal dashboard snapshot inline
-  /status [project_id]                 Show daemon liveness, readiness %, P(Accept) & 10-point gates
+  /status [project_id]                 Show daemon liveness, readiness %, Revision score & 10-point gates
   /register [dir] --venue <venue>      Lock v0 SHA-256 baseline & onboard project
   /focus <project_id>                  Switch active focused project
   /loop [project_id|all] [--cycles 20] Run closed-loop revision & blind A/B promotion/rollback
@@ -60,7 +60,7 @@ HELP_TEXT_EN = """Commands (or ask directly in natural language):
 """
 
 HELP_TEXT_ZH = """可用命令 (也可直接输入自然语言对话):
-  /progress [项目ID]                   查看投稿完成度 %、预估接收率 P(Accept) 曲线、距完稿待办与大版本摘要
+  /progress [项目ID]                   查看投稿完成度 %、修订评分 曲线、距完稿待办与大版本摘要
   /history [项目ID]                    查看干净的 v0->v1->v2 大版本演进记录（改了什么、怎么验证的）
   /lang en|zh                          一键切换纯英文 / 纯中文界面（严格单语隔离）
   /align [目录]                        零死板自动探测环境与课题并写入安全对齐契约 (ALIGNMENT.md)
@@ -129,7 +129,7 @@ class FoundryConsoleSession:
         if self.lang == "zh":
             d_str = f"运行中 (pid={daemon.get('pid')})" if daemon.get("daemon_running") else "STANDBY (待命无空转)"
             lines = [
-                f"=== PaperArsenal v{__version__} (`arsenal`) · 论文进度、版本演进与接收率终端 ===",
+                f"=== PaperArsenal v{__version__} (`arsenal`) · 论文进度、版本演进与修订评分终端 ===",
                 f"内嵌技能: {len(skills)}/7 校验器就绪 (6 项技能内置) | 模型: {agents_str}",
                 f"后台状态: {d_str} | 主对话模型: {self.lead_agent} | 输入 /help 查看命令，/lang en 切换英文",
                 "",
@@ -174,9 +174,9 @@ class FoundryConsoleSession:
 
         lines = [d_line, ""]
         if is_zh:
-            lines.append("项目ID                | 目标刊会          | 版本 | 投稿完成度           | 预估接收率 P(Accept)  | 当前状态")
+            lines.append("项目ID                | 目标刊会          | 版本 | 投稿完成度           | 修订评分  | 当前状态")
         else:
-            lines.append("PROJECT ID            | VENUE             | VER  | READINESS            | EST. P(ACCEPT)        | WORK STATE")
+            lines.append("PROJECT ID            | VENUE             | VER  | READINESS            | REVISION SCORE        | WORK STATE")
         lines.append("-" * 108)
         for p in projs:
             pg = p.get("progress") or {}

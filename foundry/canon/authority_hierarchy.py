@@ -84,7 +84,7 @@ AUTHORITY_PYRAMID: list[dict[str, Any]] = [
             "`karpathy/autoresearch` (isolated Git worktree `keep`/`discard` ratchet)",
             "`wanshuiyin/Auto-claude-code-research-in-sleep` (ARIS cross-vendor blind review & persistent `REVIEW_STATE.json`)",
             "`steveyegge/beads` (SQLite DAG task persistence & autonomous task splitting)",
-            "`mikutyan4/P-Accept` (blind comparative peer ranking & acceptance calibration)",
+            "Blind comparison with a fixed target-venue cohort",
             "Cardiff 6-file protocol & persistent `litdb.sqlite` (evidence matrix & cold-session fact audit)",
         ],
     },

@@ -52,6 +52,6 @@ autopilot --continuous -> 选择任务 -> 执行者准备候选版本
 
 - 检查可能漏报，无法证明推导正确、核实每条引文或保证匿名。检查 PDF 和验证 Lean 证明需要额外工具。
 - 连续修订需要配置智能体命令行工具，可能向服务商发送材料、运行代码或提交作业。请先核对权限和预算。
-- 完成度概括检查进度。看板中的 P(Accept) 是启发式估计。[同行对照](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md) 需要另行组织评审，与一组固定的目标刊会论文比较。两者都无法预测论文能否发表或会被引用多少次。
+- 完成度概括检查进度。修订评分是启发式指标。只有导入 ICLR 模型结果后才会显示 P(Accept) 估计值。[同行对照](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md) 需要另行组织评审，与一组固定的目标刊会论文比较。两者都无法预测论文能否发表或会被引用多少次。
 
 [智能体设置](AGENT_GUIDE.md) · [研究流程](handbook/SUPERVISOR_PLAYBOOK.md) · [Slurm](docs/HPC_DEPLOYMENT.md) · [检查与测试](CAPABILITIES.md) · [引用](CITATION.cff) · [MIT 许可](LICENSE)

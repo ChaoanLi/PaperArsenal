@@ -6,7 +6,7 @@ Security design for multi-user HPC login nodes (e.g., Slurm clusters):
   request so other users logged into the same shared HPC login node cannot inspect `127.0.0.1:<port>`.
 - Derives a stable per-user default port (`8700 + crc32(username) % 250`) with automatic OS free-port
   fallback so multiple researchers on one login node never collide on port `8000` / `8765`.
-- Enforces strict `en` / `zh` UI language isolation and highlights Readiness `%`, `P(Accept)` trajectory,
+- Enforces strict `en` / `zh` UI language isolation and highlights Readiness `%`, `Revision score` trajectory,
   remaining steps to submission, and clean `v0 -> v1 -> v2` major version milestones.
 """
 
@@ -335,7 +335,7 @@ def _render_live_web_app_html(initial_lang: str = "en") -> str:
       tabs: ["Progress & What's Left", "Major Versions (v0 → vk)", "Review Critique", "Manuscript Diff", "Compute & Slurm"],
       no_proj: "No projects registered yet. Run `arsenal register` or `arsenal check` inside a paper folder.",
       readiness: "Submission Readiness",
-      p_accept: "Estimated P(Accept)",
+      p_accept: "Revision score (heuristic)",
       version: "Current Milestone",
       whats_left: "Remaining Before Submission-Ready",
       gates_hdr: "Verification Dimensions",
@@ -353,7 +353,7 @@ def _render_live_web_app_html(initial_lang: str = "en") -> str:
       tabs: ["当前进度与待办", "大版本记录 (v0 → vk)", "审稿意见追踪", "改稿前后对照", "算力与超算作业"],
       no_proj: "当前尚无已登记项目。进入论文目录运行 `arsenal register` 或 `arsenal check` 即可开启追踪。",
       readiness: "投稿完成度",
-      p_accept: "预估接收率 P(Accept)",
+      p_accept: "修订评分",
       version: "当前大版本",
       whats_left: "距可投稿还需完成",
       gates_hdr: "十项核验状态",

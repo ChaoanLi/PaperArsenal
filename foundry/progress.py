@@ -1,12 +1,7 @@
-"""First-principles project progress (`0..100%`), peer-anchored `P(Accept)` trajectory,
-human-readable major version history (`v0 -> v1 -> v2`), and strict `en`/`zh` UI language isolation.
+"""Checklist progress and revision history.
 
-Replaces raw engineering log soup (`ep-003`, `C0_snapshot_immutability`, mixed EN/ZH labels)
-with the four answers researchers actually want at a glance:
-1. Where does this paper stand right now, and how far is it from submission-ready (`readiness_pct` + `remaining_steps`)?
-2. Is its acceptance competitiveness climbing across revisions (`p_accept_pct`: `v0 -> v1 -> v2` + `delta`)?
-3. Which major versions (`v0`, `v1`, `v2`...) succeeded, *what* changed, and *how* was each verified (collapsing discarded noise)?
-4. Clean language isolation: 100% English in `en`, 100% idiomatic Chinese in `zh`.
+The legacy p_accept_* JSON fields hold an unvalidated revision heuristic.
+Keep peer standing and venue-specific model estimates separate from that series.
 """
 
 from __future__ import annotations
@@ -18,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-VENUE_BASE_ACCEPT_RATES: dict[str, float] = {
+VENUE_PRIORS: dict[str, float] = {
     "iclr": 0.310,
     "icml": 0.275,
     "neurips": 0.258,
@@ -30,22 +25,15 @@ VENUE_BASE_ACCEPT_RATES: dict[str, float] = {
     "iccv": 0.245,
     "eccv": 0.260,
     "jmlr": 0.210,
-    "siam/asa juq": 0.220,
     "siam-juq": 0.220,
-    "juq": 0.220,
     "technometrics": 0.165,
     "bernoulli": 0.175,
-    "jasa": 0.120,
     "jasa-tm": 0.115,
     "jasa-acs": 0.130,
     "aos": 0.110,
-    "annals of statistics": 0.110,
     "biometrika": 0.115,
     "jrssb": 0.110,
-    "jrss-b": 0.110,
-    "management science": 0.105,
     "ms": 0.105,
-    "operations research": 0.115,
     "or": 0.115,
 }
 
@@ -132,9 +120,9 @@ GATE_LABELS: dict[str, tuple[str, str]] = {
 }
 
 ACTION_HUMAN_LABELS: dict[str, tuple[str, str]] = {
-    "seed_v0_baseline": ("Locked initial baseline (v0)", "锁定初始原稿基线 (v0)"),
-    "seed_v0": ("Locked initial baseline (v0)", "锁定初始原稿基线 (v0)"),
-    "seed": ("Locked initial baseline (v0)", "锁定初始原稿基线 (v0)"),
+    "seed_v0_baseline": ("Locked initial baseline (v0)", "当前稿件（暂无迭代记录）"),
+    "seed_v0": ("Locked initial baseline (v0)", "当前稿件（暂无迭代记录）"),
+    "seed": ("Locked initial baseline (v0)", "当前稿件（暂无迭代记录）"),
     "consolidate_sections": ("Consolidated fragmented sections & proof roadmap", "合并碎片化章节并梳理证明导读"),
     "rewrite_abstract_hook": ("Refined abstract structure & opening hook", "重构摘要四段叙事与开篇切入点"),
     "fix_rounding_and_hook": ("Reconciled numerical rounding & sharpened opening", "修正小数舍入误差并收紧开篇结论"),
@@ -232,14 +220,18 @@ def render_progress_bar(pct: int, width: int = 16, ascii_only: bool = False) -> 
     return ("█" * filled) + ("░" * (width - filled)) + f" {clamped}%"
 
 
+def _venue_key(venue: str) -> str:
+    key = "-".join(venue.strip().lower().split())
+    return {
+        "management-science": "ms", "operations-research": "or", "siam/asa-juq": "siam-juq",
+        "juq": "siam-juq", "siamjuq": "siam-juq", "annals-of-statistics": "aos",
+        "jrss-b": "jrssb", "jasa": "jasa-tm", "nsf-dms": "nsf-dms-stat", "nih-r01": "nih-r01-biostat",
+    }.get(key, key)
+
+
 def lookup_venue_base_rate(venue: str) -> float:
-    key = (venue or "ICML").strip().lower()
-    if key in VENUE_BASE_ACCEPT_RATES:
-        return VENUE_BASE_ACCEPT_RATES[key]
-    for k, v in VENUE_BASE_ACCEPT_RATES.items():
-        if k in key or key in k:
-            return v
-    return 0.240
+    """Fixed tuning constants, not measured acceptance frequencies."""
+    return VENUE_PRIORS.get(_venue_key(venue), 0.240)
 
 
 def _sigmoid(x: float) -> float:
@@ -255,50 +247,63 @@ def _logit(p: float) -> float:
     return math.log(clamped / (1.0 - clamped))
 
 
-def _estimate_single_p_accept(
+def _revision_score(
     base_rate: float,
     review_score: float | None,
     must_fix_count: int,
     passed_gates: int,
-    peer_win_share: float | None = None,
 ) -> float:
-    """Compute a prior-anchored `P(Accept)` percentage in `[1.0, 96.0]`.
-
-    Uses `peer-anchor` empirical peer win-share when available, otherwise anchors on the venue's
-    historical acceptance base rate `base_rate` adjusted by blind review score, unresolved
-    `must_fix` blockers, and verified submission gates.
-    """
+    """Legacy bounded revision index. No comparison cohort is implied."""
     z = _logit(base_rate)
-    if peer_win_share is not None:
-        # Peer win-share 0.50 -> near venue acceptance bar; 0.80 -> strong upper tier; <0.30 -> below bar
-        z += 2.6 * (max(0.0, min(1.0, peer_win_share)) - 0.45)
-    elif review_score is not None and review_score > 0:
-        # Neutral conference/journal borderline score ~6.2; 8.0+ lifts strongly
+    if review_score is not None and review_score > 0:
         z += 0.48 * (float(review_score) - 6.2)
     else:
-        # Before blind scoring runs, gently reflect verified checklist readiness around base rate
         z += 0.11 * (passed_gates - 5.0)
-
-    # Hard factual/compliance blockers sharply depress real acceptance odds
     z -= 0.38 * max(0, int(must_fix_count))
     pct = _sigmoid(z) * 100.0
     return round(max(1.0, min(96.0, pct)), 1)
 
 
-def _discover_peer_positioning(workspace_dir: Path) -> dict[str, Any]:
+def _discover_peer_positioning(workspace_dir: Path, venue: str) -> dict[str, Any]:
     candidates = [
         workspace_dir / ".foundry" / "peers" / "positioning.json",
         workspace_dir / "reviews" / "positioning.json",
     ]
     rev_dir = workspace_dir / "reviews"
     if rev_dir.is_dir():
-        candidates.extend(sorted(rev_dir.glob("*/positioning.json")))
+        runs = []
+        for fp in rev_dir.glob("*/positioning.json"):
+            try:
+                runs.append((fp.stat().st_mtime_ns, fp))
+            except OSError:
+                continue
+        candidates.extend(fp for _, fp in sorted(runs, reverse=True))
     for fp in candidates:
         if fp.is_file():
             try:
                 data = json.loads(fp.read_text(encoding="utf-8", errors="replace"))
-                if isinstance(data, dict):
-                    return data
+                if not isinstance(data, dict):
+                    continue
+                cohort = data.get("cohort")
+                if not isinstance(cohort, dict) or not venue.strip():
+                    continue
+                if _venue_key(str(cohort.get("venue_code") or "")) != _venue_key(venue):
+                    continue
+                standing = data.get("standing")
+                if not isinstance(standing, dict) or standing.get("tier_mode") not in {"A", "C"}:
+                    continue
+                model, share = _extract_peer_anchor_metrics({"standing": standing})
+                if share is None or not 0 <= share <= 1:
+                    continue
+                if _venue_key(venue) != "iclr" or standing["tier_mode"] != "C":
+                    model = None
+                return {
+                    "venue_code": cohort["venue_code"],
+                    "cohort_sha256": cohort.get("cohort_sha256"),
+                    "source": fp.relative_to(workspace_dir).as_posix(),
+                    "composite_standing": share,
+                    "estimated_p_accept": model if model is not None and 0 <= model <= 1 else None,
+                }
             except (OSError, json.JSONDecodeError):
                 pass
     return {}
@@ -327,6 +332,9 @@ def _extract_peer_anchor_metrics(pos_data: dict[str, Any]) -> tuple[float | None
         if win_w is None and isinstance(comp_obj, dict) and isinstance(comp_obj.get("peer_win_fraction"), (int, float)):
             win_w = float(comp_obj["peer_win_fraction"])
 
+    if isinstance(standing, dict):
+        # pa.positioning/1 uses fractions. Percentage conversion is for legacy flat input only.
+        return cal_p, win_w
     if cal_p is not None and cal_p > 1.0:
         cal_p = cal_p / 100.0
     if win_w is not None and win_w > 1.0:
@@ -382,7 +390,7 @@ def compute_project_progress_and_history(
     work_state: str = "IDLE",
     lang: str = "en",
 ) -> dict[str, Any]:
-    """Compute first-principles completion `%`, remaining steps, `P(Accept)` curve, and clean `v0..vk` milestones."""
+    """Compute first-principles completion `%`, remaining steps, `revision score` curve, and clean `v0..vk` milestones."""
     ui_lang = "zh" if lang == "zh" else "en"
     base_rate = lookup_venue_base_rate(venue)
     base_rate_pct = round(base_rate * 100.0, 1)
@@ -465,14 +473,13 @@ def compute_project_progress_and_history(
 
     if not remaining_steps and readiness_pct >= 95:
         remaining_steps.append(
-            "全部核心门禁已通过，可导出净室投稿包。"
+            "导出前请复核检查范围和证据。"
             if ui_lang == "zh"
-            else "All core gates passed — ready for clean-room submission export."
+            else "Review scope and evidence before export."
         )
 
-    # 2. Peer-anchored P(Accept) & Major Version Milestones (v0 -> v1 -> v2 ...)
-    pos_data = _discover_peer_positioning(workspace_dir)
-    peer_cal_p, peer_win_share = _extract_peer_anchor_metrics(pos_data)
+    # Imported peer comparisons never replace historical revision scores.
+    peer = _discover_peer_positioning(workspace_dir, venue)
 
     milestones: list[dict[str, Any]] = []
     p_accept_series: list[float] = []
@@ -496,14 +503,12 @@ def compute_project_progress_and_history(
         ver_tag = f"v{ver_idx}"
         sc_num = float(row.get("review_score_num") or 0.0)
         mf_num = int(row.get("must_fix_num") or 0)
-        # Estimate gates at earlier milestones proportionally
-        est_gates_at_ver = max(1, min(passed_gates, 2 + ver_idx * 2))
-        p_est = _estimate_single_p_accept(
+        # Historical rows do not contain gate counts. Use a neutral offset.
+        p_est = _revision_score(
             base_rate=base_rate,
             review_score=(sc_num if sc_num > 0 else None),
             must_fix_count=mf_num,
-            passed_gates=est_gates_at_ver,
-            peer_win_share=(peer_win_share if row is tsv_rows[-1] else None),
+            passed_gates=5,
         )
         prev_p = p_accept_series[-1] if p_accept_series else p_est
         delta_step = round(p_est - prev_p, 1)
@@ -512,20 +517,20 @@ def compute_project_progress_and_history(
         what_str = _humanize_action(str(row.get("action_type") or ""), str(row.get("description") or ""), ui_lang)
         if ui_lang == "zh":
             if ver_idx == 0:
-                how_str = f"锁定原稿 SHA-256 快照 · 待修项 {mf_num} · 初始预估接收率 {p_est:.1f}%"
+                how_str = f"锁定原稿 SHA-256 快照 · 待修项 {mf_num} · 初始修订评分 {p_est:.1f}%"
             else:
                 sign = "+" if delta_step >= 0 else ""
-                reverted_note = f"（其间自动拦截回滚 {discarded_between} 次退化尝试）" if discarded_between > 0 else ""
+                reverted_note = f"（其间记录 {discarded_between} 次未保留的尝试）" if discarded_between > 0 else ""
                 sc_note = f"盲审 {sc_num:.1f}/10 · " if sc_num > 0 else ""
-                how_str = f"{sc_note}必改硬伤 {mf_num} · 接收率 {prev_p:.1f}% -> {p_est:.1f}% ({sign}{delta_step:.1f}%){reverted_note}"
+                how_str = f"{sc_note}必改硬伤 {mf_num} · 修订评分 {prev_p:.1f}% -> {p_est:.1f}% ({sign}{delta_step:.1f}%){reverted_note}"
         else:
             if ver_idx == 0:
-                how_str = f"Locked v0 SHA-256 baseline · {mf_num} blockers · initial Est. P(Accept) {p_est:.1f}%"
+                how_str = f"Locked v0 SHA-256 baseline · {mf_num} blockers · initial Revision score {p_est:.1f}%"
             else:
                 sign = "+" if delta_step >= 0 else ""
-                reverted_note = f" ({discarded_between} regressive trial(s) auto-reverted)" if discarded_between > 0 else ""
+                reverted_note = f" ({discarded_between} unkept trial(s))" if discarded_between > 0 else ""
                 sc_note = f"blind score {sc_num:.1f}/10 · " if sc_num > 0 else ""
-                how_str = f"{sc_note}{mf_num} blockers · P(Accept) {prev_p:.1f}% -> {p_est:.1f}% ({sign}{delta_step:.1f}%){reverted_note}"
+                how_str = f"{sc_note}{mf_num} blockers · revision score {prev_p:.1f}% -> {p_est:.1f}% ({sign}{delta_step:.1f}%){reverted_note}"
 
         milestones.append(
             {
@@ -553,25 +558,22 @@ def compute_project_progress_and_history(
                 latest_sc = float(last_s)
             elif isinstance(last_s, dict) and isinstance(last_s.get("score"), (int, float)):
                 latest_sc = float(last_s["score"])
-        p0 = _estimate_single_p_accept(
+        p0 = _revision_score(
             base_rate=base_rate,
             review_score=latest_sc,
             must_fix_count=active_must_fix,
             passed_gates=passed_gates,
-            peer_win_share=peer_win_share,
         )
-        if peer_cal_p is not None:
-            p0 = round(peer_cal_p * 100.0, 1)
         p_accept_series = [p0]
         milestones.append(
             {
                 "version": "v0",
                 "commit": "baseline",
-                "what_changed": ("锁定初始原稿基线 (v0)" if ui_lang == "zh" else "Locked initial manuscript baseline (v0)"),
+                "what_changed": ("当前稿件（暂无迭代记录）" if ui_lang == "zh" else "Current draft (no recorded trials)"),
                 "how_verified": (
-                    f"原稿已保留并完成 SHA-256 校验 · 当前进度 {readiness_pct}% · 录用概率估计 P(Accept) {p0:.1f}%"
+                    f"当前进度 {readiness_pct}% · 修订评分 {p0:.1f}%"
                     if ui_lang == "zh"
-                    else f"Original files SHA-256 locked · readiness {readiness_pct}% · Est. P(Accept) {p0:.1f}%"
+                    else f"Current snapshot · readiness {readiness_pct}% · Revision score {p0:.1f}%"
                 ),
                 "review_score": latest_sc or 0.0,
                 "must_fix_count": active_must_fix,
@@ -580,19 +582,13 @@ def compute_project_progress_and_history(
                 "discarded_before_this": 0,
             }
         )
-    elif peer_cal_p is not None:
-        cal_pct = round(peer_cal_p * 100.0, 1)
-        p_accept_series[-1] = cal_pct
-        milestones[-1]["p_accept_pct"] = cal_pct
-
     initial_p = p_accept_series[0]
     current_p = p_accept_series[-1]
     total_delta_p = round(current_p - initial_p, 1)
     current_version = milestones[-1]["version"]
     cal_basis = (
-        ("peer-anchor 同侪盲审锚定" if ui_lang == "zh" else "peer-anchored cohort")
-        if (pos_data or peer_win_share is not None)
-        else (f"{venue} 基准录用率 {base_rate_pct}% + 门禁校准" if ui_lang == "zh" else f"{venue} base {base_rate_pct}% + gate/review calibration")
+        f"{venue} 启发式评分，先验 {base_rate_pct}%，不代表录用概率"
+        if ui_lang == "zh" else f"{venue} heuristic, prior {base_rate_pct}%, no outcome calibration"
     )
 
     # 3. Honest, transparent Estimated Time Remaining (ETA)
@@ -603,7 +599,7 @@ def compute_project_progress_and_history(
     if readiness_pct >= 98 and active_must_fix == 0 and open_wk_cnt == 0 and open_bl_cnt == 0:
         eta_min = 0
         eta_short = "已就绪" if ui_lang == "zh" else "Ready"
-        eta_display = "已达可投稿状态（0 分钟）" if ui_lang == "zh" else "Ready for submission export (0 min)"
+        eta_display = "预计无剩余任务" if ui_lang == "zh" else "No estimated work remaining"
     else:
         est_rounds = max(1, active_must_fix + max(open_wk_cnt, open_bl_cnt) + max(0, (pending_gates_cnt + 2) // 3))
         est_rounds = min(18, est_rounds)
@@ -642,6 +638,8 @@ def compute_project_progress_and_history(
         "eta_minutes": eta_min,
         "eta_short": eta_short,
         "eta_display": eta_display,
+        "peer_comparison": peer or None,
+        "revision_score": current_p,
         "venue_base_rate_pct": base_rate_pct,
         "initial_p_accept_pct": initial_p,
         "current_p_accept_pct": current_p,
@@ -666,7 +664,7 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
     if not projects:
         if ui_lang == "zh":
             return "当前尚无已纳管项目。进入论文目录运行 `arsenal check`（即时体检）或 `arsenal register`（锁定 v0 基线并开启进度追踪）。"
-        return "No registered projects yet. Run `arsenal check` inside a paper folder for an instant audit, or `arsenal register` to track versions & P(Accept)."
+        return "No registered projects yet. Run `arsenal check` inside a paper folder for an instant audit, or `arsenal register` to track versions & revision score."
 
     blocks: list[str] = []
     for p in projects:
@@ -681,7 +679,7 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 f"=== {p['title']} (`{p['project_id']}` · {p['target_venue']}) ===",
                 f"  当前版本与状态     : {prog['current_version']} · {prog['work_state_human']}",
                 f"  投稿完成度         : {bar}  （已过 {prog['passed_gates']}/{prog['total_gates']} 项门禁，待修硬伤 {prog['active_must_fix']} 处）",
-                f"  预估接收率 P(Accept): {p_chain}  （累计 {sign}{prog['delta_p_accept_pct']:.1f}% · 依据：{prog['p_accept_basis']}）",
+                f"  修订评分: {p_chain}  （累计 {sign}{prog['delta_p_accept_pct']:.1f}% · 依据：{prog['p_accept_basis']}）",
                 f"  预估剩余时间 (ETA) : {prog.get('eta_display', '-')}",
                 "  距可投稿还需       :",
             ]
@@ -692,7 +690,7 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 lines.append(f"    [{ms['version']}] {ms['what_changed']}")
                 lines.append(f"         验证与提升：{ms['how_verified']}")
             if prog["discarded_trials_total"] > 0:
-                lines.append(f"    （另已自动拦截并回滚 {prog['discarded_trials_total']} 次未达标或退化修改，不污染主干）")
+                lines.append(f"    （另记录 {prog['discarded_trials_total']} 次未保留的尝试）")
             if prog.get("taste_echo_total", 0) > 0:
                 last_r = (prog.get("taste_echo_events") or [{}])[-1].get("rule_id", "T0")
                 lines.append(f"    （品味门禁回响：已累计拦截 {prog['taste_echo_total']} 次违反作者文风禁令的尝试，最近触发 `{last_r}`）")
@@ -701,7 +699,7 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 f"=== {p['title']} (`{p['project_id']}` · {p['target_venue']}) ===",
                 f"  Current Version : {prog['current_version']} · {prog['work_state_human']}",
                 f"  Readiness       : {bar}  ({prog['passed_gates']}/{prog['total_gates']} gates verified, {prog['active_must_fix']} blockers)",
-                f"  Est. P(Accept)  : {p_chain}  ({sign}{prog['delta_p_accept_pct']:.1f}% vs v0 · {prog['p_accept_basis']})",
+                f"  Revision score  : {p_chain}  ({sign}{prog['delta_p_accept_pct']:.1f}% vs v0 · {prog['p_accept_basis']})",
                 f"  Est. Remaining  : {prog.get('eta_display', '-')}",
                 "  Remaining to Submission-Ready:",
             ]
@@ -712,10 +710,17 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 lines.append(f"    [{ms['version']}] {ms['what_changed']}")
                 lines.append(f"         Verified: {ms['how_verified']}")
             if prog["discarded_trials_total"] > 0:
-                lines.append(f"    ({prog['discarded_trials_total']} regressive trial(s) automatically reverted in background)")
+                lines.append(f"    ({prog['discarded_trials_total']} discarded, failed or deferred trial(s))")
             if prog.get("taste_echo_total", 0) > 0:
                 last_r = (prog.get("taste_echo_events") or [{}])[-1].get("rule_id", "T0")
                 lines.append(f"    (PI Taste Ratchet intercepted {prog['taste_echo_total']} style regression(s); latest: `{last_r}`)")
 
+        peer = prog.get("peer_comparison")
+        if peer:
+            label = "同行综合排名分数" if ui_lang == "zh" else "Peer composite standing"
+            lines.append(f"  {label}  {peer['composite_standing']:.1%} ({peer['source']})")
+            if peer["estimated_p_accept"] is not None:
+                label = "ICLR 模型估计（未经验证）" if ui_lang == "zh" else "ICLR model estimate (unvalidated)"
+                lines.append(f"  {label} P(Accept)  {peer['estimated_p_accept']:.1%}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)

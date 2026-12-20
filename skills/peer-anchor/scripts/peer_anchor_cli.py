@@ -29,7 +29,7 @@ from pa_core.dashboard import (
     render_markdown_report,
     validate_dashboard_html,
 )
-from pa_core.fetchers import build_matched_cohort, download_peer_arxiv_tex_sources, read_local_manuscript_text
+from pa_core.fetchers import build_matched_cohort, compute_cohort_sha256, download_peer_arxiv_tex_sources, read_local_manuscript_text
 from pa_core.overhaul_gate import ingest_head_to_head_overhaul_duel, plan_head_to_head_overhaul_duel
 from pa_core.routing_and_voice import analyze_topical_routing_channels, build_private_coauthor_style_profile
 from pa_core.stats import compare_frozen_cohort_runs, summarize_rankings_and_duels
@@ -63,7 +63,7 @@ def _strip_heavy_peer_fields_for_public_cohort(cohort: dict) -> tuple[dict, dict
 
 def cmd_venues(_args: argparse.Namespace) -> int:
     venues = load_venues()
-    print(f"{'Code':<18s} | {'Kind':<10s} | {'Tier':<4s} | {'Base Rate':<9s} | Name")
+    print(f"{'Code':<18s} | {'Kind':<10s} | {'Tier':<4s} | {'Prior':<9s} | Name")
     print("-" * 92)
     for code, meta in sorted(venues.items()):
         br = f"{meta['base_rate']:.1%}" if meta.get("base_rate") else "n/a"
@@ -207,6 +207,8 @@ def _load_candidate_and_hydrated_peers(work_dir: pathlib.Path, cohort: dict, can
         if pk in peer_texts:
             p_copy["comparison_text"] = peer_texts[pk]
         hydrated_peers.append(p_copy)
+    if cohort.get("cohort_sha256") != compute_cohort_sha256(hydrated_peers):
+        raise ValueError("Peer text or metadata changed. Restore the original cohort and sealed cache.")
     return cand_txt, cand_sha, hydrated_peers
 
 
@@ -266,6 +268,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
             skeletons,
             cohort["venue_name"],
             cohort["venue_kind"],
+            venue_code=cohort["venue_code"],
             permutations=args.permutations,
             seed=active_seed,
         )
@@ -354,6 +357,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             raw_resp_c = json.loads(resp_c_fp.read_text(encoding="utf-8"))
             resp_c = validate_stage_c_responses(tasks_c, raw_resp_c)
 
+        if tier_mode == "C" and (cohort["venue_code"] != "ICLR" or cohort["venue_kind"] != "conference"):
+            raise ValueError("The bundled conference model is specific to ICLR.")
         cal = load_tier_c_calibrator() if tier_mode == "C" else None
         standing = summarize_rankings_and_duels(
             candidate_slot=sealed["candidate_slot"],

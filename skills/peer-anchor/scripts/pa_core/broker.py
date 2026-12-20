@@ -72,12 +72,29 @@ def build_stage_a_tasks(blinded_docs: list[dict], venue_name: str, venue_kind: s
     return tasks
 
 
+def venue_rubric(code: str, kind: str) -> str:
+    """Editorial prompts, not official venue policies or fitted weights."""
+    if kind == "grant":
+        return "Evaluate the program fit, proposed aims, feasibility and contingency plans using award summaries."
+    if code.startswith("JASA"):
+        return ("Evaluate the application, data quality and domain interpretation." if code == "JASA-ACS"
+                else "Evaluate statistical novelty, assumptions, inferential validity and supporting examples.")
+    if code == "MANAGEMENT-SCIENCE":
+        return "Evaluate the decision problem, managerial implications and credibility of the operational evidence."
+    if code == "SIAM-JUQ":
+        return "Evaluate uncertainty propagation, assumptions, error analysis and numerical validation."
+    if kind == "conference":
+        return "Evaluate novelty relative to current work, supporting analysis and fair empirical comparisons where relevant."
+    return "Evaluate the journal contribution, assumptions, evidence and scope of the conclusions."
+
+
 def build_stage_b_tasks(
     skeletons: dict[str, dict],
     venue_name: str,
     venue_kind: str,
     permutations: int = 3,
     seed: int = 20261218,
+    venue_code: str = "",
 ) -> list[dict]:
     if permutations < 1:
         raise ValueError(f"Stage B permutations must be >= 1, got {permutations}.")
@@ -124,6 +141,7 @@ def build_stage_b_tasks(
                         "Do NOT invent numeric ratings. Output a strict complete permutation of all provided doc_ids from best to worst."
                     ),
                     "user_prompt": (
+                        f"Venue priorities: {venue_rubric(venue_code, venue_kind)}\n"
                         f"Criterion: {aspect_rubric}\n\n"
                         f"Documents to rank ({len(perm_ids)} total, must include every ID exactly once):\n"
                         f"{perm_ids}\n\n"

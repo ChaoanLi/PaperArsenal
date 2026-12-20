@@ -377,7 +377,7 @@ Summary and limitations of the method.
     rc_chk = arsenal_main(["--home", str(home), "--scratch", str(scratch), "check"])
     assert rc_chk in {0, 2}
     chk_out = capsys.readouterr().out
-    assert "Instant Read-Only Audit" in chk_out
+    assert "Manuscript Audit" in chk_out
     assert "Venue: JASA" in chk_out
     assert "workbench.html" in chk_out
     assert compute_original_tree_digest(p_dir) == sha_before
@@ -433,7 +433,7 @@ def test_progress_p_accept_milestones_and_strict_lang_isolation(
         encoding="utf-8",
     )
 
-    # 1. JSON inspection: v0 -> v1 -> v2 milestones, discarded trial collapsed, P(Accept) strictly climbs
+    # 1. JSON inspection: v0 -> v1 -> v2 milestones, discarded trial collapsed, Revision score strictly climbs
     assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "progress", "jasa-band", "--json"]) == 0
     prog_json = json.loads(capsys.readouterr().out)
     assert len(prog_json["projects"]) == 1
@@ -448,18 +448,18 @@ def test_progress_p_accept_milestones_and_strict_lang_isolation(
     cjk_re = re.compile(r"[\u4e00-\u9fff]")
     assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "progress", "--lang", "en"]) == 0
     out_prog_en = capsys.readouterr().out
-    assert "Est. P(Accept)" in out_prog_en and "[v2]" in out_prog_en
+    assert "Revision score" in out_prog_en and "[v2]" in out_prog_en
     assert not cjk_re.search(out_prog_en)
 
     assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "top", "--once", "--no-color", "--lang", "en"]) == 0
     out_top_en = capsys.readouterr().out
-    assert "READINESS" in out_top_en and "EST. P(ACCEPT)" in out_top_en
+    assert "READINESS" in out_top_en and "REVISION SCORE" in out_top_en
     assert not cjk_re.search(out_top_en)
 
     # 3. Pure Chinese UX (`--lang zh`) across progress, history, top, check, and console REPL
     assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "progress", "--lang", "zh"]) == 0
     out_prog_zh = capsys.readouterr().out
-    assert "投稿完成度" in out_prog_zh and "预估接收率" in out_prog_zh and "大版本" in out_prog_zh
+    assert "投稿完成度" in out_prog_zh and "修订评分" in out_prog_zh and "大版本" in out_prog_zh
 
     assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "history", "--lang", "zh"]) == 0
     out_hist_zh = capsys.readouterr().out
@@ -468,7 +468,7 @@ def test_progress_p_accept_milestones_and_strict_lang_isolation(
     rc_chk_zh = arsenal_main(["--home", str(home), "--scratch", str(scratch), "check", str(p_dir), "--venue", "JASA", "--lang", "zh"])
     assert rc_chk_zh in {0, 2}
     out_chk_zh = capsys.readouterr().out
-    assert "即时只读体检" in out_chk_zh and "预估接收率" in out_chk_zh
+    assert "稿件检查" in out_chk_zh and "修订评分" in out_chk_zh
 
     ledger = FoundryLedger(
         db_path=home / ".foundry" / "state" / "ledger.sqlite",

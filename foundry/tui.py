@@ -574,9 +574,9 @@ def render_tui_frame(
 
     lines: list[str] = []
     title_str = (
-        f" PAPERARSENAL v{snapshot.get('version', __version__)} · 论文完成度、接收率与大版本追踪 "
+        f" PAPERARSENAL v{snapshot.get('version', __version__)} · 论文完成度、修订评分与大版本追踪 "
         if is_zh
-        else f" PAPERARSENAL v{snapshot.get('version', __version__)} · Progress, P(Accept) & Version History "
+        else f" PAPERARSENAL v{snapshot.get('version', __version__)} · Progress, Revision score & Version History "
     )
     lines.append(pal.oxblood(heavy_ch * w))
     lines.append(f"{pal.bold(title_str)}  {pal.dim(str(snapshot.get('generated_at_utc', '')))}")
@@ -609,7 +609,7 @@ def render_tui_frame(
                 )
             lines.append(" 零参数快速开始:")
             lines.append("   1. `arsenal check --lang zh`     （即刻只读体检并生成离线双栏 HTML 对照台）")
-            lines.append("   2. `arsenal register`            （锁定 v0 原稿哈希并开启完成度与接收率追踪）")
+            lines.append("   2. `arsenal register`            （锁定 v0 原稿哈希并开启完成度与修订评分追踪）")
             lines.append("   3. `arsenal align`               （五问交互式对齐多课题工作流）")
             lines.append(pal.dim(rule_ch * w))
             lines.append(pal.dim(" 快捷键: [1-5] 切换标签  [l] 切换中/英  [r] 刷新  [q] 退出  |  网页版: `arsenal serve`"))
@@ -625,7 +625,7 @@ def render_tui_frame(
                 )
             lines.append(" Zero-flag quick commands:")
             lines.append("   1. `arsenal check`        (instant read-only audit + offline HTML diff workbench)")
-            lines.append("   2. `arsenal register`     (lock v0 SHA-256 baseline & track readiness / P(Accept))")
+            lines.append("   2. `arsenal register`     (lock v0 SHA-256 baseline & track readiness / Revision score)")
             lines.append("   3. `arsenal align`        (5-question workspace alignment & auto-onboarding)")
             lines.append(pal.dim(rule_ch * w))
             lines.append(pal.dim(" Keys: [1-5] Tab  [l] Language (EN/ZH)  [r] Refresh  [q] Quit  |  Web: `arsenal serve`"))
@@ -644,7 +644,7 @@ def render_tui_frame(
         lang=ui_lang,
     )
 
-    # First-Principles Multi-Project Roster Strip: Version, Readiness %, P(Accept) & Gain, ETA, Curve, Human Status!
+    # First-Principles Multi-Project Roster Strip: Version, Readiness %, Revision score & Gain, ETA, Curve, Human Status!
     compact_mode = w < 102
     if compact_mode:
         hdr_cols = (
@@ -652,18 +652,18 @@ def render_tui_frame(
             f"{_pad_cells('刊会' if is_zh else 'VENUE', 10)}  "
             f"{_pad_cells('版本' if is_zh else 'VER', 4)}  "
             f"{_pad_cells('完成度' if is_zh else 'READY', 8)}  "
-            f"{_pad_cells('P(Accept)', 15)}  "
+            f"{_pad_cells('Revision score', 15)}  "
             f"{_pad_cells('剩余' if is_zh else 'ETA', 7)}  "
             f"{_pad_cells('状态' if is_zh else 'STATUS', max(8, w - 74))}"
         )
         lines.append(pal.bold(_clip(hdr_cols, w)))
     elif is_zh:
         lines.append(
-            pal.bold("  课题项目            目标期刊/会议   版本  完成度            预估 P(Accept)       预计剩余  趋势    当前进展")
+            pal.bold("  课题项目            目标期刊/会议   版本  完成度            修订评分       预计剩余  趋势    当前进展")
         )
     else:
         lines.append(
-            pal.bold("  PROJECT             VENUE           VER   READINESS         EST. P(ACCEPT)       ETA       TREND   STATUS")
+            pal.bold("  PROJECT             VENUE           VER   READINESS         REVISION SCORE       ETA       TREND   STATUS")
         )
     for idx, p in enumerate(projs[:8]):
         ptr = ">" if idx == sel_i else " "
@@ -711,12 +711,12 @@ def render_tui_frame(
     if is_zh:
         hdr_detail = (
             f" 当前聚焦: `{sel['project_id']}` ({sel['target_venue']} · {sel_prog['current_version']})  "
-            f"|  完成度: {full_bar}  |  P(Accept): {p_chain} ({d_sign}{d_tot:.1f}%)  |  预计剩余: {eta_disp}"
+            f"|  完成度: {full_bar}  |  Revision score: {p_chain} ({d_sign}{d_tot:.1f}%)  |  预计剩余: {eta_disp}"
         )
     else:
         hdr_detail = (
             f" Focused: `{sel['project_id']}` ({sel['target_venue']} · {sel_prog['current_version']})  "
-            f"|  Readiness: {full_bar}  |  Est. P(Accept): {p_chain} ({d_sign}{d_tot:.1f}%)  |  ETA: {eta_disp}"
+            f"|  Readiness: {full_bar}  |  Revision score: {p_chain} ({d_sign}{d_tot:.1f}%)  |  ETA: {eta_disp}"
         )
     lines.append(pal.bold(_clip(hdr_detail, w)))
 
@@ -726,7 +726,7 @@ def render_tui_frame(
         # First show: "How close are we to done, and what exact steps remain?"
         rem_steps = sel_prog.get("remaining_steps") or []
         if is_zh:
-            lines.append(pal.brass(f"  距可投稿还需完成 ({len(rem_steps)} 项重点) · 校准依据: {sel_prog.get('p_accept_basis', '')}:"))
+            lines.append(pal.brass(f"  距可投稿还需完成 ({len(rem_steps)} 项重点) · 评分依据: {sel_prog.get('p_accept_basis', '')}:"))
         else:
             lines.append(pal.brass(f"  Remaining Before Submission-Ready ({len(rem_steps)}) · Basis: {sel_prog.get('p_accept_basis', '')}:"))
         for s_idx, step_txt in enumerate(rem_steps[:4], start=1):
@@ -1137,13 +1137,13 @@ def render_watch_line(snapshot: dict[str, Any], ascii_only: bool = False) -> str
         if is_zh:
             chunks.append(
                 f"  - {p['project_id']} ({p['target_venue']} · {pg.get('current_version', 'v0')}): "
-                f"完成度={pg.get('readiness_pct', 0)}%  P(Accept)={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
+                f"完成度={pg.get('readiness_pct', 0)}%  Revision score={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
                 f"ETA={pg.get('eta_short', '-')}  曲线={spark}  状态={pg.get('work_state_human', p['work_state'])}"
             )
         else:
             chunks.append(
                 f"  - {p['project_id']} ({p['target_venue']} · {pg.get('current_version', 'v0')}): "
-                f"readiness={pg.get('readiness_pct', 0)}%  P(Accept)={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
+                f"readiness={pg.get('readiness_pct', 0)}%  Revision score={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
                 f"ETA={pg.get('eta_short', '-')}  curve={spark}  state={pg.get('work_state_human', p['work_state'])}"
             )
     return "\n".join(chunks)
@@ -1179,9 +1179,9 @@ def render_tui_frame_to_svg(
     )
     cap = top_caption or ("$ ssh cluster-login -t 'arsenal top --lang zh'" if zh else "$ ssh cluster-login -t 'arsenal top'")
     aria = (
-        "arsenal top 真实终端输出（完成度、P(Accept) 曲线、ETA 与 v0->vk 大版本记录）"
+        "arsenal top 真实终端输出（完成度、Revision score 曲线、ETA 与 v0->vk 大版本记录）"
         if zh
-        else "Exact arsenal top terminal output showing readiness, Est. P(Accept), ETA, and v0->vk major versions"
+        else "Exact arsenal top terminal output showing readiness, Revision score, ETA, and v0->vk major versions"
     )
 
     raw_lines = frame_ansi.splitlines()

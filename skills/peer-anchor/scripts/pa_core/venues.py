@@ -48,6 +48,7 @@ def get_venue(
     aliases = {
         "JASA": "JASA-TM",
         "JUQ": "SIAM-JUQ",
+        "SIAM/ASA-JUQ": "SIAM-JUQ",
         "SIAMJUQ": "SIAM-JUQ",
         "JRSS-B": "JRSSB",
         "MS": "MANAGEMENT-SCIENCE",

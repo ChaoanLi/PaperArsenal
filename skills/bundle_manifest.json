@@ -30,7 +30,7 @@
       "scripts/release_audit.py": "bcfddc79eb7b6c574c90ef0f9e66ea157a08bb55c0aefb2ac4aadf74729dc9bb"
     },
     "paper-arsenal": {
-      "SKILL.md": "3481798f9d275586398f0139ee0e17565db11c66de181b1a19657b8d74f7c54c"
+      "SKILL.md": "3e1ea6d1003ed07aa38340c2bb343eb0843e6b90a548a20630674a0c703f9e45"
     },
     "paper-rigor": {
       "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
@@ -74,23 +74,23 @@
     },
     "peer-anchor": {
       "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
-      "SKILL.md": "9a90c72daa0f78da57d4695ba98dbec83e5fed117f6ea512b26540f009acff51",
-      "assets/iclr_borda_calibrator.json": "a6080a4b832e52d02854cbb35a8261445e74ac4484e6ac44006b289830849aa8",
-      "assets/venues.json": "aad016b357e3027dd9af41f373f41968c8b989cbcf7586aefbf8ed5aa5c1d4f8",
-      "references/venue-taste-guide.md": "e9398d3b669edbfbabae538c0ee26f126747605fbf5a2a2e169c9b581b587f12",
+      "SKILL.md": "a3d3ee62c229c39b91698119543ebd564f2f576204edacee6e0627b4ce87c02e",
+      "assets/iclr_borda_calibrator.json": "3203acda8e0b38cbdf98bc777a9071ac0d647d9226b21a251cf55d4c3043e65f",
+      "assets/venues.json": "b02d8e757b710b77cfd3095215f35b08ad741586189c3afa72a03aef7255e273",
+      "references/venue-taste-guide.md": "7c3d29d06189612f869f4bc8c13cbb3599ff6f5c31f893f55173a78fa9cbf972",
       "scripts/pa_core/__init__.py": "ed98427d3d5bf6f6c4376865ad013deffcc6c502d89a4943b567be15e1316c82",
       "scripts/pa_core/blinding.py": "65b4880e07bf61d82ecaf3514fc0b69ac31ca6b6667b9e3525055e3d4b3832a6",
-      "scripts/pa_core/broker.py": "09b340de3fa3bb0775139a9ed7ccd6dda989d38aac53bb2a18afd2e427875c79",
-      "scripts/pa_core/dashboard.py": "6aa1a4161b7cb3174f1922647cb0dbe878c575ef65beb7df27ccbbbd48309340",
-      "scripts/pa_core/fetchers.py": "cc82728b729043d733cd7957e78b421f93660cd2ea185bcc7330c67a10783039",
+      "scripts/pa_core/broker.py": "0301e94229d2fdaf3844847e869951cb08b515fbb71d31d36751ab65f8815ea7",
+      "scripts/pa_core/dashboard.py": "a58c7413302663a9fa5a77d5b186fe47f51b34374e09164e3b795eaab9cc9a76",
+      "scripts/pa_core/fetchers.py": "5a307290c75595b1b2428b6674b28011509575c8da038ba94327e9464063da0a",
       "scripts/pa_core/overhaul_gate.py": "ccc5b3f88ff1235c2605793c536f4e02bf073fdd0ce2db15caebf995ff906458",
       "scripts/pa_core/routing_and_voice.py": "2cb2ad1b004ed15a6535fdbacd7759085acc33f4c5bfcd93ce1d99b8439ddf31",
       "scripts/pa_core/similarity.py": "d5a24d17317b4b31e841b049f95a8e35923a7c6a482c861430657321c4ef5bb0",
-      "scripts/pa_core/stats.py": "7beef105861904b99b511547fb0bf6ec7834a4d722f9704b88af6cd723950244",
+      "scripts/pa_core/stats.py": "19c260ddd0a3348edc9ba41e47e1e7ff4daefeb74b7f56f048dbb069f23918c0",
       "scripts/pa_core/taste_card.py": "81ba813e56c019896b08296180815907e2573dc23dcb83dcea6478448996f14a",
       "scripts/pa_core/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30",
-      "scripts/pa_core/venues.py": "cd3946fd0fcbf691e1cf8b88a71bd50ace4ae102ae7098a31f05e7422760e764",
-      "scripts/peer_anchor_cli.py": "4bcfe32a4806eb3b0c04b414de4c1849a1e7eb9b097c7fed2ad17dca16b4c6e5"
+      "scripts/pa_core/venues.py": "3385d4d94a15da4dd18c31cc4a56a689c381dc550089e1b63154c27818f51dd2",
+      "scripts/peer_anchor_cli.py": "db12136e95890d4b925f643416ad9c5a577a9c245c226514c713a4d2531afcdd"
     }
   },
   "license": "MIT",

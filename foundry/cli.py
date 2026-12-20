@@ -121,7 +121,7 @@ from foundry.submission.release import (
 )
 from foundry.serve import run_arsenal_serve
 from foundry.progress import (
-    _estimate_single_p_accept,
+    _revision_score,
     format_progress_report,
     lookup_venue_base_rate,
     render_progress_bar,
@@ -184,19 +184,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=False)
 
     # 0. Flagship Socratic Onboarding & SSH/Terminal Observability (v2.1 PaperArsenal)
-    p_prog = sub.add_parser("progress", help="Show manuscript completion %%, Est. P(Accept) trajectory, remaining blockers & major version summary")
+    p_prog = sub.add_parser("progress", help="Show checklist readiness (0-100%%), revision scores, peer results and blockers")
     p_prog.add_argument("project_id", nargs="?", default="", help="Optional project ID filter (defaults to all registered projects)")
     p_prog.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
     p_prog.add_argument("--ascii", action="store_true", help="Use pure ASCII progress bars and arrows")
     p_prog.add_argument("--json", action="store_true", help="Emit JSON output")
 
-    p_hist = sub.add_parser("history", help="Show clean v0 -> v1 -> v2 major version changelog (what changed, how verified, P(Accept) gain)")
+    p_hist = sub.add_parser("history", help="Show clean v0 -> v1 -> v2 major version changelog (what changed, how verified, revision score change)")
     p_hist.add_argument("project_id", nargs="?", default="", help="Optional project ID filter")
     p_hist.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
     p_hist.add_argument("--ascii", action="store_true", help="Use pure ASCII progress bars and arrows")
     p_hist.add_argument("--json", action="store_true", help="Emit JSON output")
 
-    p_align = sub.add_parser("align", help="100%% read-only OS/HPC workspace discovery & 5-question Socratic alignment contract (`ALIGNMENT.md`)")
+    p_align = sub.add_parser("align", help="Discover a workspace or write an alignment contract (`ALIGNMENT.md`)")
     p_align.add_argument("--dir", default=".", help="Workspace or project directory to inspect and align")
     p_align.add_argument("--discover", action="store_true", help="Emit read-only environment & project discovery report + 5 pre-filled Socratic questions")
     p_align.add_argument("--defaults", action="store_true", help="Write safe `advise`-tier alignment contract immediately using inferred defaults")
@@ -219,14 +219,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--ascii", action="store_true", help="Use pure ASCII sparklines")
     p_watch.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
 
-    p_serve = sub.add_parser("serve", help="Launch token-protected `127.0.0.1` live Web Command Center (1-click auto-forwarded in VS Code / Cursor Remote-SSH)")
+    p_serve = sub.add_parser("serve", help="Launch token-protected `127.0.0.1` live Web Command Center (forward the port for remote use)")
     p_serve.add_argument("--host", default="127.0.0.1", help="Bind address (defaults strictly to 127.0.0.1 for multi-user HPC login-node safety)")
     p_serve.add_argument("--port", type=int, default=0, help="Optional TCP port (defaults to per-user deterministic port in 8700..8949 with auto-fallback)")
     p_serve.add_argument("--allow-lan", action="store_true", help="Explicitly permit binding a non-loopback interface")
     p_serve.add_argument("--open-browser", action="store_true", help="Open local desktop browser automatically when not inside an SSH session")
     p_serve.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Initial web UI language (`en` or `zh`)")
 
-    p_chk = sub.add_parser("check", help="Zero-flag instant manuscript & codebase audit on current folder (auto-infers venue & builds offline HTML workbench)")
+    p_chk = sub.add_parser("check", help="Audit a project and write JSON, Markdown and HTML reports")
     p_chk.add_argument("project_dir", nargs="?", default=".", help="Project folder to inspect (defaults to current directory `.`)")
     p_chk.add_argument("--venue", default="auto", help="Target journal/conference (defaults to `auto` inference from LaTeX macros/styles)")
     p_chk.add_argument("--strict-submission", action="store_true", help="Enforce final submission gates including mandatory AI-usage disclosure")
@@ -239,7 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat.add_argument("--lead", default="", choices=["", "opus", "astra", "carbon"], help="Preferred lead conversational model")
     p_chat.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Console language (`en` or `zh`)")
 
-    p_reg = sub.add_parser("register", help="Onboard an existing project with a restorable v0 snapshot and 100%% original-tree SHA-256 lock")
+    p_reg = sub.add_parser("register", help="Onboard an existing project with a v0 snapshot and a filtered tree digest")
     p_reg.add_argument("project_dir", nargs="?", default=".", help="Path to existing research project workspace (defaults to `.`)")
     p_reg.add_argument("--venue", default="auto", help="Target journal or conference (`auto` infers from .tex, or e.g. JASA, ICML, ACL, Management Science)")
     p_reg.add_argument("--id", "--project-id", dest="id", default="", help="Optional project slug ID")
@@ -256,7 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_auto.add_argument("--max-gpu-hours", type=float, default=48.0, help="Per-project Slurm GPU-hour reservation cap")
     p_auto.add_argument("--max-no-improve", type=int, default=5, help="Consecutive rejected trials before marking a project STALLED_NO_IMPROVEMENT")
     p_auto.add_argument("--online-peers", action="store_true", help="Auto-fetch matched target-venue arXiv .tex exemplars into .foundry/peers/tex_src")
-    p_auto.add_argument("--invoke-agents", action="store_true", help="Invoke Carbon + Astra 6.3 + Opus 5.5 roundtable critiques")
+    p_auto.add_argument("--invoke-agents", action="store_true", help="Request critiques from configured agents")
     p_auto.add_argument("--stop", action="store_true", help="Signal a running background autopilot daemon to stop safely")
     p_auto.add_argument("--cancel-slurm", action="store_true", help="When combined with --stop, also scancel active Foundry-submitted Slurm jobs")
     p_auto.add_argument("--status", action="store_true", help="Report honest background daemon liveness, incumbent promotions, and research backlog")
@@ -360,7 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws.add_argument("--after-tex", default="")
 
     # 5. Scholar Full-Text Vault & Citations
-    p_cite = sub.add_parser("cite", help="100%% full-text citation vault, verbatim verification & `.bib` hygiene")
+    p_cite = sub.add_parser("cite", help="Source vault, quote checks & `.bib` hygiene")
     cite_sub = p_cite.add_subparsers(dest="cite_cmd", required=True)
 
     p_c_fet = cite_sub.add_parser("fetch", help="Acquire arXiv TeX/PDF or OA DOI full text into SHA-256 vault")
@@ -536,7 +536,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sm_nm.add_argument("--coi-surnames", nargs="*", default=[])
     p_sm_nm.add_argument("--keywords", nargs="*", default=[])
 
-    p_sm_ru = sm_sub.add_parser("check-reuse", help="Audit single authoritative core & 5-year citation-reuse surface (30s/3m/30m)")
+    p_sm_ru = sm_sub.add_parser("check-reuse", help="Check for a reusable core and examples in project documentation")
     p_sm_ru.add_argument("--project-dir", required=True)
     p_sm_ru.add_argument("--tex", default="")
 
@@ -824,7 +824,7 @@ def main(argv: list[str] | None = None) -> int:
             tot_v = max(1, len(ver_map))
             pass_v = sum(1 for v in ver_map.values() if str(v).upper() in {"PASS", "EXECUTED"})
             est_ready = min(100 if mf == 0 else max(25, 88 - 10 * mf), int(round((pass_v / tot_v) * 100)))
-            est_p = _estimate_single_p_accept(
+            est_p = _revision_score(
                 base_rate=lookup_venue_base_rate(str(rep_c["venue"])),
                 review_score=None,
                 must_fix_count=mf,
@@ -833,15 +833,15 @@ def main(argv: list[str] | None = None) -> int:
             r_bar = render_progress_bar(est_ready, width=14, ascii_only=False)
             is_zh = ui_lang == "zh"
             if is_zh:
-                print(f"=== PaperArsenal v{__version__} · 即时只读体检 (`arsenal check`) ===")
+                print(f"=== PaperArsenal v{__version__} · 稿件检查 (`arsenal check`) ===")
                 print(f"  项目目录   : {rep_c['project_dir']}")
                 print(f"  主稿与刊会 : {rep_c.get('main_tex') or '(未检测到)'}  |  目标刊会: {rep_c['venue']}")
-                print(f"  当前完成度 : {r_bar}  |  预估接收率 P(Accept): {est_p:.1f}%  (必改项={mf}, 建议项={rep_c['total_triage_items']})")
+                print(f"  当前完成度 : {r_bar}  |  修订评分: {est_p:.1f}%  (必改项={mf}, 建议项={rep_c['total_triage_items']})")
             else:
-                print(f"=== PaperArsenal v{__version__} · Instant Read-Only Audit (`arsenal check`) ===")
+                print(f"=== PaperArsenal v{__version__} · Manuscript Audit (`arsenal check`) ===")
                 print(f"  Project     : {rep_c['project_dir']}")
                 print(f"  Manuscript  : {rep_c.get('main_tex') or '(none detected)'}  |  Venue: {rep_c['venue']}")
-                print(f"  Readiness   : {r_bar}  |  Est. P(Accept): {est_p:.1f}%  (must_fix={mf}, suggestions={rep_c['total_triage_items']})")
+                print(f"  Readiness   : {r_bar}  |  Revision score: {est_p:.1f}%  (must_fix={mf}, suggestions={rep_c['total_triage_items']})")
             if ver_line:
                 print(f"  {'子项状态   ' if is_zh else 'Gates       '}: {ver_line}")
             rev_fp = Path(str(reports.get("review_json") or ""))
@@ -862,9 +862,9 @@ def main(argv: list[str] | None = None) -> int:
             if reports.get("checkpoint_md"):
                 print(f"  {'汇总报告   ' if is_zh else 'Summary MD  '}: {reports['checkpoint_md']}")
             if is_zh:
-                print("  下一步建议 : `arsenal register` (锁定 v0 开启版本与接收率追踪) | `arsenal top --lang zh` (终端看板)")
+                print("  下一步建议 : `arsenal register` (锁定 v0 开启版本与修订评分追踪) | `arsenal top --lang zh` (终端看板)")
             else:
-                print("  Next Steps  : `arsenal register` (track v0->v1 & P(Accept)) | `arsenal top` (5-tab SSH TUI) | `arsenal serve`")
+                print("  Next Steps  : `arsenal register` (track v0->v1 & Revision score) | `arsenal top` (5-tab SSH TUI) | `arsenal serve`")
         return 0 if rep_c["passed"] else 2
 
     if args.cmd == "register":

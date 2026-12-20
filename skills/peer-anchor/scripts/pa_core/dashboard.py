@@ -86,7 +86,7 @@ def render_markdown_report(positioning: dict) -> str:
         f"# Peer-Anchor Positioning Report — {cohort.get('venue_name')} (`{cohort.get('venue_code')}`)",
         "",
         f"- **Candidate**: `{cohort.get('candidate_title')}`",
-        f"- **Inference Tier**: **Tier {tier}** (`K = {cohort.get('selected_k')}` verified matched peers, window `{cohort.get('year_window')}`)",
+        f"- **Inference Tier**: **Tier {tier}** (`K = {cohort.get('selected_k')}` selected peers, window `{cohort.get('year_window')}`)",
         f"- **Positioning Band**: **{st.get('positioning_band', 'Descriptive Taste Card Only')}**",
         "",
     ]
@@ -110,24 +110,21 @@ def render_markdown_report(positioning: dict) -> str:
             lines.append("> **Safe-Toy Warning**: High execution credibility paired with low scientific value relative to matched peers. Adding more routine tables is unlikely to raise competitiveness without sharpening the core scientific contribution.\n")
         if tier == "C" and st.get("calibrated_conference_probability"):
             cp = st["calibrated_conference_probability"]
-            prov = cp.get("provenance") or {}
             lines.append(
-                f"- **Tier C Calibrated Conference $P(\\text{{Accept}})$**: **`{cp['p_accept']:.1%}`** "
-                f"(90% interval `[{cp['ci_90'][0]:.1%}, {cp['ci_90'][1]:.1%}]`, base rate `{cp['venue_base_rate']:.1%}`; "
-                f"validation `N={prov.get('n_validation')}`, `ROC-AUC={prov.get('roc_auc')}`, `ECE={prov.get('ece')}`).\n"
+                f"- **Illustrative ICLR P(Accept) estimate** `{cp['p_accept']:.1%}` "
+                f"(assumed prior `{cp['venue_base_rate']:.1%}`, no validation data supplied).\n"
             )
         else:
             lines.append(
-                "> **What This Number Is (and Is Not)**: `Peer Win Fraction` measures blind comparative standing against "
-                f"`K={st.get('k_peers')}` actually published/funded peers at `{cohort.get('venue_code')}`. Because rejected "
-                "journal/grant submissions are unobserved ($f_0$ non-identifiability), no unvalidated point acceptance probability is fabricated.\n"
+                f"Standing is relative to the selected peers at `{cohort.get('venue_code')}`. "
+                "It does not measure the probability of acceptance or funding.\n"
             )
 
     lines.extend(
         [
             "## 2. Deterministic Venue Taste Card & Veto Checks",
             "",
-            f"- **Historical Base Rate**: `{tc.get('historical_base_rate')}` ({tc.get('historical_base_rate_source')})",
+            f"- **Assumed prior**: `{tc.get('historical_base_rate')}` ({tc.get('historical_base_rate_source')})",
             f"- **Peer Real-Data Prevalence**: `{tc.get('peer_real_data_prevalence')}` | **Peer Theory Prevalence**: `{tc.get('peer_theory_prevalence')}` | **Candidate Scope Cohesion Percentile**: `{tc.get('candidate_scope_alignment_percentile')}%`",
             "",
         ]
@@ -360,20 +357,20 @@ th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-
 
   addMeter("Scientific Value (V)", ST.scientific_value);
   addMeter("Evidence Credibility (H)", ST.evidence_credibility);
-  addMeter("Composite Standing (V × H)", ST.composite_standing);
+  addMeter("Composite standing", ST.composite_standing);
 
   if (ST.calibrated_conference_probability) {
     const cp = ST.calibrated_conference_probability;
     const pBox = el("div", "honesty-box");
     pBox.textContent =
-      "Tier C OpenReview-Calibrated P(Accept): " + (cp.p_accept * 100).toFixed(1) +
+      "Illustrative ICLR P(Accept) estimate (unvalidated): " + (cp.p_accept * 100).toFixed(1) +
       "% (90% interval " + (cp.ci_90[0] * 100).toFixed(1) + "%–" + (cp.ci_90[1] * 100).toFixed(1) +
       "%, base rate " + (cp.venue_base_rate * 100).toFixed(1) + "%).";
     sc.appendChild(pBox);
   } else {
     sc.appendChild(el("div", "honesty-box",
       "What This Number Is (and Is Not): Win-share measures blind comparative standing against K=" +
-      (COHORT.selected_k || 0) + " actually published/funded peers at " + (COHORT.venue_code || "this venue") +
+      (COHORT.selected_k || 0) + " selected peers at " + (COHORT.venue_code || "this venue") +
       ". Because rejected journal/grant submissions are unobservable (f_0 non-identifiability), peer-anchor refuses to fabricate unvalidated point acceptance probabilities."));
   }
 
@@ -453,7 +450,7 @@ th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-
   ["Feature", "Matched Venue Cohort", "Your Draft"].forEach(function(h) { tHdr.appendChild(el("th", "", h)); });
   tTbl.appendChild(tHdr);
   const tRows = [
-    ["Historical Base Rate", (TC.historical_base_rate ? Math.round(TC.historical_base_rate * 100) + "% (" + (TC.historical_base_rate_source || "") + ")" : "n/a"), "—"],
+    ["Assumed prior", (TC.historical_base_rate ? Math.round(TC.historical_base_rate * 100) + "% (" + (TC.historical_base_rate_source || "") + ")" : "n/a"), "—"],
     ["Typical Main Pages (IQR)", (TC.typical_pages_iqr ? TC.typical_pages_iqr.join("–") + " pp" : "n/a"), (cf.estimated_main_pages || "n/a") + " pp est."],
     ["Real-Data / Benchmark Prevalence", (TC.peer_real_data_prevalence !== null && TC.peer_real_data_prevalence !== undefined ? Math.round(TC.peer_real_data_prevalence * 100) + "% of peers" : "n/a"), cf.has_real_data_signal ? "Detected" : "Not detected"],
     ["Formal Theory / Theorem Prevalence", (TC.peer_theory_prevalence !== null && TC.peer_theory_prevalence !== undefined ? Math.round(TC.peer_theory_prevalence * 100) + "% of peers" : "n/a"), (cf.theorem_family_count || 0) + " theorem-family envs"],

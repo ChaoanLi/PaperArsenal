@@ -535,6 +535,8 @@ def build_matched_cohort(
 
     if freeze_from is not None:
         frozen = json.loads(freeze_from.read_text(encoding="utf-8"))
+        if frozen.get("venue_code") != venue_code:
+            raise ValueError("A frozen cohort must match the target venue or program.")
         frozen_peers = list(frozen.get("peers") or [])
         c_sha = frozen.get("cohort_sha256") or compute_cohort_sha256(frozen_peers)
         return {
