@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>PaperArsenal · LaTeX checker</title>
-<meta name="description" content="Review percentages, cross-references and prose in a LaTeX file locally in your browser.">
+<title>PaperArsenal · Manuscript review and research code</title>
+<meta name="description" content="Check LaTeX in your browser, trace claims to data, compare drafts with target-venue papers and prepare research code for release.">
 <link rel="icon" href="assets/logo-mark.svg">
 <style>
 :root { --ink:#252820; --muted:#596154; --green:#2f5e41; --line:#d5d7ca; --sheet:#fcfbf8; --mono:Consolas,Menlo,monospace }
@@ -42,7 +42,30 @@ textarea { resize:none; font:14px/1.6 var(--mono); tab-size:2 }
 #status:empty { display:none }
 pre { font:14px/1.8 var(--mono); background:#eeeee6; padding:1rem; white-space:pre-wrap; overflow-wrap:anywhere }
 footer { margin:2.5rem 0 1.5rem; padding-top:1rem; border-top:1px solid var(--line) }
+html[lang="en"] [lang="zh-CN"], html[lang="zh-CN"] [lang="en"] { display:none }
+section { margin-top:2.25rem; padding-top:1.75rem; border-top:1px solid var(--line); scroll-margin-top:1rem }
+section h2 { margin:0 0 1rem }
+h3 { margin:0 0 .35rem; font-size:1.08rem }
+h1 { max-width:23ch; text-wrap:balance }
+.intro { font-size:1.15rem; max-width:65ch }
+.columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.25rem 2.75rem }
+.columns p, .columns pre { margin-bottom:0 }
+.peer { margin:1.5rem 0 0; border-left:3px solid var(--green); padding-left:1.2rem }
+.peer p { max-width:92ch }
+code { font: .92em var(--mono); color:var(--ink) }
+table { width:100%; border-collapse:collapse; text-align:left }
+th,td { padding:.7rem 1rem .7rem 0; border-bottom:1px solid var(--line); vertical-align:top }
+td { color:var(--muted) }
+tbody th { font: 1rem var(--mono) }
+#install pre { margin-top:.6rem }
+#install .columns { margin-top:1.5rem }
+#quickstart p, #loop p { max-width:92ch }
 @media(max-width:760px) {
+ .columns { grid-template-columns:1fr }
+ table,tbody,tr,th,td { display:block }
+ thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+ tbody tr { padding:.65rem 0; border-bottom:1px solid var(--line) }
+ tbody th,td { padding:.1rem 0; border:0 }
  .grid { grid-template-columns:1fr }
  .grid>div+div { border:0; border-top:1px solid var(--line) }
  textarea { height:17rem; font-size:16px }
@@ -55,11 +78,16 @@ footer { margin:2.5rem 0 1.5rem; padding-top:1rem; border-top:1px solid var(--li
 <body>
 <header>
   <div class="brand"><img src="assets/logo-mark.svg" width="40" height="40" alt="">PaperArsenal</div>
-  <nav><a id="guide" href="https://github.com/ChaoanLi/PaperArsenal/blob/main/AGENT_GUIDE.md">Agent setup</a>
+  <nav><a href="#checker"><span lang="en">Checker</span><span lang="zh-CN">本地检查</span></a> <a href="#skills"><span lang="en">Skills</span><span lang="zh-CN">内置技能</span></a> <a href="#install"><span lang="en">Install</span><span lang="zh-CN">安装</span></a>
+    <a id="guide" href="https://github.com/ChaoanLi/PaperArsenal/blob/main/AGENT_GUIDE.md">Agent setup</a>
     <a href="https://github.com/ChaoanLi/PaperArsenal">GitHub</a><button id="lang">中文</button></nav>
 </header>
 <main>
-<h1 id="title">Check a LaTeX draft</h1>
+<h1><span lang="en">Write, check and revise a LaTeX paper</span><span lang="zh-CN">撰写、核查与修订 LaTeX 论文</span></h1>
+<p class="intro"><span lang="en">Trace claims to data, compare drafts with papers from your target venue and prepare your research code for release.</span><span lang="zh-CN">追溯结论背后的数据，与目标期刊或会议的论文做盲评对照，整理可供复用的研究代码。</span></p>
+
+<section id="checker">
+<h2 id="title">Check a LaTeX draft</h2>
 <p id="lead">Paste a passage or open a file. The checker runs locally in your browser, no agent needed. Your text stays on this page.</p>
 <noscript>Enable JavaScript to check a draft.</noscript>
 <div class="tools">
@@ -78,14 +106,108 @@ footer { margin:2.5rem 0 1.5rem; padding-top:1rem; border-top:1px solid var(--li
   </div>
 </div>
 <p id="status" role="status"></p>
-<p id="note">These pattern checks cover one file. They can miss macros and flag labels defined elsewhere. They do not compile TeX, verify source data or estimate acceptance.</p>
-<h2 id="next">Review the whole project</h2>
-<p id="install">With Git and Python 3.10+ in a virtual environment, run these commands from your project folder. Open the HTML report at the path printed by the CLI.</p>
-<pre>python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git
+<p id="note">Check percentages, labels and prose in one file. Macros and labels defined elsewhere can affect the results.</p>
+</section>
+
+<section id="features">
+<h2><span lang="en">What it does</span><span lang="zh-CN">可以做什么</span></h2>
+<div class="columns">
+  <div><h3><span lang="en">Write &amp; revise</span><span lang="zh-CN">写作与修订</span></h3>
+    <p><span lang="en">Clarify a proof, review proposed edits side by side in an offline workbench and generate a point-by-point response to reviewers.</span><span lang="zh-CN">梳理证明，在离线工作台中并排审阅修改前后的文字，生成逐条回复审稿意见的信件。</span></p></div>
+  <div><h3><span lang="en">Verify evidence</span><span lang="zh-CN">证据核查</span></h3>
+    <p><span lang="en">Trace rounded numbers to CSV rows or JSON values. Record quotes and source locations with <code>arsenal lit</code>.</span><span lang="zh-CN">从舍入后的数字追溯到 CSV 的具体行或 JSON 中的原始值。用 <code>arsenal lit</code> 记录引文和出处。</span></p></div>
+  <div><h3><span lang="en">Review &amp; iterate</span><span lang="zh-CN">评审与迭代</span></h3>
+    <p><span lang="en">Compare drafts against the same published papers. Have blind judges review proposed edits in both orders and inspect the reasons for each decision.</span><span lang="zh-CN">用同一组已发表论文对照各版稿件。让评审智能体交换展示顺序，对修改前后的版本做盲评，查看每次取舍的依据。</span></p></div>
+  <div><h3><span lang="en">Release &amp; observe</span><span lang="zh-CN">发布与监控</span></h3>
+    <p><span lang="en">Check reuse instructions with <code>arsenal submission check-reuse --project-dir .</code>. Export selected files and scan for identifying paths and secrets. Follow reviews, diffs and Slurm jobs over SSH or in a browser.</span><span lang="zh-CN">用 <code>arsenal submission check-reuse --project-dir .</code> 检查复用说明。按清单导出文件，扫描可能暴露身份的路径和密钥。通过 SSH 或浏览器查看评审、版本差异和 Slurm 作业。</span></p></div>
+</div>
+<div class="peer">
+  <h3><span lang="en">How your draft compares at the target venue</span><span lang="zh-CN">稿件在目标刊会中处于什么位置</span></h3>
+  <p><span lang="en"><code>peer-anchor</code> builds and freezes a cohort of recent papers from your target journal or conference, including JASA, AoS, Management Science, SIAM/ASA JUQ, ICML, NeurIPS and ICLR. Proposals use funded awards from the target NSF or NIH program.</span><span lang="zh-CN"><code>peer-anchor</code> 从目标期刊或会议近期发表的论文中选出固定的对照组，支持 JASA、AoS、Management Science、SIAM/ASA JUQ、ICML、NeurIPS 和 ICLR 等。基金申请书则与 NSF 或 NIH 相应资助计划下的获资助项目对照。</span></p>
+  <p><span lang="en">Your agent host runs blind reviews. With at least six usable peers, <strong>peer win-share</strong> measures the fraction your draft outranks on scientific value and evidence credibility. Pairwise comparisons in both orders show which objections mattered. A probability estimate requires a venue calibration model. The bundled ICLR model is illustrative.</span><span lang="zh-CN">智能体平台组织盲评。对照材料至少有六份时，<strong>同行胜率</strong>反映稿件在研究价值和证据可信度两项排名中分别超过了多少比例的对照对象。交换顺序的两两比较会列出关键评审意见。估计录用概率需要对应刊会的校准模型，目前内置的 ICLR 模型仅作示例。</span>
+    <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/DESIGN_PLAYBOOK_AND_REFERENCES.md"><span lang="en">How scoring works</span><span lang="zh-CN">评分方法</span></a> · <span lang="en">Comparison inspired by</span><span lang="zh-CN">盲评思路来自</span> <a href="https://github.com/mikutyan4/P-Accept">P-Accept</a></p>
+</div>
+</section>
+
+<section id="skills">
+<h2><span lang="en">Bundled skills</span><span lang="zh-CN">内置技能</span></h2>
+<table>
+  <thead><tr><th scope="col"><span lang="en">Skill</span><span lang="zh-CN">技能</span></th><th scope="col"><span lang="en">What it does</span><span lang="zh-CN">功能</span></th><th scope="col"><span lang="en">When to use it</span><span lang="zh-CN">适用场景</span></th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/academic-writing/SKILL.md">academic-writing</a></th>
+      <td><span lang="en">Refine notation, assumptions and proof structure.</span><span lang="zh-CN">梳理符号、假设和证明结构。</span></td><td><span lang="en">Drafting a theorem or an experiment section</span><span lang="zh-CN">撰写定理或实验部分</span></td></tr>
+    <tr><th scope="row"><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-workbench/SKILL.md">paper-workbench</a></th>
+      <td><span lang="en">Review diffs and apply approved edits.</span><span lang="zh-CN">查看差异，应用已批准的修改。</span></td><td><span lang="en">Responding to reviewers</span><span lang="zh-CN">返修并回复审稿意见</span></td></tr>
+    <tr><th scope="row"><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-rigor/SKILL.md">paper-rigor</a></th>
+      <td><span lang="en">Check numbers against results and code.</span><span lang="zh-CN">对照结果文件和代码核查数字。</span></td><td><span lang="en">After rerunning an analysis</span><span lang="zh-CN">重新分析后核对结果</span></td></tr>
+    <tr><th scope="row"><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/peer-anchor/SKILL.md">peer-anchor</a></th>
+      <td><span lang="en">Compare drafts with a fixed cohort.</span><span lang="zh-CN">用固定的一组同行论文或项目做对照。</span></td><td><span lang="en">Assessing venue fit or a revision</span><span lang="zh-CN">判断投稿方向或比较修订效果</span></td></tr>
+    <tr><th scope="row"><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/code-release/SKILL.md">code-release</a></th>
+      <td><span lang="en">Audit Python and R code and build a leak-checked ZIP.</span><span lang="zh-CN">审查 Python 和 R 代码，检查泄露风险并打包 ZIP。</span></td><td><span lang="en">Preparing a double-blind supplement</span><span lang="zh-CN">准备双盲评审补充材料</span></td></tr>
+    <tr><th scope="row"><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-arsenal/SKILL.md">paper-arsenal</a></th>
+      <td><span lang="en">Coordinate project setup, revisions and experiments.</span><span lang="zh-CN">协调项目设置、修订和实验。</span></td><td><span lang="en">Managing a research workspace</span><span lang="zh-CN">管理研究工作区</span></td></tr>
+  </tbody>
+</table>
+</section>
+
+<section id="install">
+<h2><span lang="en">Install</span><span lang="zh-CN">安装</span></h2>
+<h3><span lang="en">CLI with pip</span><span lang="zh-CN">用 pip 安装命令行工具</span></h3>
+<p><span lang="en">Use Git and Python 3.10+ in an activated virtual environment. The CLI works on its own. Add a plugin to use the six skills in your agent host.</span><span lang="zh-CN">准备好 Git 和 Python 3.10 或更高版本，激活虚拟环境。命令行工具可独立使用。如需在智能体平台中使用六项技能，再安装对应插件。</span></p>
+<pre>python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git</pre>
+<div class="columns">
+  <div>
+    <h3><span lang="en">Claude Code plugin</span><span lang="zh-CN">Claude Code 插件</span></h3>
+    <p><span lang="en">Run inside Claude Code.</span><span lang="zh-CN">在 Claude Code 中运行以下命令。</span></p>
+    <pre>/plugin marketplace add ChaoanLi/PaperArsenal
+/plugin install paper-arsenal@paper-arsenal</pre>
+  </div>
+  <div>
+    <h3><span lang="en">Codex plugin</span><span lang="zh-CN">Codex 插件</span></h3>
+    <p><span lang="en">Run from a checkout of this repository with a Codex CLI that supports <code>codex plugin add</code>.</span><span lang="zh-CN">使用支持 <code>codex plugin add</code> 的 Codex CLI，在本仓库的本地副本根目录运行以下命令。</span></p>
+    <pre>codex plugin marketplace add .
+codex plugin add paper-arsenal@paper-arsenal
+codex plugin list</pre>
+  </div>
+</div>
+</section>
+
+<section id="quickstart">
+<h2><span lang="en">Quickstart</span><span lang="zh-CN">快速上手</span></h2>
+<p><span lang="en">Run the project audit in a trusted folder containing <code>paper/main.tex</code> or <code>main.tex</code>. No agent or cluster is needed.</span><span lang="zh-CN">在含有 <code>paper/main.tex</code> 或 <code>main.tex</code> 的可信项目目录运行检查，无需智能体或集群。</span></p>
+<pre>arsenal --version
 arsenal check</pre>
-<a id="quick" href="https://github.com/ChaoanLi/PaperArsenal#quickstart">Quickstart and limitations</a>
+<p><span lang="en">Open the printed <strong>HTML Diff</strong> path to review structure, references, figures and code. Check the inferred venue, which defaults to ICML if detection fails. Override it with <code>arsenal check --venue JASA</code>.</span><span lang="zh-CN">打开终端输出的 <strong>HTML Diff（双栏对照台）</strong> 路径，查看结构、参考文献、图表和代码方面的提示。核对自动识别的投稿目标，无法识别时默认为 ICML。可用 <code>arsenal check --venue JASA</code> 指定。</span></p>
+<p><span lang="en">To start tracking revisions, substitute your venue in <code>arsenal register --venue JASA</code>, then run <code>arsenal progress</code>.</span><span lang="zh-CN">如需跟踪修订，将 <code>arsenal register --venue JASA</code> 中的 JASA 换成目标刊会，注册后运行 <code>arsenal progress</code>。</span></p>
+</section>
+
+<section id="loop">
+<h2><span lang="en">How the revision loop works</span><span lang="zh-CN">修订循环如何工作</span></h2>
+<p><span lang="en">Registration saves a baseline snapshot. The SQLite ledger tracks tasks and decisions. In <code>arsenal autopilot --continuous</code>, an executor prepares a trial and other roles judge it. The trial must win in both orders for every review unit. Multi-scale review covers structural changes and edited passages in long manuscripts.</span><span lang="zh-CN">注册时保存基线快照，SQLite 台账记录任务和评审决定。运行 <code>arsenal autopilot --continuous</code> 后，执行者准备候选版本，由其他角色盲评。每个评审单元都要交换顺序展示，两次均胜出才能通过。长稿采用多尺度评审，分别检查整体结构和局部段落的改动。</span></p>
+<p><span lang="en">The loop checks theorem formulas and factual claims. By default, a hard style ratchet rejects edits that add questions or <code>Why...</code> headings to the introduction or increase the count of flagged clichés. Venue or peer rules can also block added inline math in the abstract.</span><span lang="zh-CN">盲评前先核对定理中的公式和事实性陈述。文风检查默认拦截引言中新增的问句、以 <code>Why...</code> 开头的小标题，以及全文中新增的指定套话。目标刊会规则或同行写作惯例还可限制摘要中新增的行内公式。</span></p>
+<p><span lang="en">Run reviewed experiments on a local CPU or Slurm with agent-call and GPU-hour budgets. Recognized quota and infrastructure failures defer work without counting as failed research attempts. The loop commits kept trials and rolls back discards in a separate Git repository under <code>.foundry/</code>. You can inspect both in <code>.foundry/results.tsv</code>. Review the diff before applying it to your source.</span><span lang="zh-CN">审核后的实验可在本地 CPU 或 Slurm 上运行。可设置智能体调用次数和 GPU 时数预算。遇到可识别的配额耗尽或基础设施故障时，任务暂缓，不计为研究失败。<code>.foundry/</code> 下的独立 Git 仓库提交保留的版本，回滚放弃的修改。两类决定都记在 <code>.foundry/results.tsv</code> 中。合入源文件前请先审阅差异。</span></p>
+<p><span lang="en">For stage-by-stage checks from topic selection through release, use <code>arsenal run</code>.</span><span lang="zh-CN">如需从选题到发布逐阶段检查，可使用 <code>arsenal run</code>。</span></p>
+</section>
+
+<section id="observe">
+<h2><span lang="en">Observability</span><span lang="zh-CN">进度与监控</span></h2>
+<table><tbody>
+  <tr><th scope="row">arsenal top</th><td><span lang="en">Follow reviews, diffs and compute jobs over SSH. Add <code>--once</code> for one frame.</span><span lang="zh-CN">通过 SSH 跟踪评审、版本差异和计算作业。加 <code>--once</code> 可输出一帧。</span></td></tr>
+  <tr><th scope="row">arsenal serve</th><td><span lang="en">Open a token-protected web dashboard on <code>127.0.0.1</code> by default.</span><span lang="zh-CN">打开受令牌保护的网页看板，默认只监听 <code>127.0.0.1</code>。</span></td></tr>
+  <tr><th scope="row">arsenal progress</th><td><span lang="en">Inspect blockers, revision milestones and any matching peer report.</span><span lang="zh-CN">查看阻塞项、修订里程碑和与投稿目标匹配的同行评审结果。</span></td></tr>
+</tbody></table>
+</section>
+
+<section id="limits">
+<h2><span lang="en">Limits</span><span lang="zh-CN">局限</span></h2>
+<ul>
+  <li><span lang="en">Checks can miss proof errors, citation problems and identifying details.</span><span lang="zh-CN">检查可能漏掉证明错误、引用问题和可识别身份的信息。</span></li>
+  <li><span lang="en">Continuous mode can send text to providers, run code and submit jobs. Set permissions and budgets first.</span><span lang="zh-CN">连续运行模式可能向服务商发送文本、执行代码或提交作业。请先设置权限和预算。</span></li>
+  <li><span lang="en">The revision score is a heuristic. Neither it nor peer win-share predicts acceptance.</span><span lang="zh-CN">修订评分是启发式指标。修订评分和同行胜率都不能预测录用结果。</span></li>
+</ul>
+</section>
 </main>
-<footer><span>PaperArsenal</span><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/CITATION.cff">CITATION.cff</a></footer>
+<footer><a href="https://github.com/ChaoanLi/PaperArsenal#quickstart"><span lang="en">README</span><span lang="zh-CN">项目说明</span></a> <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md"><span lang="en">CLI reference</span><span lang="zh-CN">命令行参考</span></a> <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/HPC_DEPLOYMENT.md"><span lang="en">Slurm guide</span><span lang="zh-CN">Slurm 指南</span></a> <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/CITATION.cff">CITATION.cff</a></footer>
 <script>
 "use strict";
 const example = String.raw`\begin{abstract}
@@ -175,9 +297,7 @@ const translations = {
   guide:"智能体设置", lang:"English", title:"检查 LaTeX 初稿",
   lead:"粘贴文本或打开文件即可检查。所有检查均在浏览器本地运行，无需智能体，文本不会上传。",
   open:"打开 .tex 文件", clear:"清空", sample:"载入示例", copy:"复制检查结果",
-  hint:"点击提示跳转到对应行", note:"规则仅检查单个文件，可能漏掉宏定义或误报其他文件中的标签。不会编译 TeX、核实原始数据或预测录用概率。",
-  next:"检查整个项目", install:"请准备 Git 和 Python 3.10 以上版本，激活虚拟环境，在项目目录运行以下命令。打开终端输出路径下的 HTML 报告。",
-  quick:"快速上手与局限"
+  hint:"点击提示跳转到对应行", note:"检查单个文件中的百分比、标签和措辞。宏和其他文件中定义的标签可能影响结果。"
 };
 const english = Object.fromEntries(Object.keys(translations).map(k => [k, el(k).textContent]));
 let zh = false, filename = "", report = "", pending = 0;
