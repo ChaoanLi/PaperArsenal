@@ -16,7 +16,7 @@
 
 ---
 
-**PaperArsenal** is a zero-dependency Python & Markdown research toolkit for checking, revising, and tracking **mathematics, statistics, optimization, and machine learning** manuscripts across **Windows, macOS, Linux, and Slurm HPC clusters**.
+**PaperArsenal** (**A**utonomous **R**esearch, **S**cientific **E**vidence, **N**arrative & **A**udit **L**oop) is a zero-dependency Python & Markdown research toolkit for checking, revising, and tracking **mathematics, statistics, optimization, and machine learning** manuscripts across **Windows, macOS, Linux, and Slurm HPC clusters**.
 
 Coding agents draft fast, yet they routinely introduce quiet manuscript defects: rounding `6.34%` up to `6.4%`, miscomputing `190/200` as `94.8%`, chopping a 1.5-page introduction into seven `\paragraph{Why...}` blocks, stuffing undefined math into the abstract, or citing a theorem the primary paper never proved. PaperArsenal keeps your workflow practical and non-destructive:
 

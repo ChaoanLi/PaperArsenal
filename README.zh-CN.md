@@ -16,7 +16,7 @@
 
 ---
 
-**PaperArsenal** 是一套**零第三方 Python 依赖**的学术论文核验、改稿演进与超算科研管理工具，主要面向**数学、统计学、运筹优化与机器学习**手稿，原生兼容 **Windows、macOS、Linux 与 Slurm 超算集群**。
+**PaperArsenal**（**A**utonomous **R**esearch, **S**cientific **E**vidence, **N**arrative & **A**udit **L**oop）是一套**零第三方 Python 依赖**的学术论文核验、改稿演进与超算科研管理工具，主要面向**数学、统计学、运筹优化与机器学习**手稿，原生兼容 **Windows、macOS、Linux 与 Slurm 超算集群**。
 
 用 AI 辅助写代码和顺稿子很快，但常会留下隐蔽硬伤：把 `6.34%` 悄悄进位成 `6.4%`、把 `190/200` 算成 `94.8%`、把一页半的引言切成七个 `\paragraph{Why...}` 粗体小标题、在摘要里塞满正文才定义的数学符号，或是引用了原文根本没证过的结论。PaperArsenal 从日常实际使用出发做了三件事：
 
