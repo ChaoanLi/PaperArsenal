@@ -17,6 +17,7 @@ import sys
 from typing import Any, Callable
 
 from foundry import __version__
+from foundry.align import discover_environment_and_workspace, write_alignment_contract
 from foundry.agents.runners import AgentRosterConfig, invoke_headless_vendor_agent, probe_agent_clis
 from foundry.autopilot.engine import (
     ClosedLoopBudget,
@@ -31,9 +32,12 @@ from foundry.briefing.dashboard import CHECKLIST_SPEC, render_multi_project_port
 from foundry.craft.structure_and_math import audit_macro_structure_and_supplement, audit_math_cognitive_load
 from foundry.integrations import discover_sibling_scripts, locate_active_manuscript_tex
 from foundry.ledger.store import FoundryLedger
+from foundry.tui import build_dashboard_snapshot, render_tui_frame
 
 
 HELP_TEXT_ZH = """可用命令 (也可直接输入中文/英文自然语言与总控 AI 对话):
+  /align [目录]                        零死板自动探测环境与课题并写入安全对齐契约 (ALIGNMENT.md)
+  /top [1-5]                           在终端直接渲染 5 标签看板快照 (Overview / Trajectory / ARIS / Diff / Compute)
   /status [项目ID]                     查看后台进程存活状态 + 各项目主干晋升次数、预算消耗与 10 项门禁
   /backlog [项目ID]                    查看按研究价值(EV)排序的待办池 (含 HOLD 自愈重试与新实验任务)
   /loop [项目ID|all] [--cycles 20]     在前台运行全闭环自主迭代 (改稿/重画图/跑新实验 -> 换序盲审晋升或变差回退)
@@ -95,7 +99,7 @@ class FoundryConsoleSession:
         )
         d_str = f"RUNNING (pid={daemon.get('pid')})" if daemon.get("daemon_running") else "STANDBY (无后台空转)"
         lines = [
-            f"=== Research Foundry v{__version__} · 自主科研与三模型协同总控终端 ===",
+            f"=== PaperArsenal v{__version__} (`arsenal`) · 自主科研与三模型协同总控终端 ===",
             f"内嵌技能套件: {len(skills)}/7 核心校验器就绪 (6 项技能全部内置) | 三方模型: {agents_str}",
             f"常驻后台状态: {d_str} | 当前主对话模型: {self.lead_agent} | 输入 /help 查看命令或直接中文提问",
             "",
@@ -186,9 +190,22 @@ class FoundryConsoleSession:
         if not line:
             return True, ""
         if line in {"/quit", "/exit", "exit", "quit"}:
-            return False, "已退出 Research Foundry 终端控制台（已保存所有 SQLite 账本与进度）。"
+            return False, "已退出 PaperArsenal 终端控制台（已保存所有 SQLite 账本与进度）。"
         if line == "/help":
             return True, HELP_TEXT_ZH
+        if line.startswith("/align"):
+            parts = shlex.split(line)
+            t_dir = Path(parts[1]).resolve() if len(parts) > 1 else Path.cwd().resolve()
+            disc = discover_environment_and_workspace(t_dir)
+            res = write_alignment_contract(t_dir, disc, ledger=self.ledger, register_in_ledger=True)
+            return True, f"已完成环境探测与课题对齐 ({res['aligned_projects_count']} 个课题，档位={res['autonomy_tier']}): {res['alignment_md']}"
+        if line.startswith("/top"):
+            parts = shlex.split(line)
+            tab_n = int(parts[1]) if (len(parts) > 1 and parts[1].isdigit()) else 1
+            snap = build_dashboard_snapshot(self.ledger, self.home_dir, self.scratch_dir)
+            return True, render_tui_frame(snap, active_tab=max(1, min(5, tab_n)), color=False, ascii_only=False)
+        if line.startswith("/serve"):
+            return True, "请在另一终端或 tmux 窗格运行 `arsenal serve` 启动带 192-bit Token 保护的 127.0.0.1 实时网页总控台（VS Code Remote-SSH 自动一键转发）。"
         if line.startswith("/status"):
             parts = shlex.split(line)
             target = parts[1] if len(parts) > 1 else ""

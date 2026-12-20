@@ -320,6 +320,12 @@ def install_bundled_skills_to_agent_homes(home_dir: Path, apply_install: bool = 
     preserved_unmanaged: list[str] = []
 
     for skill_home in agent_skill_homes:
+        legacy_link = skill_home / "research-foundry"
+        if apply_install and (legacy_link.is_symlink() or (legacy_link / ".foundry_managed_skill.json").is_file()):
+            if legacy_link.is_symlink() or legacy_link.is_file():
+                legacy_link.unlink(missing_ok=True)
+            else:
+                shutil.rmtree(legacy_link)
         for skill_name in BUNDLE_SKILL_NAMES:
             src = bundle_root / skill_name
             if not (src / "SKILL.md").is_file():

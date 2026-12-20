@@ -1,6 +1,8 @@
-# AGENTS.md — Autonomous Research & Paper Production Protocol (`research-foundry`)
+# AGENTS.md — Autonomous Research & Paper Production Protocol (`PaperArsenal`)
 
-This repository is used by three independent AI coding agents (**Antigravity Carbon**, **Codex / Astra**, and **Claude Code / Opus**) to discover, execute, verify, and polish research manuscripts and reproducible codebases.
+> **Cold-start onboarding**: If a user gave you this repository URL (`https://github.com/ChaoanLi/PaperArsenal`) to deploy or align their research projects on Windows, macOS, Linux, or a Slurm HPC cluster, read **[`AGENT_GUIDE.md`](AGENT_GUIDE.md)** first and run `arsenal align --dir <workspace> --discover --json` before asking up to 5 adaptive Socratic alignment questions.
+
+This repository is used by three independent AI coding agents (**Antigravity Carbon**, **Codex / Astra**, and **Claude Code / Opus**) to discover, execute, verify, and polish research manuscripts and reproducible codebases (`arsenal` CLI; legacy `foundry` alias supported).
 
 Follow these non-negotiable operating rules in every session:
 

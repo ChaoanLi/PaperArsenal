@@ -3,21 +3,28 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "research-foundry"
-version = "2.0.0"
-description = "Autonomous research, 3-vendor verification, and manuscript acceptance engine with anti-amnesia Work-Beads, anti-Goodhart editorial governance, 100% full-text citations, Kaiming-He/Wilke visuals, Lean 4 axiom checks, PI interactive briefings, and HPC Slurm/storage guardrails."
+name = "paper-arsenal"
+version = "2.1.0"
+description = "PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop — drop-a-link Socratic onboarding, 3-vendor adversarial verification, 6 built-in paper/rigor/positioning skills, terminal TUI + SSH web observability, and laptop-to-Slurm execution."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Chaoan Li", email = "cali@mail.bnu.edu.cn" }]
 requires-python = ">=3.10"
 dependencies = []
 
+[project.urls]
+Homepage = "https://chaoanli.github.io/PaperArsenal/"
+Repository = "https://github.com/ChaoanLi/PaperArsenal"
+Documentation = "https://github.com/ChaoanLi/PaperArsenal/blob/main/AGENT_GUIDE.md"
+
 [project.scripts]
+arsenal = "arsenal.cli:main"
+paper-arsenal = "arsenal.cli:main"
 foundry = "foundry.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["foundry*"]
+include = ["arsenal*", "foundry*"]
 
 [tool.setuptools.package-data]
 foundry = ["profiles/*.toml", "contracts/*.jsonl", "_bundled_skills/*.json", "_bundled_skills/**/*"]

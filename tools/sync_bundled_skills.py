@@ -24,7 +24,7 @@ LEGACY_DUP_DIR = REPO_ROOT / "foundry" / "_bundled_skills"
 MANIFEST_PATH = REPO_SKILLS_DIR / "bundle_manifest.json"
 
 ALL_SIX_SKILLS: tuple[str, ...] = (
-    "research-foundry",
+    "paper-arsenal",
     "academic-writing",
     "paper-workbench",
     "paper-rigor",

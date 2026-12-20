@@ -1,4 +1,4 @@
-"""Unified command-line interface & interactive PI console for `research-foundry` (`foundry` v1.0.0)."""
+"""Unified command-line interface & interactive PI console for `PaperArsenal` (`arsenal` / `foundry` v2.1.0)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,12 @@ import sys
 from typing import Any
 
 from foundry import __version__
+from foundry.align import (
+    build_socratic_interview_questions,
+    discover_environment_and_workspace,
+    run_interactive_alignment_wizard,
+    write_alignment_contract,
+)
 from foundry.agents.editorial import adjudicate_honest_mixed_results, run_subtraction_audit
 from foundry.agents.runners import probe_agent_clis
 from foundry.archive.manager import FoundryArchiveManager
@@ -111,6 +117,8 @@ from foundry.submission.release import (
     scrub_latex_comments_for_arxiv,
     verify_single_core_and_five_year_reuse_surface,
 )
+from foundry.serve import run_arsenal_serve
+from foundry.tui import run_arsenal_top, run_arsenal_watch
 from foundry.visuals.fig_lint import (
     audit_manuscript_visuals_and_tells,
     audit_palette_accessibility,
@@ -129,7 +137,7 @@ def _resolve_roots(args: argparse.Namespace, profile: ClusterProfile) -> tuple[P
     if scratch_raw:
         scratch = Path(scratch_raw).resolve()
     else:
-        scratch = (home.parent / f"{home.name}_foundry_scratch").resolve()
+        scratch = (home / ".arsenal" / "scratch").resolve()
     return home, scratch
 
 
@@ -150,11 +158,13 @@ def _print_out(data: Any, as_json: bool = False) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    invoked = Path(sys.argv[0]).stem.lower() if sys.argv else "arsenal"
+    prog_name = invoked if invoked in {"arsenal", "paper-arsenal", "foundry"} else "arsenal"
     parser = argparse.ArgumentParser(
-        prog="foundry",
-        description="research-foundry: End-to-end autonomous research, 3-vendor verification, manuscript craft, and HPC engine.",
+        prog=prog_name,
+        description="PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop across Windows, macOS, Linux, and Slurm HPC.",
     )
-    parser.add_argument("--version", action="version", version=f"research-foundry {__version__}")
+    parser.add_argument("--version", action="version", version=f"PaperArsenal {__version__}")
     parser.add_argument("--profile", default="hpc-lustre-enroot", help="Cluster profile name or path to cluster.toml")
     parser.add_argument("--home", default="", help="Override $HOME directory")
     parser.add_argument("--scratch", default="", help="Override $SCRATCH directory")
@@ -162,8 +172,35 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="cmd", required=False)
 
-    # 0. Interactive Conversational Terminal Console & Multi-Project Autopilot (v1.0)
-    p_chat = sub.add_parser("chat", help="Launch interactive bilingual PI Chief-of-Staff terminal console (default when running bare `foundry` in a TTY)")
+    # 0. Flagship Socratic Onboarding & SSH/Terminal Observability (v2.1 PaperArsenal)
+    p_align = sub.add_parser("align", help="100%% read-only OS/HPC workspace discovery & 5-question Socratic alignment contract (`ALIGNMENT.md`)")
+    p_align.add_argument("--dir", default=".", help="Workspace or project directory to inspect and align")
+    p_align.add_argument("--discover", action="store_true", help="Emit read-only environment & project discovery report + 5 pre-filled Socratic questions")
+    p_align.add_argument("--defaults", action="store_true", help="Write safe `advise`-tier alignment contract immediately using inferred defaults")
+    p_align.add_argument("--answers-json", default="", help="Inline JSON string or path to JSON file with Socratic interview answers")
+    p_align.add_argument("--no-register", action="store_true", help="Write ALIGNMENT.md without registering discovered projects into SQLite ledger")
+    p_align.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    p_top = sub.add_parser("top", help="Launch zero-dependency 5-tab full-screen Terminal TUI dashboard (`results.tsv` sparklines, ARIS reviews & live diffs over SSH)")
+    p_top.add_argument("--once", action="store_true", help="Render a single terminal dashboard frame and exit (ideal for pipes, tmux captures, or CI)")
+    p_top.add_argument("--tab", type=int, default=1, choices=[1, 2, 3, 4, 5], help="Initial tab (1=Overview, 2=Trajectory, 3=ARIS Reviews, 4=Live Diff, 5=Compute)")
+    p_top.add_argument("--refresh-sec", type=float, default=2.0, help="Refresh interval in seconds in interactive TTY mode")
+    p_top.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
+    p_top.add_argument("--ascii", action="store_true", help="Use pure ASCII borders and sparklines")
+
+    p_watch = sub.add_parser("watch", help="Stream scrollback/tmux-safe progress updates across all registered projects")
+    p_watch.add_argument("--once", action="store_true", help="Emit one streaming status snapshot and exit")
+    p_watch.add_argument("--interval-sec", type=float, default=5.0, help="Seconds between streaming status updates")
+    p_watch.add_argument("--ascii", action="store_true", help="Use pure ASCII sparklines")
+
+    p_serve = sub.add_parser("serve", help="Launch token-protected `127.0.0.1` live Web Command Center (1-click auto-forwarded in VS Code / Cursor Remote-SSH)")
+    p_serve.add_argument("--host", default="127.0.0.1", help="Bind address (defaults strictly to 127.0.0.1 for multi-user HPC login-node safety)")
+    p_serve.add_argument("--port", type=int, default=0, help="Optional TCP port (defaults to per-user deterministic port in 8700..8949 with auto-fallback)")
+    p_serve.add_argument("--allow-lan", action="store_true", help="Explicitly permit binding a non-loopback interface")
+    p_serve.add_argument("--open-browser", action="store_true", help="Open local desktop browser automatically when not inside an SSH session")
+
+    # 0b. Interactive Conversational Terminal Console & Multi-Project Autopilot (v1.0+)
+    p_chat = sub.add_parser("chat", help="Launch interactive bilingual PI Chief-of-Staff terminal console (default when running bare `arsenal` in a TTY)")
     p_chat.add_argument("--lead", default="", choices=["", "opus", "astra", "carbon"], help="Preferred lead conversational model")
 
     p_reg = sub.add_parser("register", help="Onboard an existing project with a restorable v0 snapshot and 100%% original-tree SHA-256 lock")
@@ -609,6 +646,70 @@ def main(argv: list[str] | None = None) -> int:
         ledger = _open_default_ledger(home, scratch)
         return run_interactive_console(ledger, home_dir=home, scratch_dir=scratch, lead_agent=args.lead)
 
+    if args.cmd == "align":
+        w_dir = Path(args.dir).resolve()
+        disc = discover_environment_and_workspace(w_dir)
+        questions = build_socratic_interview_questions(disc)
+        if args.discover:
+            _print_out({"discovery": disc, "socratic_questions": questions}, as_json=True)
+            return 0
+        ledger = _open_default_ledger(home, scratch)
+        if args.answers_json or args.defaults or not (sys.stdin.isatty() and sys.stdout.isatty()):
+            ans: dict[str, Any] = {}
+            if args.answers_json:
+                cand_p = Path(args.answers_json)
+                raw_json = cand_p.read_text(encoding="utf-8") if cand_p.is_file() else args.answers_json
+                ans = json.loads(raw_json)
+            res = write_alignment_contract(
+                w_dir,
+                disc,
+                answers=ans,
+                ledger=ledger,
+                register_in_ledger=not args.no_register,
+            )
+            _print_out(res, as_json=True)
+            return 0
+        res = run_interactive_alignment_wizard(w_dir, ledger=ledger)
+        if args.json:
+            _print_out(res, as_json=True)
+        return 0
+
+    if args.cmd == "top":
+        ledger = _open_default_ledger(home, scratch)
+        return run_arsenal_top(
+            ledger,
+            home_dir=home,
+            scratch_dir=scratch,
+            once=args.once,
+            refresh_sec=args.refresh_sec,
+            no_color=args.no_color,
+            ascii_only=args.ascii,
+            initial_tab=args.tab,
+        )
+
+    if args.cmd == "watch":
+        ledger = _open_default_ledger(home, scratch)
+        return run_arsenal_watch(
+            ledger,
+            home_dir=home,
+            scratch_dir=scratch,
+            once=args.once,
+            interval_sec=args.interval_sec,
+            ascii_only=args.ascii,
+        )
+
+    if args.cmd == "serve":
+        ledger = _open_default_ledger(home, scratch)
+        return run_arsenal_serve(
+            ledger,
+            home_dir=home,
+            scratch_dir=scratch,
+            host=args.host,
+            port=(args.port if args.port > 0 else None),
+            allow_lan=args.allow_lan,
+            open_browser=args.open_browser,
+        )
+
     if args.cmd == "register":
         ledger = _open_default_ledger(home, scratch)
         res = onboard_project_to_foundry(
@@ -821,7 +922,7 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(3.0)
             req = urllib.request.Request(
                 f"https://arxiv.org/e-print/{clean_aid}",
-                headers={"User-Agent": "research-foundry/0.3 (https://github.com/ChaoanLi/research-foundry)"},
+                headers={"User-Agent": "PaperArsenal/2.1 (https://github.com/ChaoanLi/PaperArsenal)"},
             )
             with urllib.request.urlopen(req, timeout=25) as resp:
                 raw_b = resp.read(60 * 1024 * 1024 + 1)

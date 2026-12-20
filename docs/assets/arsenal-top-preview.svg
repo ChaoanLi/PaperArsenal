@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 500" width="100%" role="img" aria-label="arsenal top live 5-tab terminal dashboard over SSH">
+  <rect x="2" y="2" width="1036" height="496" rx="14" fill="#0B111E" stroke="#263656" stroke-width="2"/>
+  <!-- Window Header -->
+  <rect x="2" y="2" width="1036" height="36" rx="14" fill="#141E33"/>
+  <rect x="2" y="24" width="1036" height="14" fill="#141E33"/>
+  <circle cx="24" cy="20" r="6" fill="#E05260"/>
+  <circle cx="44" cy="20" r="6" fill="#E5B54F"/>
+  <circle cx="64" cy="20" r="6" fill="#35C482"/>
+  <text x="520" y="24" text-anchor="middle" font-family="ui-monospace, 'JetBrains Mono', Consolas, monospace" font-size="12.5" fill="#9AA8C4">
+    ssh cluster-login — arsenal top (zero-dependency ANSI dashboard)
+  </text>
+
+  <g transform="translate(22, 56)" font-family="ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace" font-size="12.5">
+    <line x1="0" y1="0" x2="996" y2="0" stroke="#B82935" stroke-width="2"/>
+    <text x="0" y="20" fill="#F4F6FB" font-weight="700">PAPERARSENAL v2.1.0 · TERMINAL RESEARCH &amp; INTEGRITY COMMAND CENTER</text>
+    <text x="770" y="20" fill="#7D8CA8">2026-12-19 23:45:00 UTC</text>
+
+    <text x="0" y="40" fill="#B8C4DC">
+      Daemon: <tspan fill="#35C482" font-weight="700">● RUNNING (cycle=14/50)</tspan>  |  Agents: <tspan fill="#57C1E8">opus, astra, carbon</tspan>  |  Ledger Hash-Chain: <tspan fill="#35C482" font-weight="700">VERIFIED</tspan>
+    </text>
+    <line x1="0" y1="50" x2="996" y2="50" stroke="#223150" stroke-width="1"/>
+
+    <!-- Tabs -->
+    <text x="0" y="70" fill="#7D8CA8">[1] Overview &amp; Gates</text>
+    <rect x="174" y="54" width="212" height="22" rx="4" fill="#B82935"/>
+    <text x="182" y="70" fill="#FFFFFF" font-weight="700">[2] Trajectory (results.tsv)</text>
+    <text x="402" y="70" fill="#7D8CA8">[3] ARIS Reviews (W1..Wk)   [4] Live Diff (v0-&gt;incumbent)   [5] Compute &amp; Slurm</text>
+    <line x1="0" y1="82" x2="996" y2="82" stroke="#223150" stroke-width="1"/>
+
+    <!-- Project Roster -->
+    <text x="0" y="102" fill="#9AA8C4" font-weight="700">  PROJECT ID            VENUE               STATE                 GATES   PROMO   TRAJECTORY        BUDGET</text>
+    <rect x="-6" y="108" width="1004" height="22" rx="3" fill="#162542"/>
+    <text x="0" y="124" fill="#57C1E8" font-weight="700">&gt; conformal-band-jasa   JASA                PROMOTED              10/10   +4      ▁▃▄▆▇█            42c/3.5h</text>
+    <text x="0" y="144" fill="#D8E1F2">  stochastic-opt-ms     Management Science  CANDIDATE_READY       9/10    +3      ▂▄▅▆▇▇            31c/1.2h</text>
+    <text x="0" y="164" fill="#D8E1F2">  multimodal-calib      ICML                IN_REVIEW_DUEL        9/10    +5      ▁▂▄▅▇█            58c/6.0h</text>
+    <text x="0" y="184" fill="#D8E1F2">  inverse-pde-juq       SIAM/ASA JUQ        WAITING_SLURM         8/10    +2      ▂▃▅▆▆▇            24c/8.4h</text>
+    <line x1="0" y1="196" x2="996" y2="196" stroke="#223150" stroke-width="1"/>
+
+    <!-- Detail Pane: Tab 2 results.tsv -->
+    <text x="0" y="216" fill="#F4F6FB" font-weight="700">Selected: `conformal-band-jasa` (JASA, tier=overnight, scope=full) | v0 SHA-256 Lock: 9f41c820e7b14d02 | Epoch: ep-006</text>
+    <text x="0" y="238" fill="#B8C4DC">Autoresearch Git Ledger (`results.tsv`): keep=5 | discard=2 | curve=<tspan fill="#57C1E8">▁▃▄▆▇█</tspan></text>
+
+    <text x="0" y="262" fill="#7D8CA8">COMMIT    EPOCH        ACTION                 MUST_FIX  SCORE   STATUS    DESCRIPTION</text>
+    <text x="0" y="284" fill="#D8E1F2">a104f9c   ep-001       seed_v0_baseline       4         6.1     <tspan fill="#35C482" font-weight="700">seed</tspan>      Immutable v0 snapshot &amp; 10-paper JASA TeX fingerprint</text>
+    <text x="0" y="306" fill="#D8E1F2">b72d18e   ep-002       consolidate_sections   2         7.0     <tspan fill="#35C482" font-weight="700">keep</tspan>      Merged fragmented derivations; added 5-entry Proof Navigator</text>
+    <text x="0" y="328" fill="#D8E1F2">c94e02a   ep-003       rewrite_abstract_hook  2         6.8     <tspan fill="#E5B54F" font-weight="700">discard</tspan>   HOLD: rounded 6.3% -&gt; 6.4% mismatch vs summary.json (git reset)</text>
+    <text x="0" y="350" fill="#D8E1F2">d38a77b   ep-004       fix_rounding_and_hook  0         7.8     <tspan fill="#35C482" font-weight="700">keep</tspan>      Exact Decimal parity verified; 2/2 swapped blind judges prefer B</text>
+    <text x="0" y="372" fill="#D8E1F2">e51c90f   ep-005       prereg_tail_sim_grid   0         8.4     <tspan fill="#35C482" font-weight="700">keep</tspan>      Order-shuffled recompute exact; honest boundary failure retained</text>
+    <text x="0" y="394" fill="#D8E1F2">f89b11d   ep-006       redraw_kaiming_fig2    0         8.9     <tspan fill="#35C482" font-weight="700">keep</tspan>      Zero Type-3 fonts, Okabe-Ito CVD-safe vector PDF promoted</text>
+
+    <line x1="0" y1="414" x2="996" y2="414" stroke="#B82935" stroke-width="2"/>
+    <text x="0" y="432" fill="#7D8CA8">Keys: [1-5] Switch Tab  [j/k] Select Project  [r] Refresh  [q] Quit  |  Live SSH Web Bridge: `arsenal serve`</text>
+  </g>
+</svg>

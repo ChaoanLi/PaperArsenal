@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperArsenal — Autonomous Research, Scientific Evidence, Narrative &amp; Audit Loop</title>
+<meta name="description" content="PaperArsenal (ARSENAL): Zero-dependency autonomous research, 3-vendor adversarial verification, manuscript craft, and SSH terminal observability across Windows, macOS, Linux, and Slurm HPC." />
+<style>
+  :root {
+    --bg: #faf8f3;
+    --bg-alt: #f2ede2;
+    --surface: #ffffff;
+    --surface-2: #f7f4ec;
+    --border: #dad1c1;
+    --text: #101c32;
+    --muted: #526079;
+    --oxblood: #8e1b24;
+    --oxblood-bright: #b82935;
+    --oxblood-soft: rgba(142, 27, 36, 0.08);
+    --brass: #a68026;
+    --navy: #101c32;
+    --green: #17794b;
+    --term-bg: #0b111e;
+    --term-panel: #131d32;
+    --term-border: #253657;
+    --term-text: #e6ecf8;
+    --serif: Georgia, "Source Serif 4", "Times New Roman", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    --shadow: 0 10px 30px rgba(16, 28, 50, 0.07);
+  }
+  [data-theme="dark"] {
+    --bg: #0a1120;
+    --bg-alt: #0f192e;
+    --surface: #121e36;
+    --surface-2: #172643;
+    --border: #26395f;
+    --text: #f3f5fa;
+    --muted: #98a7c4;
+    --oxblood: #e04654;
+    --oxblood-bright: #f05a67;
+    --oxblood-soft: rgba(224, 70, 84, 0.14);
+    --brass: #e4be64;
+    --navy: #eef2f9;
+    --green: #35c482;
+    --shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.6;
+  }
+  a { color: var(--oxblood); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Sticky Top Nav */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    backdrop-filter: blur(10px);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 12px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 20px;
+    color: var(--text);
+    text-decoration: none !important;
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .nav-links a { color: var(--muted); }
+  .nav-links a:hover { color: var(--oxblood); text-decoration: none; }
+  .ctrl-btn {
+    cursor: pointer;
+    padding: 5px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .cta-gh {
+    padding: 6px 13px;
+    border-radius: 6px;
+    background: var(--oxblood);
+    color: #fff !important;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .container {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 0 22px;
+  }
+
+  /* Hero */
+  .hero {
+    padding: 54px 0 36px;
+    border-bottom: 1px solid var(--border);
+  }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--oxblood);
+    margin-bottom: 12px;
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 0.95fr;
+    gap: 34px;
+    align-items: start;
+  }
+  @media (max-width: 940px) {
+    .hero-grid { grid-template-columns: 1fr; }
+  }
+  .hero h1 {
+    margin: 0 0 14px;
+    font-family: var(--serif);
+    font-size: clamp(36px, 5vw, 54px);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .hero h1 .accent { color: var(--oxblood); }
+  .acronym-line {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 14px;
+    border-left: 3px solid var(--brass);
+    padding-left: 12px;
+  }
+  .hero-lead {
+    font-size: 16px;
+    color: var(--muted);
+    margin: 0 0 22px;
+  }
+
+  /* Drop-a-Link Onboarding Card */
+  .drop-card {
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-top: 4px solid var(--oxblood);
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+  }
+  .drop-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .drop-head strong {
+    font-size: 14px;
+    letter-spacing: 0.02em;
+  }
+  .mode-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .mode-tab {
+    cursor: pointer;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-family: var(--mono);
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .mode-tab.active {
+    background: var(--oxblood);
+    border-color: var(--oxblood);
+    color: #fff;
+    font-weight: 700;
+  }
+  .prompt-box {
+    background: var(--term-bg);
+    color: var(--term-text);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    padding: 14px;
+    border-radius: 8px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    border: 1px solid var(--term-border);
+  }
+  .copy-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .copy-btn {
+    cursor: pointer;
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: none;
+    background: var(--oxblood);
+    color: #fff;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  /* Verifiable Stat Ribbon */
+  .ribbon {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-top: 32px;
+  }
+  @media (max-width: 820px) {
+    .ribbon { grid-template-columns: repeat(2, 1fr); }
+  }
+  .stat-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .stat-num {
+    font-family: var(--serif);
+    font-size: 30px;
+    font-weight: 700;
+    color: var(--oxblood);
+    line-height: 1.1;
+  }
+  .stat-lbl {
+    font-size: 13px;
+    font-weight: 700;
+    margin-top: 4px;
+  }
+  .stat-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  /* Sections */
+  section {
+    padding: 52px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .sec-num {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--oxblood);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  section h2 {
+    margin: 6px 0 10px;
+    font-family: var(--serif);
+    font-size: clamp(26px, 3.4vw, 34px);
+  }
+  .sec-lead {
+    color: var(--muted);
+    max-width: 820px;
+    margin: 0 0 26px;
+    font-size: 15.5px;
+  }
+
+  /* Section 1: Dual-Mode Interactive Workbench */
+  .wb-shell {
+    background: var(--term-bg);
+    color: var(--term-text);
+    border-radius: 14px;
+    border: 1.5px solid var(--term-border);
+    overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+  .wb-header {
+    background: var(--term-panel);
+    padding: 12px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--term-border);
+  }
+  .wb-dots {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: #9aa8c4;
+  }
+  .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+  .wb-surface-toggle {
+    display: flex;
+    gap: 6px;
+  }
+  .surf-btn {
+    cursor: pointer;
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--term-border);
+    background: #0d1526;
+    color: #9aa8c4;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .surf-btn.active {
+    background: #b82935;
+    border-color: #b82935;
+    color: #fff;
+    font-weight: 700;
+  }
+  .stage-bar {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    background: #0f1729;
+    border-bottom: 1px solid var(--term-border);
+  }
+  @media (max-width: 860px) {
+    .stage-bar { grid-template-columns: 1fr; }
+  }
+  .stage-step {
+    cursor: pointer;
+    padding: 11px 14px;
+    border: none;
+    border-right: 1px solid var(--term-border);
+    background: transparent;
+    color: #8f9ebb;
+    text-align: left;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .stage-step.active {
+    background: rgba(184, 41, 53, 0.22);
+    color: #ffffff;
+    border-bottom: 2px solid #e04654;
+    font-weight: 700;
+  }
+  .wb-body {
+    padding: 20px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.6;
+    min-height: 330px;
+  }
+  .wb-three-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 900px) {
+    .wb-three-col { grid-template-columns: 1fr; }
+  }
+  .agent-pane {
+    background: var(--term-panel);
+    border: 1px solid var(--term-border);
+    border-radius: 9px;
+    padding: 14px;
+  }
+  .agent-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .tag-exec { background: rgba(87, 193, 232, 0.18); color: #57c1e8; }
+  .tag-judge { background: rgba(228, 190, 100, 0.18); color: #e4be64; }
+  .tag-gate { background: rgba(53, 196, 130, 0.18); color: #35c482; }
+
+  /* Section 2: Interactive Integrity Forensics */
+  .forensics-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 24px;
+    align-items: stretch;
+  }
+  @media (max-width: 900px) {
+    .forensics-grid { grid-template-columns: 1fr; }
+  }
+  .paper-sheet {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 26px;
+    font-family: var(--serif);
+    font-size: 16px;
+    line-height: 1.75;
+    box-shadow: var(--shadow);
+  }
+  .paper-sheet h3 {
+    margin: 0 0 12px;
+    font-size: 19px;
+  }
+  .claim-chip {
+    cursor: pointer;
+    background: var(--oxblood-soft);
+    border-bottom: 2px solid var(--oxblood);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-weight: 600;
+    transition: background 0.15s;
+  }
+  .claim-chip.active {
+    background: var(--oxblood);
+    color: #ffffff;
+  }
+  .artifact-inspector {
+    background: var(--term-bg);
+    color: var(--term-text);
+    border-radius: 12px;
+    border: 1px solid var(--term-border);
+    padding: 20px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  /* Section 3: 6 Skills Grid */
+  .skills-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+  }
+  @media (max-width: 900px) {
+    .skills-grid { grid-template-columns: 1fr; }
+  }
+  .skill-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 18px 20px;
+  }
+  .skill-card code {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--oxblood);
+  }
+  .skill-card h3 {
+    margin: 8px 0 6px;
+    font-size: 16.5px;
+    font-family: var(--serif);
+  }
+  .skill-card p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+
+  footer {
+    padding: 36px 0 48px;
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<nav class="topbar">
+  <div class="topbar-inner">
+    <a class="nav-brand" href="#">
+      <svg width="26" height="30" viewBox="0 0 88 100" aria-hidden="true">
+        <polygon points="44,2 84,19 84,66 44,98 4,66 4,19" fill="#8E1B24" stroke="#B8933A" stroke-width="4"/>
+        <line x1="18" y1="53" x2="70" y2="53" stroke="#E6C97A" stroke-width="3"/>
+        <polygon points="44,16 62,50 53,75 35,75 26,50" fill="#FAF8F3"/>
+        <line x1="44" y1="17" x2="44" y2="48" stroke="#8E1B24" stroke-width="3"/>
+        <circle cx="44" cy="50" r="4" fill="#8E1B24"/>
+      </svg>
+      <span>Paper<span style="color:var(--oxblood)">Arsenal</span></span>
+    </a>
+    <div class="nav-links">
+      <a href="#workbench" data-i18n="nav_wb">§1 Live Workbench</a>
+      <a href="#forensics" data-i18n="nav_for">§2 Artifact Forensics</a>
+      <a href="#skills" data-i18n="nav_sk">§3 Unified 6 Skills</a>
+      <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/AGENT_GUIDE.md">AGENT_GUIDE.md</a>
+      <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md">CAPABILITIES.md</a>
+      <button class="ctrl-btn" id="btn-lang" type="button">中文 / EN</button>
+      <button class="ctrl-btn" id="btn-theme" type="button">Dark / Light</button>
+      <a class="cta-gh" href="https://github.com/ChaoanLi/PaperArsenal">GitHub &rarr;</a>
+    </div>
+  </div>
+</nav>
+
+<div class="container">
+  <!-- HERO -->
+  <header class="hero">
+    <div class="eyebrow" data-i18n="eyebrow">OPEN-SOURCE AUTONOMOUS RESEARCH &amp; SCIENTIFIC INTEGRITY SUITE · v2.1</div>
+    <div class="hero-grid">
+      <div>
+        <h1>Paper<span class="accent">Arsenal</span></h1>
+        <div class="acronym-line">
+          <strong>A</strong>utonomous <strong>R</strong>esearch, <strong>S</strong>cientific <strong>E</strong>vidence, <strong>N</strong>arrative &amp; <strong>A</strong>udit <strong>L</strong>oop
+        </div>
+        <p class="hero-lead" data-i18n="hero_lead">
+          Turn Claude Code, Codex, and Antigravity into a self-auditing research team across Windows, macOS, Linux, and Slurm supercomputers. Flexible Socratic onboarding on the outside; 36 deterministic anti-hallucination gates and instant SSH terminal observability underneath.
+        </p>
+      </div>
+
+      <div class="drop-card">
+        <div class="drop-head">
+          <strong data-i18n="drop_title">Drop One Link to Your Agent (60s Onboarding)</strong>
+          <span style="font-family:var(--mono);font-size:11.5px;color:var(--green)">0 pip deps · Python 3.10+</span>
+        </div>
+        <div class="mode-tabs" id="install-tabs">
+          <button class="mode-tab active" data-mode="agent">Drop-a-Link (Agent)</button>
+          <button class="mode-tab" data-mode="cli">Win / Mac / Linux</button>
+          <button class="mode-tab" data-mode="hpc">Slurm HPC ($SCRATCH)</button>
+          <button class="mode-tab" data-mode="plugin">Claude Plugin</button>
+        </div>
+        <div class="prompt-box" id="install-box">Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current workspace non-destructively, and interview me to align our research projects and autonomy level.</div>
+        <div class="copy-row">
+          <span id="copy-status">Works with Claude Code, Codex CLI, Antigravity &amp; Cursor</span>
+          <button class="copy-btn" id="btn-copy" type="button">Copy Prompt</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ribbon">
+      <div class="stat-tile">
+        <div class="stat-num">6-in-1</div>
+        <div class="stat-lbl" data-i18n="st1_t">Unified Specialist Skills</div>
+        <div class="stat-sub" data-i18n="st1_s">Orchestration, writing, HTML diff, rigor, code release &amp; peer-anchor in one repo</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-num">36</div>
+        <div class="stat-lbl" data-i18n="st2_t">CI-Locked Integrity Gates</div>
+        <div class="stat-sub" data-i18n="st2_s">Every capability bound to live symbols &amp; automated tests in CAPABILITIES.md</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-num">1 != 2</div>
+        <div class="stat-lbl" data-i18n="st3_t">Executor vs. Read-Only Judges</div>
+        <div class="stat-sub" data-i18n="st3_s">Order-swapped blind A/B &amp; B/A duels; automatic Git rollback on regression</div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-num">SSH + Web</div>
+        <div class="stat-lbl" data-i18n="st4_t">arsenal top &amp; Token Bridge</div>
+        <div class="stat-sub" data-i18n="st4_s">Zero-dep 5-tab ANSI TUI in SSH + 192-bit token-isolated 127.0.0.1 web view</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- SECTION 1: DUAL-MODE INTERACTIVE WORKBENCH -->
+  <section id="workbench">
+    <div class="sec-num">§1 · Interactive Observability &amp; Closed-Loop Replay</div>
+    <h2 data-i18n="s1_title">From Socratic Alignment to Blind-Promoted Manuscript — Live in SSH or Browser</h2>
+    <p class="sec-lead" data-i18n="s1_lead">
+      Terminal sessions over SSH render HTML poorly. Switch between <code>arsenal top</code> (zero-dependency ANSI dashboard) and the 3-Agent Adversarial Loop below, and click stages 01–05 to inspect how PaperArsenal catches errors and self-heals without touching original files.
+    </p>
+
+    <div class="wb-shell">
+      <div class="wb-header">
+        <div class="wb-dots">
+          <span class="dot" style="background:#e05260"></span>
+          <span class="dot" style="background:#e5b54f"></span>
+          <span class="dot" style="background:#35c482"></span>
+          <span style="margin-left:8px" id="wb-window-title">ssh cluster-login — arsenal top (5-tab ANSI TUI)</span>
+        </div>
+        <div class="wb-surface-toggle">
+          <button class="surf-btn active" data-surf="tui" type="button">SSH Terminal (`arsenal top`)</button>
+          <button class="surf-btn" data-surf="agents" type="button">3-Agent Loop (`Executor vs Judges`)</button>
+        </div>
+      </div>
+      <div class="stage-bar" id="stage-bar">
+        <button class="stage-step active" data-stage="0" type="button">01 · Socratic Align</button>
+        <button class="stage-step" data-stage="1" type="button">02 · Peer .tex Calibration</button>
+        <button class="stage-step" data-stage="2" type="button">03 · Rounding HOLD &amp; Reset</button>
+        <button class="stage-step" data-stage="3" type="button">04 · Blind A/B Keep Win</button>
+        <button class="stage-step" data-stage="4" type="button">05 · Clean-Room Release</button>
+      </div>
+      <div class="wb-body" id="wb-body"></div>
+    </div>
+  </section>
+
+  <!-- SECTION 2: ARTIFACT FORENSICS -->
+  <section id="forensics">
+    <div class="sec-num">§2 · Every Claim Backed by Its Artifacts</div>
+    <h2 data-i18n="s2_title">Click Any Highlighted Claim to Inspect Its Deterministic Verification Chain</h2>
+    <p class="sec-lead" data-i18n="s2_lead">
+      Inspired by high-assurance empirical publishing: PaperArsenal refuses to promote a candidate paragraph unless every numerical claim, theorem bound, citation locator, and failure boundary resolves to a hashed local artifact.
+    </p>
+
+    <div class="forensics-grid">
+      <div class="paper-sheet">
+        <h3>Excerpt — Candidate Manuscript (<code>.foundry/autoresearch_repo/paper/main.tex</code>)</h3>
+        <p>
+          Across 200 heavy-tailed simulation replications, studentized local-scale calibration achieves
+          <span class="claim-chip active" data-claim="num">94.8% empirical coverage (190/200 trials, SE 1.6%)</span>
+          while narrowing median interval width by 31.2% relative to split conformal baselines.
+          This finite-sample guarantee follows directly from
+          <span class="claim-chip" data-claim="thm">Theorem 1 (non-vacuous bound 0.117 at n = 1,000)</span>,
+          extending the exchangeability reduction of
+          <span class="claim-chip" data-claim="cite">Angelopoulos &amp; Bates (2023, Sec. 2.1, p. 4)</span>
+          to heteroscedastic sub-gamma innovations.
+          Importantly, when covariate dimension exceeds half the calibration budget,
+          <span class="claim-chip" data-claim="bound">local variance estimation degrades in the d &gt; n/2 regime (Table 1, Col. 5)</span>,
+          where classical unstudentized intervals remain preferable.
+        </p>
+      </div>
+      <div class="artifact-inspector" id="forensics-pane"></div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: 6 SKILLS -->
+  <section id="skills">
+    <div class="sec-num">§3 · Single-Repository Architecture</div>
+    <h2 data-i18n="s3_title">Six Specialist Agent Skills Unified in One Flagship Suite</h2>
+    <p class="sec-lead" data-i18n="s3_lead">
+      All sibling writing, rigor, workbench, code-release, and peer-positioning tools now ship inside <code>ChaoanLi/PaperArsenal</code> and install in a single command.
+    </p>
+
+    <div class="skills-grid">
+      <div class="skill-card">
+        <code>skills/paper-arsenal</code>
+        <h3>Master Research &amp; Audit Loop</h3>
+        <p>Socratic workspace alignment, Git-backed <code>autoresearch</code> + <code>ARIS</code> multi-project daemon, Cardiff 6-file vault, Lean 4 bridge, and HPC quota janitor.</p>
+      </div>
+      <div class="skill-card">
+        <code>skills/academic-writing</code>
+        <h3>Anti-AI-Tell Prose &amp; TeX Craft</h3>
+        <p>Eliminates heading fragmentation, symbol bursts, and defensive throat-clearing using 23-feature peer <code>.tex</code> fingerprints and Terence Tao / Z-Lab norms.</p>
+      </div>
+      <div class="skill-card">
+        <code>skills/paper-workbench</code>
+        <h3>Offline KaTeX Diff &amp; R&amp;R Suite</h3>
+        <p>Compiles single-file side-by-side HTML review cards (<code>aw.review/2</code>), deterministic SHA-256 patches, point-by-point <code>response_letter.tex</code>, and <code>latexdiff</code>.</p>
+      </div>
+      <div class="skill-card">
+        <code>skills/paper-rigor</code>
+        <h3>Decimal &amp; Identification Auditor</h3>
+        <p>Traces every manuscript number and rounding digit back to raw JSON/CSV/code outputs and audits causal designs (<code>did</code>, <code>iv</code>, <code>rdd</code>, <code>rct</code>, <code>observational</code>).</p>
+      </div>
+      <div class="skill-card">
+        <code>skills/code-release</code>
+        <h3>Reproducibility &amp; Clean-Room</h3>
+        <p>Verifies RNG seeding, 6-hyperparameter paper-to-code parity, single-core R/pip/Julia wrappers, and double-blind path/metadata anonymization.</p>
+      </div>
+      <div class="skill-card">
+        <code>skills/peer-anchor</code>
+        <h3>Blind Peer-Anchored Positioning</h3>
+        <p>Benchmarks drafts against K=10 real venue papers, builds deterministic Venue Taste Cards, rehearses TPMS routing, and gates <code>v0</code> vs. <code>Overhaul</code> promotion.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CITATION -->
+  <section id="cite" style="border-bottom:none;padding-bottom:20px">
+    <div class="sec-num">§4 · Citation</div>
+    <h2>Cite PaperArsenal</h2>
+    <pre class="prompt-box" style="max-width:760px">@software{li2026paperarsenal,
+  author  = {Li, Chaoan},
+  title   = {{PaperArsenal}: Autonomous Research, Scientific Evidence, Narrative and Audit Loop},
+  year    = {2026},
+  version = {2.1.0},
+  url     = {https://github.com/ChaoanLi/PaperArsenal}
+}</pre>
+  </section>
+
+  <footer>
+    <div>MIT License · <a href="https://github.com/ChaoanLi/PaperArsenal">github.com/ChaoanLi/PaperArsenal</a></div>
+    <div style="margin-top:6px;font-size:12px">Named in tribute to the author's favorite football club; PaperArsenal is an independent academic open-source project unaffiliated with Arsenal Football Club.</div>
+  </footer>
+</div>
+
+<script>
+(function() {
+  const INSTALL_SNIPPETS = {
+    agent: "Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current workspace non-destructively, and interview me to align our research projects and autonomy level.",
+    cli: "git clone https://github.com/ChaoanLi/PaperArsenal.git\npython -m pip install -e ./PaperArsenal\narsenal init --apply-symlinks\narsenal align --dir . && arsenal top",
+    hpc: "export PIP_CACHE_DIR=$SCRATCH/.cache/pip\ngit clone https://github.com/ChaoanLi/PaperArsenal.git $SCRATCH/tools/PaperArsenal\npython -m pip install -e $SCRATCH/tools/PaperArsenal\narsenal init --apply-symlinks && arsenal top",
+    plugin: "/plugin marketplace add ChaoanLi/PaperArsenal\n/plugin install paper-arsenal@paper-arsenal"
+  };
+
+  let curSurface = "tui";
+  let curStage = 0;
+
+  const STAGES = [
+    {
+      tui: `<div style="color:#e04654;font-weight:700">PAPERARSENAL v2.1.0 · SOCRATIC WORKSPACE ALIGNMENT (\`arsenal align --dir .\`)</div>
+<div style="color:#9aa8c4;margin-bottom:10px">Read-only probe complete: 0 files modified · Host: linux (slurm_cluster) · Agents: opus, astra, carbon</div>
+<div style="color:#57c1e8">[Discovered] conformal-band-jasa (stage=pre_submit_overhaul, venue=JASA, main=paper/main.tex)</div>
+<div style="color:#57c1e8">[Discovered] multimodal-calib    (stage=explore_or_experiments, venue=ICML, code_files=14)</div>
+<br/>
+<div><strong style="color:#e4be64">Q1–Q5 Agreed Contract -&gt; .arsenal/ALIGNMENT.md:</strong></div>
+<div>  • Autonomy Tier       : <span style="color:#35c482;font-weight:700">OVERNIGHT</span> (max_calls=150/proj, max_gpu_hours=24.0h)</div>
+<div>  • Original Tree Lock  : <span style="color:#35c482">SHA-256 9f41c820e7b14d02 (100% immutable outside .arsenal/.foundry)</span></div>
+<div>  • Integrity Law       : G1..G6 deterministic gates active (cannot be overridden by prompts)</div>`,
+      agents: [
+        { role: "Discovery Probe", cls: "tag-gate", title: "100% Read-Only OS/HPC Scan", body: "Detected Slurm partitions via `sinfo`, TeX Live + Rscript, and 2 active manuscripts without assuming fixed `$SCRATCH` paths." },
+        { role: "Socratic Host Agent", cls: "tag-exec", title: "5 Adaptive Pre-Filled Questions", body: "Asked advisor/PI only unresolved choices: venue confirmation, admired exemplar papers, `advise|copilot|overnight` tier, and raw-data boundaries." },
+        { role: "SQLite Hash-Chain Ledger", cls: "tag-judge", title: "v0 Snapshot & Contract Locked", body: "Saved `.arsenal/ALIGNMENT.md` and seeded isolated `.foundry/autoresearch_repo` Git branch `autoresearch/incumbent`." }
+      ]
+    },
+    {
+      tui: `<div style="color:#e04654;font-weight:700">Tab [1] Overview &amp; Gates · Priority-0 Empirical Peer .tex Calibration</div>
+<div style="color:#9aa8c4">arsenal calibrate-tex --peers-dir .foundry/peers/tex_src --venue ICML --candidate paper/main.tex</div>
+<br/>
+<div>Unpacked <strong style="color:#35c482">K = 10 accepted target-venue arXiv .tex bundles</strong> (23 structural features):</div>
+<div>  • Peer Abstract Math Formulas ($...$) : median = <strong style="color:#35c482">0</strong>   | Candidate v0 = <strong style="color:#f0626d">5 undefined symbols (FLAGGED)</strong></div>
+<div>  • Peer Intro \\paragraph Headings      : median = <strong style="color:#35c482">0</strong>   | Candidate v0 = <strong style="color:#f0626d">7 "Why..." blocks (AI-TELL)</strong></div>
+<div>  • Peer Intro Rhetorical Questions (?) : median = <strong style="color:#35c482">0</strong>   | Candidate v0 = <strong style="color:#f0626d">3 questions in 0.5 page</strong></div>
+<br/>
+<div style="color:#57c1e8">-&gt; Enqueued Tier-1 Craft Task: restore flowing prose paragraphs &amp; plain-English abstract relationships.</div>`,
+      agents: [
+        { role: "Peer .tex Fingerprinter", cls: "tag-gate", title: "Empirical Ground Truth (Not Guesswork)", body: "Measured real accepted `.tex` sources directly: 0 raw `$...$` formulas in abstracts and flowing unfragmented introductions." },
+        { role: "Workspace Executor", cls: "tag-exec", title: "Anti-AI-Tell Prose Rewrite", body: "Replaced 7 `Why...` mini-headings with cohesive paragraph transitions while locking Theorem 1–3 LaTeX tokens byte-for-byte." },
+        { role: "Theorem Lock Verifier", cls: "tag-judge", title: "Cryptographic Math Parity: PASS", body: "`verify_theorem_math_preservation` confirmed 100% of formal theorem &amp; assumption math blocks remained unaltered." }
+      ]
+    },
+    {
+      tui: `<div style="color:#e04654;font-weight:700">Tab [2] Trajectory (\`results.tsv\`) · Adversarial Rounding Catch &amp; Self-Healing Reset</div>
+<div style="color:#9aa8c4">COMMIT    EPOCH    ACTION                 MUST_FIX  SCORE  STATUS    DESCRIPTION</div>
+<div>a104f9c   ep-001   seed_v0_baseline       4         6.1    <span style="color:#35c482">seed</span>      Immutable v0 baseline</div>
+<div>b72d18e   ep-002   consolidate_sections   2         7.0    <span style="color:#35c482">keep</span>      Merged fragmented sections + Proof Navigator</div>
+<div>c94e02a   ep-003   rewrite_abstract_hook  2         6.8    <span style="color:#e4be64;font-weight:700">discard</span>   HOLD: rounded 6.34% -&gt; 6.4% vs sim_summary.json!</div>
+<br/>
+<div style="color:#f0626d">[GATE G2 BLOCK] Candidate wrote "6.4% error" but verified artifact `results/sim_summary.json` = 0.06341 (6.3%).</div>
+<div style="color:#35c482">[SELF-HEAL] Executed `git reset --hard b72d18e` in autoresearch_repo &amp; queued exact Decimal fix for ep-004.</div>`,
+      agents: [
+        { role: "Workspace Executor (ep-003)", cls: "tag-exec", title: "Drafted Abstract Hook", body: "Summarized experimental error rate as `6.4%` during prose tightening." },
+        { role: "Decimal Provenance & Read-Only Judge", cls: "tag-gate", title: "HOLD: Rounding Drift Detected", body: "`number_trace.py` + independent read-only Opus/Astra judge caught `0.06341 -> 6.3% != 6.4%` and flagged denominator clarity." },
+        { role: "Autoresearch State Machine", cls: "tag-judge", title: "Automatic Rollback + Backlog Ticket", body: "Rolled candidate worktree back cleanly (`discard` in `results.tsv`) and converted the `HOLD` reason into ep-004's self-healing task." }
+      ]
+    },
+    {
+      tui: `<div style="color:#e04654;font-weight:700">Tab [2] Trajectory (\`results.tsv\`) · Pre-Registered Run &amp; Order-Swapped Blind Promotion</div>
+<div style="color:#9aa8c4">COMMIT    EPOCH    ACTION                 MUST_FIX  SCORE  STATUS    DESCRIPTION</div>
+<div>d38a77b   ep-004   fix_rounding_and_hook  0         7.8    <span style="color:#35c482;font-weight:700">keep</span>      Exact Decimal parity; 2/2 swapped blind judges prefer B</div>
+<div>e51c90f   ep-005   prereg_tail_sim_grid   0         8.6    <span style="color:#35c482;font-weight:700">keep</span>      Order-shuffled recompute exact; sparkline ▁▃▄▆▇█</div>
+<br/>
+<div style="color:#35c482">[SHUFFLE-VERIFY] Permuted input row order -&gt; identical coverage 190/200 (94.8%) &amp; width reduction 31.2%.</div>
+<div style="color:#57c1e8">[BLIND DUEL] Order 1 (v0=A, Trial=B): Winner B | Order 2 (Trial=A, v0=B): Winner A -&gt; Position-invariant WIN!</div>`,
+      agents: [
+        { role: "AST-Sandboxed Experiment Runner", cls: "tag-exec", title: "Pre-Registered Heavy-Tail Grid", body: "Executed candidate experiment script after AST sandbox scan; verified order-invariance via `--shuffle-verify`." },
+        { role: "Judge 1 (Read-Only Astra)", cls: "tag-judge", title: "Order A/B -> Selected Candidate", body: "Evaluated blind manuscripts with `--tools \"\"`: praised exact 190/200 denominator and honest `d > n/2` boundary column." },
+        { role: "Judge 2 (Read-Only Opus)", cls: "tag-judge", title: "Swapped Order B/A -> Selected Candidate", body: "Confirmed strict superiority under reversed presentation order; `AutoresearchGitRepo` committed `e51c90f (keep)`." }
+      ]
+    },
+    {
+      tui: `<div style="color:#e04654;font-weight:700">Tab [4] Live Diff &amp; Clean-Room Submission Preflight (\`arsenal harmonize\`)</div>
+<div>  [C0] Original Tree SHA-256 Lock  : <span style="color:#35c482">PASS</span> (0 user files touched outside .arsenal/.foundry)</div>
+<div>  [C4] Citation Full-Text Vault    : <span style="color:#35c482">PASS</span> (28/28 citations verified with verbatim locators; 0 antique padding)</div>
+<div>  [C6] Two-Layer Visual/PDF Lint   : <span style="color:#35c482">PASS</span> (0 Type-3 fonts, Okabe-Ito CVD-safe, 0 trailing orphan floats)</div>
+<div>  [C8] Clean-Room Anonymity Scan   : <span style="color:#35c482">PASS</span> (0 cluster paths, 0 git remotes, R + pip wrapperparity verified)</div>
+<div>  [C9] PI Chalk-Talk Briefing      : <span style="color:#35c482">READY</span> (deliveries/briefing.html + workbench.html exported)</div>`,
+      agents: [
+        { role: "Visual & PDF Linter", cls: "tag-gate", title: "Zero Type-3 Fonts or Orphan Floats", body: "Scanned compiled PDF pages via PyMuPDF for font embedding, text overlap coverage, CVD contrast, and isolated last-page tables." },
+        { role: "Clean-Room Release Builder", cls: "tag-exec", title: "Double-Blind & Polyglot Package", body: "Scrubbed `%` LaTeX comments and `/scratch` metadata, verified 6 hyperparameters between paper &amp; code, and built R/pip wrappers." },
+        { role: "PI Briefing Compiler", cls: "tag-judge", title: "5-Minute Anti-Cognitive-Debt Pack", body: "Generated plain-language mechanism summary, assumption break-test table, failed-route graveyard, and referee Q&amp;A." }
+      ]
+    }
+  ];
+
+  const CLAIMS = {
+    num: {
+      title: "Gate G2 · Exact Decimal Provenance & Order-Shuffled Recomputation",
+      artifact: ".foundry/autoresearch_repo/results/sim_summary.json",
+      body: `{
+  "metric": "empirical_coverage",
+  "numerator": 190,
+  "denominator": 200,
+  "exact_decimal": "0.9480",
+  "standard_error": "0.0157",
+  "shuffle_verify_sha256": "4b92e10aa8c3... == 4b92e10aa8c3... (MATCH)"
+}
+
+Verifier: skills/paper-rigor/scripts/number_trace.py
+Result  : PASS — prose "94.8% (190/200, SE 1.6%)" reconciles to 1 ulp.`
+    },
+    thm: {
+      title: "Gate G4 · Non-Vacuous Bound Evaluator & Cryptographic Theorem Lock",
+      artifact: "foundry.formal.lean_bridge + foundry.craft.structure_and_math",
+      body: `1. Non-Vacuous Numerical Substitution (n = 1000, alpha = 0.05):
+   Evaluated bound = 0.1174 < trivial_ceiling (1.0000) -> NON-VACUOUS PASS
+
+2. Lean 4 Axiom & Statement Equivalence:
+   #print axioms uniform_band_coverage -> [propext, Classical.choice, Quot.sound] (0 sorry!)
+   LaTeX-to-Lean quantifier & hypothesis parity -> VERIFIED
+
+3. Prose Edit Lock:
+   Theorem 1 normalized math token SHA-256 unchanged across all 6 epochs.`
+    },
+    cite: {
+      title: "Gate G3 · Cardiff 6-File Full-Text Vault & Verbatim Locator Check",
+      artifact: ".foundry/scholar/evidence_matrix.jsonl",
+      body: `{
+  "cite_key": "angelopoulos2023conformal",
+  "doi": "10.1561/2200000101",
+  "source_sha256": "e83c019f7a...",
+  "claim_origin": "AUTHOR_ORIGINAL_FINDING",
+  "locator": "Section 2.1, p. 4",
+  "verbatim_anchor_verified": true,
+  "secondary_trace_tickets_open": 0
+}`
+    },
+    bound: {
+      title: "Promise P-08/P-09 · Table 1 Trust Architecture ('Deliberately Lose One Column')",
+      artifact: "foundry.visuals.tables.compile_kaiming_benchmark_table",
+      body: `Referee Trust Design:
+- Columns 1–4 (d <= n/4): Proposed studentized band wins on width at nominal coverage (paired seeds 0..199).
+- Column 5 (d > n/2 extreme regime): Classical split conformal wins (width 1.42 vs 1.68).
+- Effect: Pre-empts reviewer hostility by stating the exact measured breakdown boundary in Table 1 & Limitations.`
+    }
+  };
+
+  function renderWorkbench() {
+    const st = STAGES[curStage];
+    const body = document.getElementById("wb-body");
+    const winTitle = document.getElementById("wb-window-title");
+    if (curSurface === "tui") {
+      winTitle.textContent = "ssh cluster-login — arsenal top (zero-dependency 5-tab ANSI TUI)";
+      body.innerHTML = st.tui;
+    } else {
+      winTitle.textContent = "PaperArsenal 3-Agent Adversarial Loop — Executor != Read-Only Judges";
+      body.innerHTML = `<div class="wb-three-col">` + st.agents.map(a => `
+        <div class="agent-pane">
+          <span class="agent-tag ${a.cls}">${a.role}</span>
+          <div style="font-weight:700;color:#fff;margin-bottom:6px">${a.title}</div>
+          <div style="color:#b6c3dc;font-size:12px">${a.body}</div>
+        </div>
+      `).join("") + `</div>`;
+    }
+  }
+
+  function renderForensics(key) {
+    const c = CLAIMS[key] || CLAIMS.num;
+    document.getElementById("forensics-pane").innerHTML =
+      `<div style="color:#e4be64;font-weight:700;margin-bottom:6px">${c.title}</div>` +
+      `<div style="color:#57c1e8;font-size:11.5px;margin-bottom:12px">Artifact: ${c.artifact}</div>` +
+      `<pre style="margin:0;white-space:pre-wrap;color:#d8e1f2">${c.body}</pre>`;
+  }
+
+  document.getElementById("install-tabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".mode-tab");
+    if (!btn) return;
+    document.querySelectorAll(".mode-tab").forEach(b => b.classList.toggle("active", b === btn));
+    document.getElementById("install-box").textContent = INSTALL_SNIPPETS[btn.dataset.mode] || INSTALL_SNIPPETS.agent;
+  });
+
+  document.getElementById("btn-copy").addEventListener("click", async () => {
+    const txt = document.getElementById("install-box").textContent;
+    try {
+      await navigator.clipboard.writeText(txt);
+      const st = document.getElementById("copy-status");
+      st.textContent = "Copied! Paste directly into your agent or terminal.";
+      setTimeout(() => { st.textContent = "Works with Claude Code, Codex CLI, Antigravity & Cursor"; }, 2600);
+    } catch (_e) {}
+  });
+
+  document.querySelectorAll(".surf-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      curSurface = btn.dataset.surf;
+      document.querySelectorAll(".surf-btn").forEach(b => b.classList.toggle("active", b === btn));
+      renderWorkbench();
+    });
+  });
+
+  document.getElementById("stage-bar").addEventListener("click", (e) => {
+    const btn = e.target.closest(".stage-step");
+    if (!btn) return;
+    curStage = Number(btn.dataset.stage || 0);
+    document.querySelectorAll(".stage-step").forEach(b => b.classList.toggle("active", b === btn));
+    renderWorkbench();
+  });
+
+  document.querySelectorAll(".claim-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll(".claim-chip").forEach(c => c.classList.toggle("active", c === chip));
+      renderForensics(chip.dataset.claim);
+    });
+  });
+
+  document.getElementById("btn-theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+
+  let lang = "en";
+  const I18N = {
+    zh: {
+      eyebrow: "开源自主科研、叙事打磨与硬核真值审计套件 · v2.1",
+      hero_lead: "在 Windows、macOS、Linux 与 Slurm 超算上，将 Claude Code、Codex 与 Antigravity 组织成自我审计的科研团队：外层是零死板的五问苏格拉底对齐（丢一条链接给 Agent 即可上手），底层是 36 项防幻觉确定性门禁与 SSH 原生终端看板。",
+      drop_title: "丢一条链接给 Agent（60 秒零门槛对齐，发给导师也能直接用）",
+      st1_t: "六大专业技能单仓合一",
+      st1_s: "总控循环、去 AI 腔写作、双栏 HTML 审稿台、数值溯源、代码洗包与同行盲评全内置",
+      st2_t: "36 项 CI 锁定真值门禁",
+      st2_s: "CAPABILITIES.md 中每一项承诺均绑定真实函数与自动化测试",
+      st3_t: "执行者 != 只读双盲裁判",
+      st3_s: "A/B 与 B/A 交换顺序双盲对决；退化或违规自动 Git 硬回退",
+      st4_t: "SSH 终端看板 + Token 网页桥",
+      st4_s: "零依赖五标签 arsenal top 终端 UI + 192 位 Token 隔离的本地网页总控",
+      s1_title: "从苏格拉底对齐到双盲晋升定稿 —— 在 SSH 终端或浏览器实时观测",
+      s1_lead: "解决超算 SSH 终端难以直接看 HTML 的痛点：下方可随时切换 arsenal top 终端视图与三智能体互审视图，点击 01–05 回放完整自愈闭环。",
+      s2_title: "点击正文中任意高亮结论，实时审阅底层确定性证据链",
+      s2_lead: "凡是写入候选主干的实验数字、定理上界、文献页码与失效边界，均须在本地找到哈希锁定的原始产物。",
+      s3_title: "六大专业 Agent 技能统一整合于单一旗舰仓库",
+      s3_lead: "无需再分别下载多个子仓库，一次克隆即可挂载全部六个科研技能。"
+    }
+  };
+  const EN_CACHE = {};
+  document.querySelectorAll("[data-i18n]").forEach(el => { EN_CACHE[el.dataset.i18n] = el.textContent; });
+
+  document.getElementById("btn-lang").addEventListener("click", () => {
+    lang = lang === "en" ? "zh" : "en";
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.dataset.i18n;
+      el.textContent = lang === "zh" ? (I18N.zh[k] || EN_CACHE[k]) : EN_CACHE[k];
+    });
+    if (lang === "zh") {
+      INSTALL_SNIPPETS.agent = "请先阅读 https://github.com/ChaoanLi/PaperArsenal 中的 AGENT_GUIDE.md，在不改动我任何现有文件的前提下，自动探测我当前的环境与课题目录，并通过简短提问帮我完成项目规划与 PaperArsenal 套件对齐。";
+    } else {
+      INSTALL_SNIPPETS.agent = "Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current workspace non-destructively, and interview me to align our research projects and autonomy level.";
+    }
+    const activeMode = document.querySelector(".mode-tab.active");
+    if (activeMode && activeMode.dataset.mode === "agent") {
+      document.getElementById("install-box").textContent = INSTALL_SNIPPETS.agent;
+    }
+  });
+
+  renderWorkbench();
+  renderForensics("num");
+})();
+</script>
+</body>
+</html>

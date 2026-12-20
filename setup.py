@@ -8,7 +8,7 @@ from setuptools import setup
 from setuptools.command.build_py import build_py
 
 ALL_SIX_SKILLS = (
-    "research-foundry",
+    "paper-arsenal",
     "academic-writing",
     "paper-workbench",
     "paper-rigor",

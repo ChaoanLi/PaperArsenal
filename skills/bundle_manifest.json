@@ -29,6 +29,9 @@
       "scripts/anonymize_code.py": "42511019039ad88ebc95edf65a9e317699d0d1963387647ad8a537fb7e5a4115",
       "scripts/release_audit.py": "bcfddc79eb7b6c574c90ef0f9e66ea157a08bb55c0aefb2ac4aadf74729dc9bb"
     },
+    "paper-arsenal": {
+      "SKILL.md": "d1a218760d092e51e7f011aa1dbbfa9ce5a84a2663b5930f879188722e013d80"
+    },
     "paper-rigor": {
       "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
       "SKILL.md": "fd6a3fed226f543805c137712c85ab6cb26e25f204a997bc77d807662219418c",
@@ -88,15 +91,12 @@
       "scripts/pa_core/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30",
       "scripts/pa_core/venues.py": "cd3946fd0fcbf691e1cf8b88a71bd50ace4ae102ae7098a31f05e7422760e764",
       "scripts/peer_anchor_cli.py": "4bcfe32a4806eb3b0c04b414de4c1849a1e7eb9b097c7fed2ad17dca16b4c6e5"
-    },
-    "research-foundry": {
-      "SKILL.md": "5dd189c9d772adfc5aba5bad158c8a8d198289ff9e08aa8b8ee7977d05a5590c"
     }
   },
   "license": "MIT",
   "schema_version": "foundry.skill_bundle/2.0",
   "skills": [
-    "research-foundry",
+    "paper-arsenal",
     "academic-writing",
     "paper-workbench",
     "paper-rigor",
@@ -105,7 +105,7 @@
   ],
   "skills_count": 6,
   "upstream_commits": {
-    "academic-writing": "fa57ef6ed75a",
-    "peer-anchor": "e46f6c79881c"
+    "academic-writing": "0b8d370ee154",
+    "peer-anchor": "352cfa1259b1"
   }
 }

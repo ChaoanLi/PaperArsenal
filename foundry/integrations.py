@@ -13,7 +13,7 @@ from typing import Any
 
 
 BUNDLE_SKILL_NAMES: tuple[str, ...] = (
-    "research-foundry",
+    "paper-arsenal",
     "academic-writing",
     "paper-workbench",
     "paper-rigor",

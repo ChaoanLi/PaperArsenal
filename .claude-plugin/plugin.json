@@ -1,21 +1,20 @@
 {
-  "name": "research-foundry",
-  "description": "Autonomous research, paper production & lifecycle revision engine: idea kill-tests, Cardiff 6-file full-text evidence matrix, 3-vendor blind verification, Lean 4 & anti-mathiness gates, peer .tex & Kaiming-He visual craft, 5-mode R&R overhauls, PI briefings, and Slurm/HPC guardrails.",
-  "version": "2.0.0",
+  "name": "paper-arsenal",
+  "description": "PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop — Socratic project alignment, 3-vendor blind verification, 6 built-in paper/rigor/positioning skills, terminal TUI + SSH web dashboard, and laptop-to-Slurm execution.",
+  "version": "2.1.0",
   "author": {
     "name": "Chaoan Li"
   },
-  "homepage": "https://github.com/ChaoanLi/research-foundry",
-  "repository": "https://github.com/ChaoanLi/research-foundry",
+  "homepage": "https://chaoanli.github.io/PaperArsenal/",
+  "repository": "https://github.com/ChaoanLi/PaperArsenal",
   "license": "MIT",
   "keywords": [
     "autonomous-research",
-    "slurm",
-    "hpc",
+    "paper-writing",
     "academic-writing",
     "peer-review",
-    "citation-verification",
-    "scientific-visualization",
-    "reproducibility"
+    "slurm",
+    "reproducibility",
+    "citation-verification"
   ]
 }

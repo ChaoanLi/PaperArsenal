@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
-  "name": "research-foundry",
-  "version": "2.0.0",
-  "description": "End-to-end autonomous research, 3-vendor blind verification, and manuscript acceptance engine: anti-amnesia Work-Beads, anti-Goodhart 1-round editorial protocol, 4 entry workflows (new/adopt/retarget/revise), 100% full-text citations, Kaiming-He tables & pixel/CVD visual linter, Lean 4 axiom checks, PI interactive briefings, and HPC Slurm/storage guardrails.",
+  "name": "paper-arsenal",
+  "version": "2.1.0",
+  "description": "PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop — drop-a-link Socratic project alignment, 3-vendor adversarial verification, 6 built-in paper/rigor/positioning skills, zero-dep terminal TUI + SSH web bridge, and laptop-to-Slurm execution.",
   "author": {
     "name": "Chaoan Li"
   },
-  "homepage": "https://github.com/ChaoanLi/research-foundry",
-  "repository": "https://github.com/ChaoanLi/research-foundry",
+  "homepage": "https://chaoanli.github.io/PaperArsenal/",
+  "repository": "https://github.com/ChaoanLi/PaperArsenal",
   "license": "MIT"
 }

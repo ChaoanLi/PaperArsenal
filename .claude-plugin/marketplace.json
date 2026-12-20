@@ -1,0 +1,14 @@
+{
+  "name": "paper-arsenal",
+  "owner": {
+    "name": "Chaoan Li"
+  },
+  "plugins": [
+    {
+      "name": "paper-arsenal",
+      "source": "./",
+      "description": "PaperArsenal: 6-skill autonomous research, scientific evidence, narrative & audit loop for Windows, macOS, Linux, and Slurm HPC.",
+      "version": "2.1.0"
+    }
+  ]
+}

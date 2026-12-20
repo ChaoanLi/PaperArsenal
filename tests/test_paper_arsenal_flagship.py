@@ -1,0 +1,279 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import threading
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from arsenal.cli import main as arsenal_main
+from foundry import __version__
+from foundry.align import (
+    build_socratic_interview_questions,
+    discover_environment_and_workspace,
+    run_interactive_alignment_wizard,
+)
+from foundry.autopilot.worktree import RESULTS_TSV_HEADER, compute_original_tree_digest
+from foundry.console.repl import FoundryConsoleSession
+from foundry.ledger.store import FoundryLedger
+from foundry.serve import compute_default_user_port, create_dashboard_http_server
+from foundry.tui import build_dashboard_snapshot, render_sparkline, render_tui_frame
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_socratic_align_discovery_and_contract(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    home = tmp_path / "home"
+    scratch = tmp_path / "scratch"
+    ws = tmp_path / "lab_workspace"
+    p1 = ws / "conformal-band"
+    (p1 / "paper").mkdir(parents=True)
+    (p1 / "data" / "raw").mkdir(parents=True)
+    (p1 / "paper" / "main.tex").write_text(
+        r"""\documentclass{article}
+\title{Distribution-Free Studentized Confidence Bands}
+\begin{document}
+\section{Introduction}
+JASA_template setup.
+\section{Methodology}
+Method details.
+\section{Theory}
+Theorem proof.
+\section{Experiments}
+Simulation table.
+\section{Discussion}
+Closing synthesis.
+\end{document}
+""",
+        encoding="utf-8",
+    )
+
+    sha_before = compute_original_tree_digest(p1)
+
+    # 1. Read-only discovery probe via `arsenal align --discover`
+    rc = arsenal_main(["--home", str(home), "--scratch", str(scratch), "align", "--dir", str(ws), "--discover", "--json"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    disc = payload["discovery"]
+    questions = payload["socratic_questions"]
+    assert disc["schema_version"] == "arsenal.discovery/2.1"
+    assert len(disc["discovered_projects"]) == 1
+    assert disc["discovered_projects"][0]["inferred_venue"] == "JASA"
+    assert disc["discovered_projects"][0]["inferred_stage"] == "pre_submit_overhaul"
+    assert len(questions) == 5
+    assert len(build_socratic_interview_questions(disc)) == 5
+
+    # 2. Persist alignment contract via `--answers-json`
+    answers = {
+        "autonomy_tier": "copilot",
+        "immediate_goal": "Calibrate against 10 JASA peer TeX sources and verify Table 1 coverage.",
+    }
+    rc2 = arsenal_main(
+        [
+            "--home",
+            str(home),
+            "--scratch",
+            str(scratch),
+            "align",
+            "--dir",
+            str(ws),
+            "--answers-json",
+            json.dumps(answers),
+        ]
+    )
+    assert rc2 == 0
+    aligned_res = json.loads(capsys.readouterr().out)
+    assert aligned_res["autonomy_tier"] == "copilot"
+    assert aligned_res["aligned_projects_count"] == 1
+    assert Path(aligned_res["alignment_md"]).is_file()
+    assert Path(aligned_res["alignment_json"]).is_file()
+    assert "G1_ORIGINAL_TREE_IMMUTABILITY" in Path(aligned_res["alignment_md"]).read_text(encoding="utf-8")
+
+    # 3. Interactive wizard fallback with default [Enter] answers preserves original project files 100%
+    ledger = FoundryLedger(
+        db_path=home / ".foundry" / "state" / "ledger.sqlite",
+        events_dir=scratch / "foundry" / "events",
+        snapshot_dir=home / ".foundry" / "state" / "snapshots",
+    )
+    wiz_out: list[str] = []
+    wiz_res = run_interactive_alignment_wizard(
+        p1,
+        ledger=ledger,
+        input_fn=lambda _prompt: "",
+        output_fn=wiz_out.append,
+    )
+    assert wiz_res["autonomy_tier"] == "advise"
+    assert compute_original_tree_digest(p1) == sha_before
+
+
+def test_terminal_tui_and_watch_observability(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Verify version and --help `%` safety on all new commands
+    with pytest.raises(SystemExit) as v_exit:
+        arsenal_main(["--version"])
+    assert v_exit.value.code == 0
+    assert f"PaperArsenal {__version__}" in capsys.readouterr().out
+
+    for subcmd in (["align"], ["top"], ["watch"], ["serve"]):
+        with pytest.raises(SystemExit) as h_exit:
+            arsenal_main([*subcmd, "--help"])
+        assert h_exit.value.code == 0
+        h_out = capsys.readouterr().out
+        assert "%%" not in h_out
+
+    assert render_sparkline([6.0, 6.8, 7.5, 8.6], ascii_only=False) == "▁▃▅█"
+    assert render_sparkline([6.0, 6.8, 7.5, 8.6], ascii_only=True) == ".-=@"
+
+    home = tmp_path / "home"
+    scratch = tmp_path / "scratch"
+    proj = tmp_path / "demo_icml"
+    (proj / "paper").mkdir(parents=True)
+    (proj / "paper" / "main.tex").write_text(
+        r"\documentclass{article}\begin{document}\section{Introduction}Hello.\section{Conclusion}Bye.\end{document}",
+        encoding="utf-8",
+    )
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "register", str(proj), "--venue", "ICML", "--id", "demo-icml"]) == 0
+    capsys.readouterr()
+
+    # Seed results.tsv, REVIEW_STATE.json, and diff so all 5 tabs render rich live content
+    f_dir = proj / ".foundry"
+    (f_dir / "results.tsv").write_text(
+        RESULTS_TSV_HEADER
+        + "a104f9c\tep-001\tseed_v0\t2\t6.2\tseed\tInitial baseline\n"
+        + "d38a77b\tep-002\tfix_intro\t0\t8.1\tkeep\tPromoted after swapped blind win\n",
+        encoding="utf-8",
+    )
+    (f_dir / "REVIEW_STATE.json").write_text(
+        json.dumps(
+            {
+                "round": 2,
+                "scores": [6.2, 8.1],
+                "weaknesses": [{"id": "W1", "severity": "major", "status": "RESOLVED", "summary": "Clarified finite-sample denominator"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (f_dir / "candidates").mkdir(parents=True, exist_ok=True)
+    (f_dir / "candidates" / "v0_to_incumbent.diff").write_text(
+        "--- a/paper/main.tex\n+++ b/paper/main.tex\n@@ -1,2 +1,2 @@\n-Old line\n+New verified line\n",
+        encoding="utf-8",
+    )
+
+    for tab_num, expected_snippet in (
+        (1, "demo-icml"),
+        (2, "d38a77b"),
+        (3, "W1"),
+        (4, "+New verified line"),
+        (5, "Slurm Available"),
+    ):
+        rc = arsenal_main(["--home", str(home), "--scratch", str(scratch), "top", "--once", "--tab", str(tab_num)])
+        assert rc == 0
+        frame = capsys.readouterr().out
+        assert "PAPERARSENAL" in frame
+        assert expected_snippet in frame
+
+    rc_ascii = arsenal_main(["--home", str(home), "--scratch", str(scratch), "top", "--once", "--ascii", "--no-color"])
+    assert rc_ascii == 0
+    ascii_out = capsys.readouterr().out
+    assert "\x1b[" not in ascii_out
+
+    rc_watch = arsenal_main(["--home", str(home), "--scratch", str(scratch), "watch", "--once"])
+    assert rc_watch == 0
+    assert "demo-icml" in capsys.readouterr().out
+
+    # Verify _resolve_roots without --scratch defaults inside writable `home / .arsenal / scratch` (not admin-locked `C:\Users`)
+    rc_no_scratch = arsenal_main(["--home", str(home), "top", "--once", "--no-color", "--ascii"])
+    assert rc_no_scratch == 0
+    assert "PAPERARSENAL" in capsys.readouterr().out
+
+    # Console REPL `/top` and `/align` slash commands
+    ledger = FoundryLedger(
+        db_path=home / ".foundry" / "state" / "ledger.sqlite",
+        events_dir=scratch / "foundry" / "events",
+        snapshot_dir=home / ".foundry" / "state" / "snapshots",
+    )
+    sess = FoundryConsoleSession(ledger, home_dir=home, scratch_dir=scratch)
+    assert "PaperArsenal" in sess.render_banner()
+    cont, top_txt = sess.handle_line("/top 2")
+    assert cont is True and "d38a77b" in top_txt
+    snap = build_dashboard_snapshot(ledger, home, scratch)
+    assert render_tui_frame(snap, active_tab=2, color=True)
+
+
+def test_token_protected_loopback_serve_bridge(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    scratch = tmp_path / "scratch"
+    ledger = FoundryLedger(
+        db_path=home / ".foundry" / "state" / "ledger.sqlite",
+        events_dir=scratch / "foundry" / "events",
+        snapshot_dir=home / ".foundry" / "state" / "snapshots",
+    )
+
+    p_port = compute_default_user_port("researcher_alpha")
+    assert 8700 <= p_port < 8950
+
+    # Refuses non-loopback without allow_lan and refuses short tokens
+    with pytest.raises(ValueError):
+        create_dashboard_http_server(ledger, home, scratch, host="0.0.0.0", port=0)
+    with pytest.raises(ValueError):
+        create_dashboard_http_server(ledger, home, scratch, host="127.0.0.1", port=0, token="short")
+
+    httpd, url_with_token, token = create_dashboard_http_server(ledger, home, scratch, host="127.0.0.1", port=0)
+    bound_port = int(httpd.server_address[1])
+    base_url = f"http://127.0.0.1:{bound_port}"
+    th = threading.Thread(target=httpd.serve_forever, daemon=True)
+    th.start()
+    try:
+        # 1. Unauthenticated access MUST be rejected with 403 Forbidden (critical on multi-user HPC login nodes!)
+        for path in ("/", "/api/state", "/healthz"):
+            with pytest.raises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(f"{base_url}{path}", timeout=5)
+            assert err.value.code == 403
+
+        # 2. Valid ?token=... serves HTML and sets HttpOnly; SameSite=Strict session cookie
+        with urllib.request.urlopen(url_with_token, timeout=5) as resp:
+            assert resp.status == 200
+            html = resp.read().decode("utf-8")
+            cookie_hdr = resp.headers.get("Set-Cookie") or ""
+            assert "PAPERARSENAL" in html
+            assert "HttpOnly" in cookie_hdr and "SameSite=Strict" in cookie_hdr
+
+        # 3. Session cookie authenticates /api/state without repeating token in query string
+        req = urllib.request.Request(f"{base_url}/api/state", headers={"Cookie": f"arsenal_session={token}"})
+        with urllib.request.urlopen(req, timeout=5) as api_resp:
+            assert api_resp.status == 200
+            state = json.loads(api_resp.read().decode("utf-8"))
+            assert state["schema_version"] == "arsenal.dashboard/2.1"
+            assert state["chain_integrity_ok"] is True
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        th.join(timeout=3)
+
+
+def test_flagship_docs_assets_and_relative_links() -> None:
+    for svg_rel in ("docs/assets/hero-light.svg", "docs/assets/hero-dark.svg", "docs/assets/arsenal-top-preview.svg"):
+        svg_fp = REPO_ROOT / svg_rel
+        assert svg_fp.is_file(), f"Missing SVG asset: {svg_rel}"
+        root = ET.fromstring(svg_fp.read_text(encoding="utf-8"))
+        assert root.tag.endswith("svg")
+
+    pages_html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert "Paper" in pages_html and "Arsenal" in pages_html
+    assert "AGENT_GUIDE.md" in pages_html
+
+    md_link_re = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+    for doc_rel in ("README.md", "README.zh-CN.md", "AGENT_GUIDE.md", "CLAUDE.md", "docs/CLI_REFERENCE.md"):
+        doc_fp = REPO_ROOT / doc_rel
+        assert doc_fp.is_file(), f"Missing doc: {doc_rel}"
+        txt = doc_fp.read_text(encoding="utf-8")
+        for m in md_link_re.finditer(txt):
+            target = m.group(1)
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            resolved = (doc_fp.parent / target).resolve()
+            assert resolved.exists(), f"Broken relative link `{target}` in {doc_rel}"

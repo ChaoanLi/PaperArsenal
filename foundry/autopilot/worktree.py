@@ -26,7 +26,7 @@ from foundry.integrations import locate_active_manuscript_tex
 from foundry.ledger.store import FoundryLedger
 
 
-_TREE_IGNORE_DIRS = {".foundry", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git"}
+_TREE_IGNORE_DIRS = {".foundry", ".arsenal", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git"}
 _EDITABLE_SEED_SUFFIXES = {
     ".tex",
     ".ltx",
@@ -51,7 +51,7 @@ _EDITABLE_SEED_SUFFIXES = {
     ".txt",
     ".pdf",
 }
-_SEED_EXCLUDE_DIRS = {".foundry", ".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules", ".mypy_cache"}
+_SEED_EXCLUDE_DIRS = {".foundry", ".arsenal", ".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules", ".mypy_cache"}
 _MAX_SEED_FILE_BYTES = 12 * 1024 * 1024
 RESULTS_TSV_HEADER = "commit\tepoch_id\taction_type\tmust_fix_count\treview_score\tstatus\tdescription\n"
 
@@ -96,7 +96,7 @@ def compute_worktree_content_hash(worktree_dir: Path) -> str:
         if fp.is_symlink() or not fp.is_file():
             continue
         rel = fp.relative_to(root)
-        if any(p in {".git", ".foundry", "__pycache__", ".pytest_cache"} for p in rel.parts):
+        if any(p in {".git", ".foundry", ".arsenal", "__pycache__", ".pytest_cache"} for p in rel.parts):
             continue
         h.update(rel.as_posix().encode("utf-8"))
         h.update(b"\0")
@@ -131,7 +131,7 @@ def clone_worktree(src_worktree: Path, dst_worktree: Path) -> None:
         if not fp.resolve().is_relative_to(src):
             continue
         rel = fp.relative_to(src)
-        if any(p in {".git", "__pycache__", ".pytest_cache", ".foundry"} for p in rel.parts):
+        if any(p in {".git", "__pycache__", ".pytest_cache", ".foundry", ".arsenal"} for p in rel.parts):
             continue
         target = dst / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -166,7 +166,7 @@ def _sync_tree_into_git_repo(src_worktree: Path, git_repo: Path) -> None:
         if fp.is_symlink() or not fp.is_file():
             continue
         rel = fp.relative_to(src_worktree)
-        if any(p in {".git", ".foundry", "__pycache__", ".pytest_cache"} for p in rel.parts):
+        if any(p in {".git", ".foundry", ".arsenal", "__pycache__", ".pytest_cache"} for p in rel.parts):
             continue
         dst = git_repo / rel
         dst.parent.mkdir(parents=True, exist_ok=True)

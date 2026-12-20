@@ -63,7 +63,7 @@ def test_bundled_six_skills_self_contained_and_safe_install(tmp_path: Path, monk
     res = install_bundled_skills_to_agent_homes(fake_home, apply_install=True)
     assert str(unmanaged) in res["preserved_unmanaged"]
     assert (unmanaged / "custom_user_note.txt").read_text(encoding="utf-8") == "do not overwrite"
-    assert (fake_home / ".agents" / "skills" / "research-foundry" / "SKILL.md").is_file()
+    assert (fake_home / ".agents" / "skills" / "paper-arsenal" / "SKILL.md").is_file()
     assert (fake_home / ".codex" / "skills" / "peer-anchor" / "SKILL.md").is_file()
     assert find_dangling_skill_links(fake_home) == []
 

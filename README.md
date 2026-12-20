@@ -1,100 +1,190 @@
-# research-foundry (`foundry`)
+<div align="center">
 
-[![CI](https://github.com/ChaoanLi/research-foundry/actions/workflows/ci.yml/badge.svg)](https://github.com/ChaoanLi/research-foundry/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
+  <img alt="PaperArsenal — Autonomous Research, Scientific Evidence, Narrative & Audit Loop" src="docs/assets/hero-light.svg" width="100%">
+</picture>
 
-[简体中文说明](README.zh-CN.md) · [CI-Verified Capabilities (`CAPABILITIES.md`)](CAPABILITIES.md) · [Agent Protocol (`AGENTS.md`)](AGENTS.md) · [Supervisor Playbook](handbook/SUPERVISOR_PLAYBOOK.md) · [Lifecycle Overhaul Playbook](docs/LIFECYCLE_OVERHAUL_PLAYBOOK.md) · [L0–L5 Layered Ratchet](docs/LAYERED_WRITING_CONSTRAINTS.md) · [Design & References](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md) · [HPC Deployment](docs/HPC_DEPLOYMENT.md)
+<br/>
 
-`research-foundry` (`foundry` CLI & interactive terminal console) is an all-in-one **autonomous research, 3-vendor blind verification, and manuscript acceptance engine** for statistics, machine learning, operations research, NLP, computer vision, and formal mathematics.
+[![Live Showcase](https://img.shields.io/badge/Interactive_Showcase-GitHub_Pages-8E1B24?style=flat-square)](https://chaoanli.github.io/PaperArsenal/)
+[![Agent Guide](https://img.shields.io/badge/Drop_a_Link-AGENT__GUIDE.md-101C32?style=flat-square)](AGENT_GUIDE.md)
+[![Bundled Skills](https://img.shields.io/badge/Unified_Skills-6_Built--In-B8933A?style=flat-square)](#all-6-specialist-skills-in-one-repository)
+[![Verified Gates](https://img.shields.io/badge/Verified_Capabilities-36_CI--Locked-1F7A4C?style=flat-square)](CAPABILITIES.md)
+[![CI](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml/badge.svg)](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-4B5873?style=flat-square)](LICENSE)
 
-**All 6 skills are physically built in** (`research-foundry`, `academic-writing`, `paper-workbench`, `paper-rigor`, `code-release`, and `peer-anchor` — zero external sibling clones required, zero mandatory third-party Python dependencies). Run **`foundry`** directly in your terminal to chat in plain Chinese or English with a persistent SQLite **10-Point Per-Project Master Checklist** that orchestrates `Carbon`, `Astra 6.3` (`codex`), and `Opus 5.5` (`claude`), submits/monitors Slurm experiments, calibrates against real target-venue `.tex` sources, reorganizes sections & supplements, simplifies dense math notation without touching theorem truth, and compiles offline HTML comparison portals — **without ever mutating your original manuscript repositories**.
+**[Live Interactive Showcase](https://chaoanli.github.io/PaperArsenal/)** · **[Agent Onboarding (`AGENT_GUIDE.md`)](AGENT_GUIDE.md)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[Capability Registry (`CAPABILITIES.md`)](CAPABILITIES.md)** · **[简体中文 (`README.zh-CN.md`)](README.zh-CN.md)**
 
----
-
-## Why `research-foundry` Exists: Solving Two Classic AI-Research Failure Modes
-
-1. **No Long-Horizon Amnesia or Silent Task-Skipping (`foundry beads` & `foundry run`)**
-   - Combines Anthropic's immutable contract pattern, `Beads`-style SQLite+JSONL dependency DAGs, and wave-scoped `ExecPlans`. Every atomic **Work Bead** starts fresh with a cold-start brief; workers cannot delete contract items or mark their own work done—an independent verifier checks artifacts and hashes evidence.
-2. **No Goodhart's Law or Over-Defensive "Gate-Gaming" Prose (`foundry.agents.editorial` & `foundry.canon`)**
-   - **Hard Binary Gates are limited strictly to 6 factual integrity invariants** (code-to-paper number provenance, one-shot sealed holdout, verbatim full-text citation support, non-vacuous math / Lean 4 `sorryAx`-free axioms, clean Type-42 vector PDF compilation, and zero double-blind/secret leaks).
-   - **Six-Layer (`L0`–`L5`) Monotonic Ratchet & Two-Sided Envelopes (`foundry ratchet` & [`docs/LAYERED_WRITING_CONSTRAINTS.md`](docs/LAYERED_WRITING_CONSTRAINTS.md))**: Modeled after LLVM `PreservedAnalyses` and `betterer` defect ratchets, every manuscript edit executes at an explicit layer (`L0` Contract $\rightarrow$ `L1` Evidence/Claims $\rightarrow$ `L2` C-C-C Spine $\rightarrow$ `L3` Math/Notation Hygiene $\rightarrow$ `L4` Prose/Figures/Citations $\rightarrow$ `L5` Legal Page Squeeze & Preflight). Edits at layer $k$ must preserve all frozen invariants in layers $< k$ (stored in `.foundry/ratchet.sqlite`, strictly outside Overleaf `paper/`), stay inside two-sided `[Floor, Ceiling]` tension envelopes (preventing both over-steering and defensive disclaimer diffusion), and pass `A -> B -> A` oscillation checks.
-
----
-
-## Architecture & Seven-Stage Research Pipeline
-
-1. **Stage 0–1 · Topic, Funding, Collaborator & Kill-Test Radar (`foundry pitch`)**
-   - Queries OpenAlex citation velocity, NSF Awards v1, and NIH RePORTER v2; extracts explicit Future-Work hooks from collaborator papers; audits candidate titles against AI-cliché blacklists and Oral trends; runs a **1-Page Reduction Kill Test** before burning GPU hours.
-2. **Four Entry Workflows & Conflict-Free 4-View Workspace (`new` · `adopt` · `retarget` · `revise`)**
-   - **4-View Separation**: hidden `.foundry/` machine state (blocks `*PLAN*.md`/`*NOTES*.md` clutter on `main`), `<20 MB` Overleaf-clean `paper/` (`sections/` human prose vs `generated/numbers.tex` machine macros + sidecar provenance), `experiments/`, and `deliveries/`.
-   - Supports greenfield discovery (`new`), unfinished draft completion (`adopt` with read-only snapshot, orphan-number & paper-vs-code hyperparameter drift check), venue switching (`retarget`), and AE/Referee R&R (`revise` ranking `Editor > AE > Multi-Referee Consensus > Single Referee`, conflict escalation, and Response-Letter Promise Ledger).
-3. **Stage 2–4 · Slurm Tournaments, 3-Vendor Blind Court & Lean 4 Formal Checks (`run` · `formal`)**
-   - Enforces Karpathy's 4-point baseline bug-elimination gate, Playbook A (`>3.5x` paired SE breakdown `n>=5` + out-of-sample boundary prediction), and Playbook B (error-slice concentration + 2×2 anti-A+B-patchwork gate), tracking total portfolio trials `M`.
-   - Materializes a prose-blind Phase-1 sandbox (zero `.git` or `paper/*.tex`) for technical/math auditing before permitting a single final evaluation on the immutable sealed holdout; verifies theorem bounds safely via AST (zero `eval()`) and checks Lean 4 `#print axioms` against `sorryAx`.
-4. **Stage 5a · 100% Full-Text Citation Vault & `.bib` Compiler (`foundry cite`)**
-   - Acquires arXiv e-print TeX tarballs/gzipped sources and OpenAlex/Unpaywall OA PDFs into a SHA-256 deduplicated `vault/` (routing paywalled items to `rf-inbox` as `FULLTEXT_REQUIRED`, never guessing from abstracts); folds PDF ligatures (`ﬁ`->`fi`) and heals line-break hyphens to verify $\le 40$-word verbatim quotes; invalidates stale quotes on `rebiber`-style arXiv-to-published upgrades; syncs notes to Zotero; reverse-scans lockfiles for missing software citations.
-5. **Stage 5b · Two-Layer Master Figures, Kaiming-He Table Compiler & Pixel/CVD Linter (`table-compile` · `fig-lint`)**
-   - Compiles JSON/CSV results into Kaiming-He `booktabs` LaTeX tables (matched-budget Panel A with seeded paired-bootstrap CI co-bolding + honest boundary columns, `black!65` Oracle Panel B, `gray!12` default ablation row, zero `\resizebox`, `*OR*` tables-at-end support).
-   - Emits `tueplots`/Okabe-Ito 1:1 column-width Matplotlib styles and inspects compiled PDFs for Type-3 fonts, CTM-scaled `<7.5pt` text, bounding-box label collisions, ink density, CIE $\Delta L^* \ge 15$ grayscale contrast, and Machado (2009) protanopia/deuteranopia separation.
-6. **Stage 5c–6 · Acceptance Levers, Clean-Room Release & Anti-Cognitive-Debt PI Briefing (`submission` · `brief` · `ui`)**
-   - Venue-versioned Pre-Staged Rebuttal Bank (`CVPR` 1-page appendix inoculation vs `ICML/JASA` warm checkpoints), double-blind self-citation cluster detector, Cover Letter drafter, `verbatim`-safe `arxiv-latex-cleaner` + `14:01 ET` checklist, polyglot wrappers (`R/Rcpp`, `Python+Gradio`, `Julia JuMP`), `release.toml` clean-room exporter + Nerfies `gh-pages` generator.
-   - Delivers a 5-section offline interactive **`briefing.html`** ("Student Teaching the PI": verification scorecard, assumption-toggle blackboard, honest weakest-point & `M`-trial graveyard + editorial disagreement log, 5 referee ambush Q&As, $\le 3$ PI decisions), 15-minute **`chalk_talk.md`**, and a reactive **`marimo` + file-store `MLflow` Mission Control (`foundry ui`)**.
-7. **Cluster Infrastructure Layer · HPC Quota Protection, Slurm Guardrails & 4-Tier Storage Janitor (`init` · `doctor` · `slurm-plan` · `storage`)**
-   - Protects tight `$HOME` quotas (`10 GB / 10,000` files) via `env.sh` cache redirection to `$SCRATCH` and rotated `$HOME` SQLite backups; chunks Slurm arrays with 20% `MaxSubmitJobs` headroom, Pyxis/Enroot `.sqfs` mounts, node-local `$TMPDIR` staging, and `48h` `USR1` auto-requeue; catalogs messy legacy folders via virtual symlinks and generates `fsync`-journaled 4-tier cleanup & single-file `.sqfs`/`.tar.zst` inode-deflation plans accelerated by Lustre `lfs find --lazy` and `rmlint`.
+</div>
 
 ---
 
-## `30s / 3m / 30m` Quick Start & Stage Router
+**PaperArsenal** (**ARSENAL** — *Autonomous Research, Scientific Evidence, Narrative & Audit Loop*) is a zero-dependency Python & Markdown research operating system that turns coding agents (**Claude Code / Opus**, **Codex / Astra**, **Antigravity / Carbon**) into a disciplined, self-auditing scientific team across **Windows, macOS, Linux, and Slurm HPC clusters**.
 
-```bash
-git clone https://github.com/ChaoanLi/research-foundry.git && cd research-foundry && python -m pip install -e .
-# Optional on HPC / local workstations: link all 6 bundled skills into ~/.agents, ~/.claude, and ~/.codex in one shot
-foundry init --apply-symlinks
+Most AI research tools fail in one of two ways: either they hallucinate citations, silently round metrics (`6.3%` $\rightarrow$ `6.4%`), and flatten prose into AI-template bullet soup — or they enforce rigid directory rules that break real-world lab repositories. **PaperArsenal** separates **flexible Socratic project alignment** from **hard, deterministic scientific integrity gates**:
 
-# [Interactive PI Terminal Console] Run bare `foundry` (or `foundry chat`) — talk in Chinese/English, zero context amnesia!
-foundry
-# Inside the console (`v2.0.0` `autoresearch` + `ARIS` Autonomous Research Team):
-#   /register /path/to/stats-repo --venue JASA --design auto
-#   /register /path/to/camera-ready-repo --venue ICML --scope layout_only
-#   /peers stats-repo
-#   /backlog stats-repo                                 # inspect EV-ranked backlog & self-healing HOLD tickets
-#   /loop all --cycles 20                               # foreground loop: edit/redraw/experiment -> blind A/B keep or git reset
-#   /diff stats-repo                                    # inspect exact v0 -> promoted incumbent unified diff
-#   /daemon start --cycles 100 --max-calls 300          # detached SSH-safe continuous loop across all projects!
-#   /portal                                             # offline Multi-Project Reading & Comparison Portal HTML
+- **Zero-Rigidity Onboarding**: Drop one link to your agent. It probes your OS, toolchains, Slurm partitions, and existing manuscripts read-only, asks up to 5 pre-filled questions, and aligns to *your* folder structure and autonomy comfort (`advise`, `copilot`, or `overnight`).
+- **100% Original-Tree Immutability**: Your source `.tex`, raw data, and code outside `.arsenal/` / `.foundry/` are SHA-256 hashed before and after every step. Candidate edits evolve inside an isolated Git-backed `autoresearch` worktree (`keep` commit on blind A/B win, `git reset --hard` on regression).
+- **First-Class SSH & Terminal Observability**: Built for researchers who live in SSH terminals where raw HTML is unusable — inspect everything live via **`arsenal top`** (zero-dependency 5-tab ANSI dashboard) or **`arsenal serve`** (192-bit token-protected `127.0.0.1` web workbench auto-forwarded in VS Code / Cursor Remote-SSH).
 
-# [30 seconds] One-command 6-skill harmonization (all bundled in-box -> `.foundry/reports/workbench.html`)
-foundry harmonize --project-dir ./my-paper-repo --venue ICML --draft
-# Add --draft to defer AI disclosure to the author. Remove it and keep --ai-assisted at final review.
-# Use --design observational for archival studies and --peers-dir for matched peer TeX sources.
-# DRAFT_PASS covers local required checks only. Inspect peer coverage and online DOI status separately.
+---
 
-# [3 minutes] Macro-Structure, <=5-entry Supplement Proof Navigator & Math-Diet Cognitive-Load Check
-foundry craft structure ./my-paper-repo/paper/main.tex --supplement ./my-paper-repo/paper/supplement.tex --venue jasa --out-navigator ./navigator.tex
-foundry craft math-diet ./my-paper-repo/paper/main.tex
-foundry craft preserve-theorems ./before.tex ./after.tex
+## Drop One Link to Your Agent (60-Second Onboarding)
 
-# [30 minutes] Full Cardiff 6-file Evidence Matrix + Lean/Anti-Mathiness + Kaiming-He Table 1 + Clean-Room Release & PI Briefing
-foundry lit init-protocol --project-dir . --question "Finite-sample conformal risk control under covariate shift" --design theoretical
-foundry cite fetch --key lei2018 --arxiv 1604.04173
-foundry formal check-bound --expr "4 * sqrt((p * log(2/delta)) / n)" --params-json '{"n":2000,"p":15,"delta":0.05}'
-foundry formal anti-mathiness paper/main.tex
-foundry table-compile ./results/table1_spec.json --venue jasa
-foundry fig-lint --venue jasa --tex paper/main.tex --palette "#0072B2" "#D55E00" "#64748B"
-foundry submission preflight paper/main.tex --venue ICML --ai-assisted
-foundry brief --spec-json deliveries/spec.json --out-dir deliveries/final
+Whether you are a professor checking a student's draft on a cluster or a PhD researcher managing five papers across **JASA**, **Management Science**, **SIAM/ASA JUQ**, **ICML**, **NeurIPS**, or **ACL**, paste these two lines into your agent (**Claude Code**, **Codex**, **Antigravity**, or **Cursor**):
+
+```text
+Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current
+workspace non-destructively, and interview me to align our research projects and autonomy level.
 ```
 
-| Research Stage | What It Solves | Command |
+What your agent does automatically (see [`AGENT_GUIDE.md`](AGENT_GUIDE.md)):
+1. Installs `paper-arsenal` cleanly (pure Python 3.10+ stdlib — **0 third-party pip packages** to break cluster environments) and links all 6 specialist skills.
+2. Runs `arsenal align --dir . --discover --json` (100% read-only) to detect Windows/macOS/Linux, Slurm partitions, GPUs, LaTeX/R/Julia/Lean toolchains, and active manuscript stages.
+3. Conducts a concise **5-question Socratic interview** (active projects & goal, target venue, exemplar papers whose prose style you admire, autonomy tier `advise` / `copilot` / `overnight`, and protected boundaries) and saves `.arsenal/ALIGNMENT.md`.
+
+---
+
+## Built for SSH Terminals & Local Workstations (`arsenal top` & `arsenal serve`)
+
+Terminal sessions over SSH handle raw HTML poorly, while shared HPC login nodes make naive web servers unsafe. PaperArsenal ships three synchronized observability surfaces backed by the same SQLite hash-chained ledger:
+
+<div align="center">
+  <img src="docs/assets/arsenal-top-preview.svg" alt="arsenal top 5-tab terminal dashboard over SSH" width="100%">
+</div>
+
+| Surface | Command | Best For | Key Capabilities |
+|---|---|---|---|
+| **5-Tab Terminal TUI** | `arsenal top` | Bare SSH, `tmux`, Windows PowerShell, macOS Terminal | Zero dependencies; keyboard tabs `[1-5]`, `results.tsv` Unicode sparklines (`▁▃▄▆▇█`), `ARIS` `W1..Wk` review status, colorized `v0 -> incumbent` diffs, and live `squeue` jobs |
+| **Streaming Log** | `arsenal watch` | `tmux` split panes & Slurm `.out` logs | Scrollback-safe append-only trajectory ticks (`--once` / `--ascii` supported) |
+| **Token-Protected SSH Web Bridge** | `arsenal serve` | VS Code / Cursor Remote-SSH & local browsers | Binds `127.0.0.1` on a deterministic per-user port (`8700..8949`) gated by a **192-bit cryptographic `?token=...`** so other users on a shared HPC login node cannot read your workspace |
+| **Offline HTML Workbenches** | `arsenal harmonize` / `arsenal portal` | Co-author & advisor sharing | Single-file offline KaTeX side-by-side manuscript diff cards (`aw.review/2`), `latexdiff`, and 5-section PI Chalk-Talk briefings |
+
+---
+
+## How the Closed-Loop Research Engine Works
+
+PaperArsenal synthesizes **`karpathy/autoresearch`** (isolated Git `keep`/`discard` ratcheting + `results.tsv`), **`ARIS`** (`REVIEW_STATE.json` cross-model adversarial review loops), and **36 deterministic scientific integrity gates**:
+
+```mermaid
+flowchart LR
+    A["Socratic Align<br/>(ALIGNMENT.md + v0 SHA-256 Lock)"] --> B["Workspace Executor<br/>(Isolated Git Worktree)"]
+    B --> C["6 Deterministic Gates<br/>(Decimal / Citations / Theorems / PDF)"]
+    C -- "Must-Fix > 0 (HOLD)" --> D["Self-Healing Backlog<br/>+ git reset --hard"]
+    D --> B
+    C -- "0 Blockers" --> E["2 Read-Only Blind Judges<br/>(Swapped A/B + B/A Orders)"]
+    E -- "Strict Win" --> F["git commit (keep)<br/>Update results.tsv & TUI"]
+    E -- "Tie / Regression" --> D
+    F --> G["Clean-Room Bundle<br/>& PI Chalk-Talk Briefing"]
+```
+
+1. **Executor $\neq$ Judges**: One tool-enabled Executor edits candidate `.tex`, redraws vector figures, or runs AST-sandboxed pre-registered experiments inside `.foundry/autoresearch_repo/`. Two independent vendor models audit strictly **read-only** (`--tools ""` / `-s read-only`) across **both presentation orders (`A vs B` and `B vs A`)** to eliminate position bias.
+2. **Priority-0 Empirical Peer `.tex` Calibration**: Before rewriting a word, `arsenal calibrate-tex` unpacks $K=5..10$ real accepted `.tex` sources from your target venue (`ICML`, `JASA`, `Management Science`, `SIAM/ASA JUQ`, `ACL`) to calibrate abstract math density (e.g., 0 raw `$...$` formulas in top-conference abstracts), section counts, `\paragraph` cadence, and question-mark restraint.
+3. **Self-Healing `HOLD` Conversion**: When a deterministic check or referee catches an error (e.g., a rounded percentage mismatch, an unverified secondary citation, or an opening claim stronger than Theorem 1), PaperArsenal converts the critique into a Tier-1 backlog task and iterates automatically instead of stalling.
+
+---
+
+## Every Claim Backed by Its Artifacts (What PaperArsenal Refuses to Certify)
+
+Autonomy tiers (`advise`, `copilot`, `overnight`) control what PaperArsenal may *run*; deterministic code gates control what PaperArsenal will *certify*. Every gate below is verified in CI ([`CAPABILITIES.md`](CAPABILITIES.md)):
+
+| Failure Mode Caught in Real Papers | Deterministic Gate in PaperArsenal | Enforcing Module |
 |---|---|---|
-| **0–1 · Pitch & Kill Test** | OpenAlex + NSF/NIH velocity, Oral title IQR, algebraic-collapse **1-Page Kill Test** + 5D axes | `foundry pitch` |
-| **2 · PhD Evidence Matrix** | Cardiff 6-file protocol, blocking `PRIMARY_SOURCE_REQUIRED` trace queue, scope-vs-gap guard, cold paragraph audit, persistent `litdb.sqlite` | `foundry lit` · `foundry cite` |
-| **3–4 · Math & Blind Court** | 3-vendor prose-blind verification, one-shot sealed holdout, Lean 4 `@[megatheorem]` + LaTeX-to-Lean alignment, 6-trap Anti-Mathiness | `foundry run` · `foundry formal` |
-| **5 · Tables, Figures & Craft** | Paired-seed `Reported` vs `Re-run` Table 1 + honest boundary column, Peer Figure-1 trends, PyMuPDF Type-3/overlap/CVD linter, L0–L5 Ratchet | `foundry table-compile` · `foundry fig-lint` · `foundry ratchet` |
-| **6 · Lifecycle & Submission** | Archive-first 5-mode overhauls, blind `v0` duel gate, manuscript-aware Rebuttal Bank, COI nominations, single-core `R`/`Gradio`/`JuMP` wrappers, `14:01 ET` arXiv scrub, `workbench.html` | `foundry archive` · `foundry lifecycle` · `foundry submission` · `foundry harmonize` |
-| **7 · PI Briefing & HPC** | 5-section `briefing.html`, `marimo` Mission Control, `$HOME` quota guard, FairShare/`USR1` Slurm arrays, 4-tier storage janitor | `foundry brief` · `foundry ui` · `foundry init` · `foundry doctor` · `foundry storage` |
+| **In-place corruption of author drafts or raw data** | Pre/post SHA-256 tree lock over all files outside `.arsenal/` & `.foundry/` | `foundry.autopilot.worktree` (`P-30`, `P-33`) |
+| **Decimal rounding drift (`6.34%` written as `6.4%`) or wrong statistical denominator** | Exact `Decimal` provenance trace against JSON/CSV artifacts + `--shuffle-verify` order-shuffled recomputation | `foundry.autopilot.engine` & `paper-rigor` (`P-30`, `P-31`) |
+| **Hallucinated citations, unread secondary `"as shown by A"`, or 1800s textbook padding** | Cardiff 6-file vault, verbatim quote+locator check, blocking `PRIMARY_SOURCE_REQUIRED` queue & Crossref DOI parity | `foundry.scholar.evidence_matrix` (`P-16`..`P-19`, `P-25`) |
+| **Vacuous mathiness bounds (bound $> 1$ at $n=1000$) or prose mutating theorem quantifiers** | AST numerical bound evaluator, Lean 4 `#print axioms` + quantifier parity & cryptographic theorem lock | `foundry.formal.lean_bridge` & `foundry.craft` (`P-06`, `P-20`, `P-28`) |
+| **AI-template prose (`Why...` heading spam, rhetorical `?` bursts, abstract symbol soup)** | 23-feature peer `.tex` fingerprint + Terence Tao / Z-Lab / Kaiming He exposition & table craft rules | `foundry.canon.tex_fingerprint` & `academic-writing` (`P-01`..`P-09`) |
+| **Type-3 Matplotlib fonts, raster `.png` line plots, CVD-unsafe colors, or orphan last-page tables** | Two-layer LaTeX + PyMuPDF pixel/font/Okabe-Ito CVD linter & trailing orphan-float detector | `foundry.visuals.fig_lint` & `foundry.craft` (`P-21`, `P-22`, `P-27`) |
+| **Double-blind `/scratch/<user>` path leaks, paper-vs-code hyperparameter drift, or `except: pass`** | 6-hyperparameter parity scanner, AST silent-fallback detector & clean-room anonymizer | `foundry.submission.release` & `code-release` (`P-13`, `P-23`) |
 
-## License
+---
 
-MIT License. See [LICENSE](LICENSE).
+## All 6 Specialist Skills in One Repository
+
+Everything is unified inside **`ChaoanLi/PaperArsenal`** — no multi-repo juggling or extra downloads required:
+
+| Skill | Path | Core Responsibility |
+|---|---|---|
+| **`paper-arsenal`** | [`skills/paper-arsenal/`](skills/paper-arsenal/SKILL.md) | Master Socratic alignment, closed-loop `autoresearch` + `ARIS` engine, Cardiff literature vault, Lean 4 / anti-mathiness gates, Slurm & storage janitor |
+| **`academic-writing`** | [`skills/academic-writing/`](skills/academic-writing/SKILL.md) | Anti-AI-tell mathematical, statistical & ML exposition craft, peer `.tex` fingerprinting, and L0–L5 monotonic defect ratchet |
+| **`paper-workbench`** | [`skills/paper-workbench/`](skills/paper-workbench/SKILL.md) | Single-file offline KaTeX side-by-side HTML diff & R&R review workbench (`aw.review/2`), SHA-256 patching, `response_letter.tex` & `latexdiff` |
+| **`paper-rigor`** | [`skills/paper-rigor/`](skills/paper-rigor/SKILL.md) | Decimal-exact numerical provenance tracer & causal-identification (`did` / `iv` / `rdd` / `rct` / `observational`) design auditor |
+| **`code-release`** | [`skills/code-release/`](skills/code-release/SKILL.md) | Per-library RNG seed audit, paper-to-code hyperparameter parity, polyglot trust wrappers (`R` / `pip` / `Julia JuMP`), and double-blind clean-room export |
+| **`peer-anchor`** | [`skills/peer-anchor/`](skills/peer-anchor/SKILL.md) | Blind comparative positioning against $K=10$ real venue papers, deterministic Venue Taste Cards, TPMS routing check, and `v0` vs. `Overhaul` duel gate |
+
+---
+
+## Installation & Quick Start
+
+### Option A — CLI + All 6 Agent Skills (Windows, macOS, Linux, Slurm HPC)
+
+Requires only **Python 3.10+** (zero external Python dependencies):
+
+```bash
+git clone https://github.com/ChaoanLi/PaperArsenal.git
+python -m pip install -e ./PaperArsenal
+
+# Safely link/install all 6 skills into ~/.agents/skills, ~/.claude/skills, and ~/.codex/skills
+arsenal init --apply-symlinks
+
+# Align your workspace (5 Socratic questions or --defaults) & open the terminal dashboard
+arsenal align --dir /path/to/your/projects
+arsenal top
+```
+
+> **HPC Cluster Tip (`$HOME` Quota Safe)**: On Lustre/GPFS clusters where `$HOME` has strict inode limits, clone and create your `.venv` on `$SCRATCH`, set `PIP_CACHE_DIR=$SCRATCH/.cache/pip`, and run `arsenal init --apply-symlinks`. Use `arsenal doctor` and `arsenal storage advise --roots $SCRATCH` anytime to audit quotas and reversible cleanup tiers.
+
+### Option B — Claude Code / Codex Plugin Marketplace
+
+```bash
+# Inside Claude Code:
+/plugin marketplace add ChaoanLi/PaperArsenal
+/plugin install paper-arsenal@paper-arsenal
+```
+
+---
+
+## Repository Architecture
+
+```text
+PaperArsenal/
+├── arsenal/                  # Primary `arsenal` / `paper-arsenal` CLI package
+├── foundry/                  # Core verification, alignment, TUI, SSH web bridge & autopilot engine
+│   ├── align.py              # Universal OS/HPC discovery & 5-question Socratic ALIGNMENT.md builder
+│   ├── tui.py                # Zero-dependency 5-tab ANSI Terminal TUI (`arsenal top` / `watch`)
+│   ├── serve.py              # 192-bit token-protected 127.0.0.1 Web Command Center (`arsenal serve`)
+│   ├── autopilot/            # Git-backed `autoresearch` worktree, `results.tsv` & `ARIS` closed loop
+│   ├── canon/                # 23-feature peer `.tex` fingerprinting & Tao/Z-Lab/He craft briefs
+│   ├── craft/                # Macro-structure consolidation, Proof Navigator & Math-Diet lock
+│   ├── formal/               # Lean 4 bridge, AST non-vacuous bound evaluator & 6-trap anti-mathiness
+│   ├── scholar/              # SHA-256 full-text vault, Cardiff 6-file matrix & `.bib` ISO-4 compiler
+│   ├── visuals/              # Two-layer LaTeX/PyMuPDF Type-3/CVD linter & Kaiming-He table compiler
+│   ├── submission/           # Champion kit, TPMS routing, Rebuttal Bank & clean-room anonymizer
+│   └── hpc/                  # FairShare Slurm array planner, quota doctor & reversible storage janitor
+├── skills/                   # Single-source bundle of all 6 specialist agent skills
+├── docs/                     # Interactive GitHub Pages showcase (`index.html`), SVGs & CLI reference
+├── AGENT_GUIDE.md            # Cold-start Socratic onboarding protocol for AI coding agents
+└── CAPABILITIES.md           # 36 CI-verified capability-to-symbol-to-test contracts
+```
+
+---
+
+## Citation
+
+```bibtex
+@software{li2026paperarsenal,
+  author  = {Li, Chaoan},
+  title   = {{PaperArsenal}: Autonomous Research, Scientific Evidence, Narrative and Audit Loop},
+  year    = {2026},
+  version = {2.1.0},
+  url     = {https://github.com/ChaoanLi/PaperArsenal}
+}
+```
+
+## License & Note
+
+Released under the [MIT License](LICENSE).
+*Named in tribute to the author's favorite football club; PaperArsenal is an independent academic open-source project unaffiliated with Arsenal Football Club.*
