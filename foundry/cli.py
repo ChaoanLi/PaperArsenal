@@ -119,7 +119,14 @@ from foundry.submission.release import (
     verify_single_core_and_five_year_reuse_surface,
 )
 from foundry.serve import run_arsenal_serve
-from foundry.tui import run_arsenal_top, run_arsenal_watch
+from foundry.progress import (
+    _estimate_single_p_accept,
+    format_progress_report,
+    lookup_venue_base_rate,
+    render_progress_bar,
+    resolve_ui_lang,
+)
+from foundry.tui import build_dashboard_snapshot, run_arsenal_top, run_arsenal_watch
 from foundry.visuals.fig_lint import (
     audit_manuscript_visuals_and_tells,
     audit_palette_accessibility,
@@ -170,11 +177,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--profile", default="hpc-lustre-enroot", help="Cluster profile name or path to cluster.toml")
     parser.add_argument("--home", default="", help="Override $HOME directory")
     parser.add_argument("--scratch", default="", help="Override $SCRATCH directory")
+    parser.add_argument("--lang", default="", choices=["", "en", "zh"], help="UI output language (`en` pure English or `zh` pure Chinese)")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
 
     sub = parser.add_subparsers(dest="cmd", required=False)
 
     # 0. Flagship Socratic Onboarding & SSH/Terminal Observability (v2.1 PaperArsenal)
+    p_prog = sub.add_parser("progress", help="Show manuscript completion %%, Est. P(Accept) trajectory, remaining blockers & major version summary")
+    p_prog.add_argument("project_id", nargs="?", default="", help="Optional project ID filter (defaults to all registered projects)")
+    p_prog.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
+    p_prog.add_argument("--ascii", action="store_true", help="Use pure ASCII progress bars and arrows")
+    p_prog.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    p_hist = sub.add_parser("history", help="Show clean v0 -> v1 -> v2 major version changelog (what changed, how verified, P(Accept) gain)")
+    p_hist.add_argument("project_id", nargs="?", default="", help="Optional project ID filter")
+    p_hist.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
+    p_hist.add_argument("--ascii", action="store_true", help="Use pure ASCII progress bars and arrows")
+    p_hist.add_argument("--json", action="store_true", help="Emit JSON output")
+
     p_align = sub.add_parser("align", help="100%% read-only OS/HPC workspace discovery & 5-question Socratic alignment contract (`ALIGNMENT.md`)")
     p_align.add_argument("--dir", default=".", help="Workspace or project directory to inspect and align")
     p_align.add_argument("--discover", action="store_true", help="Emit read-only environment & project discovery report + 5 pre-filled Socratic questions")
@@ -189,33 +209,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_top.add_argument("--refresh-sec", type=float, default=2.0, help="Refresh interval in seconds in interactive TTY mode")
     p_top.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
     p_top.add_argument("--ascii", action="store_true", help="Use pure ASCII borders and sparklines")
+    p_top.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`; press [l] inside TUI to toggle)")
 
     p_watch = sub.add_parser("watch", help="Stream scrollback/tmux-safe progress updates across all registered projects")
     p_watch.add_argument("--once", action="store_true", help="Emit one streaming status snapshot and exit")
     p_watch.add_argument("--interval-sec", type=float, default=5.0, help="Seconds between streaming status updates")
     p_watch.add_argument("--ascii", action="store_true", help="Use pure ASCII sparklines")
+    p_watch.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
 
     p_serve = sub.add_parser("serve", help="Launch token-protected `127.0.0.1` live Web Command Center (1-click auto-forwarded in VS Code / Cursor Remote-SSH)")
     p_serve.add_argument("--host", default="127.0.0.1", help="Bind address (defaults strictly to 127.0.0.1 for multi-user HPC login-node safety)")
     p_serve.add_argument("--port", type=int, default=0, help="Optional TCP port (defaults to per-user deterministic port in 8700..8949 with auto-fallback)")
     p_serve.add_argument("--allow-lan", action="store_true", help="Explicitly permit binding a non-loopback interface")
     p_serve.add_argument("--open-browser", action="store_true", help="Open local desktop browser automatically when not inside an SSH session")
+    p_serve.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Initial web UI language (`en` or `zh`)")
 
     p_chk = sub.add_parser("check", help="Zero-flag instant manuscript & codebase audit on current folder (auto-infers venue & builds offline HTML workbench)")
     p_chk.add_argument("project_dir", nargs="?", default=".", help="Project folder to inspect (defaults to current directory `.`)")
     p_chk.add_argument("--venue", default="auto", help="Target journal/conference (defaults to `auto` inference from LaTeX macros/styles)")
     p_chk.add_argument("--strict-submission", action="store_true", help="Enforce final submission gates including mandatory AI-usage disclosure")
     p_chk.add_argument("--design", default="auto", choices=["auto", "theoretical", "observational", "rct", "did", "iv", "rdd"])
+    p_chk.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Scorecard output language (`en` or `zh`)")
     p_chk.add_argument("--json", action="store_true", help="Emit full machine-readable JSON report instead of human scorecard")
 
     # 0b. Interactive Conversational Terminal Console & Multi-Project Autopilot (v1.0+)
-    p_chat = sub.add_parser("chat", help="Launch interactive bilingual PI Chief-of-Staff terminal console (default when running bare `arsenal` in a TTY)")
+    p_chat = sub.add_parser("chat", help="Launch interactive terminal console (default when running bare `arsenal` in a TTY)")
     p_chat.add_argument("--lead", default="", choices=["", "opus", "astra", "carbon"], help="Preferred lead conversational model")
+    p_chat.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Console language (`en` or `zh`)")
 
     p_reg = sub.add_parser("register", help="Onboard an existing project with a restorable v0 snapshot and 100%% original-tree SHA-256 lock")
     p_reg.add_argument("project_dir", nargs="?", default=".", help="Path to existing research project workspace (defaults to `.`)")
     p_reg.add_argument("--venue", default="auto", help="Target journal or conference (`auto` infers from .tex, or e.g. JASA, ICML, ACL, Management Science)")
-    p_reg.add_argument("--id", default="", help="Optional project slug ID")
+    p_reg.add_argument("--id", "--project-id", dest="id", default="", help="Optional project slug ID")
     p_reg.add_argument("--title", default="", help="Optional human-readable project title")
     p_reg.add_argument("--scope", default="full", choices=["full", "layout_only"], help="Use layout_only for read-only layout/math-diet monitoring")
     p_reg.add_argument("--design", default="auto", help="Empirical design profile (auto, theoretical, observational, rct, did, iv, rdd)")
@@ -638,6 +663,8 @@ def main(argv: list[str] | None = None) -> int:
     profile = load_cluster_profile(args.profile)
     home, scratch = _resolve_roots(args, profile)
 
+    ui_lang = resolve_ui_lang(getattr(args, "sub_lang", "") or getattr(args, "lang", ""), home_dir=home)
+
     if args.cmd is None:
         is_interactive_tty = (
             argv is None
@@ -647,13 +674,22 @@ def main(argv: list[str] | None = None) -> int:
         )
         if is_interactive_tty:
             ledger = _open_default_ledger(home, scratch)
-            return run_interactive_console(ledger, home_dir=home, scratch_dir=scratch)
+            return run_interactive_console(ledger, home_dir=home, scratch_dir=scratch, lang=ui_lang)
         parser.print_help()
         return 0
 
     if args.cmd == "chat":
         ledger = _open_default_ledger(home, scratch)
-        return run_interactive_console(ledger, home_dir=home, scratch_dir=scratch, lead_agent=args.lead)
+        return run_interactive_console(ledger, home_dir=home, scratch_dir=scratch, lead_agent=args.lead, lang=ui_lang)
+
+    if args.cmd in {"progress", "history"}:
+        ledger = _open_default_ledger(home, scratch, ingest=False)
+        snap = build_dashboard_snapshot(ledger, home, scratch, lang=ui_lang)
+        if args.json:
+            _print_out(snap, as_json=True)
+        else:
+            print(format_progress_report(snap, project_filter=args.project_id, lang=ui_lang, ascii_only=args.ascii))
+        return 0
 
     if args.cmd == "align":
         w_dir = Path(args.dir).resolve()
@@ -694,6 +730,7 @@ def main(argv: list[str] | None = None) -> int:
             no_color=args.no_color,
             ascii_only=args.ascii,
             initial_tab=args.tab,
+            lang=ui_lang,
         )
 
     if args.cmd == "watch":
@@ -705,6 +742,7 @@ def main(argv: list[str] | None = None) -> int:
             once=args.once,
             interval_sec=args.interval_sec,
             ascii_only=args.ascii,
+            lang=ui_lang,
         )
 
     if args.cmd == "serve":
@@ -717,6 +755,7 @@ def main(argv: list[str] | None = None) -> int:
             port=(args.port if args.port > 0 else None),
             allow_lan=args.allow_lan,
             open_browser=args.open_browser,
+            lang=ui_lang,
         )
 
     if args.cmd == "check":
@@ -736,29 +775,50 @@ def main(argv: list[str] | None = None) -> int:
             ver_map = rep_c.get("verifier_statuses") or {}
             ver_line = " | ".join(f"{k}={v}" for k, v in ver_map.items())
             reports = rep_c.get("reports") or {}
-            print(f"=== PaperArsenal v{__version__} · Instant Read-Only Audit (`arsenal check`) ===")
-            print(f"  Project     : {rep_c['project_dir']}")
-            print(f"  Manuscript  : {rep_c.get('main_tex') or '(none detected)'}  |  Venue: {rep_c['venue']}")
-            print(f"  Verdict     : {rep_c['status']}  (must_fix={rep_c['must_fix_count']}, total_suggestions={rep_c['total_triage_items']})")
+            mf = int(rep_c.get("must_fix_count") or 0)
+            tot_v = max(1, len(ver_map))
+            pass_v = sum(1 for v in ver_map.values() if str(v).upper() == "PASS")
+            est_ready = min(100 if mf == 0 else max(25, 88 - 10 * mf), int(round((pass_v / tot_v) * 100)))
+            est_p = _estimate_single_p_accept(
+                base_rate=lookup_venue_base_rate(str(rep_c["venue"])),
+                review_score=None,
+                must_fix_count=mf,
+                passed_gates=int(round((pass_v / tot_v) * 10)),
+            )
+            r_bar = render_progress_bar(est_ready, width=14, ascii_only=False)
+            is_zh = ui_lang == "zh"
+            if is_zh:
+                print(f"=== PaperArsenal v{__version__} · 即时只读体检 (`arsenal check`) ===")
+                print(f"  项目目录   : {rep_c['project_dir']}")
+                print(f"  主稿与刊会 : {rep_c.get('main_tex') or '(未检测到)'}  |  目标刊会: {rep_c['venue']}")
+                print(f"  当前完成度 : {r_bar}  |  预估接收率 P(Accept): {est_p:.1f}%  (必改项={mf}, 建议项={rep_c['total_triage_items']})")
+            else:
+                print(f"=== PaperArsenal v{__version__} · Instant Read-Only Audit (`arsenal check`) ===")
+                print(f"  Project     : {rep_c['project_dir']}")
+                print(f"  Manuscript  : {rep_c.get('main_tex') or '(none detected)'}  |  Venue: {rep_c['venue']}")
+                print(f"  Readiness   : {r_bar}  |  Est. P(Accept): {est_p:.1f}%  (must_fix={mf}, suggestions={rep_c['total_triage_items']})")
             if ver_line:
-                print(f"  Gates       : {ver_line}")
+                print(f"  {'子项状态   ' if is_zh else 'Gates       '}: {ver_line}")
             rev_fp = Path(str(reports.get("review_json") or ""))
             if rev_fp.is_file():
                 try:
                     rev_obj = json.loads(rev_fp.read_text(encoding="utf-8"))
                     must_items = [it for it in (rev_obj.get("items") or []) if it.get("severity") == "must_fix"]
                     if must_items:
-                        print("  Top Blockers:")
+                        print("  优先待修项 :" if is_zh else "  Top Blockers:")
                         for it in must_items[:3]:
                             lbl = str(it.get("title") or it.get("category") or "Issue").strip()
                             print(f"    - {lbl}")
                 except (OSError, json.JSONDecodeError):
                     pass
             if reports.get("workbench_html"):
-                print(f"  HTML Diff   : {reports['workbench_html']}")
+                print(f"  {'双栏对照台 ' if is_zh else 'HTML Diff   '}: {reports['workbench_html']}")
             if reports.get("checkpoint_md"):
-                print(f"  Summary MD  : {reports['checkpoint_md']}")
-            print("  Next Steps  : `arsenal align` (Socratic setup) | `arsenal top` (5-tab SSH TUI) | `arsenal serve` (live web)")
+                print(f"  {'汇总报告   ' if is_zh else 'Summary MD  '}: {reports['checkpoint_md']}")
+            if is_zh:
+                print("  下一步建议 : `arsenal register` (锁定 v0 开启版本与接收率追踪) | `arsenal top --lang zh` (终端看板)")
+            else:
+                print("  Next Steps  : `arsenal register` (track v0->v1 & P(Accept)) | `arsenal top` (5-tab SSH TUI) | `arsenal serve`")
         return 0 if rep_c["passed"] else 2
 
     if args.cmd == "register":

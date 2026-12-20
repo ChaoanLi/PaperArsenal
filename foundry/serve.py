@@ -1,12 +1,13 @@
 """Token-protected loopback HTTP live dashboard (`arsenal serve`) for SSH & local browsers.
 
-Security design for multi-user HPC login nodes (e.g., Slurm clusters like VISION):
+Security design for multi-user HPC login nodes (e.g., Slurm clusters):
 - Binds strictly to `127.0.0.1` by default (refuses `0.0.0.0` unless `--allow-lan` is explicitly set).
 - Requires a 192-bit cryptographic random `?token=...` (or session cookie / Bearer header) on every
   request so other users logged into the same shared HPC login node cannot inspect `127.0.0.1:<port>`.
 - Derives a stable per-user default port (`8700 + crc32(username) % 250`) with automatic OS free-port
   fallback so multiple researchers on one login node never collide on port `8000` / `8765`.
-- Works seamlessly with VS Code / Cursor Remote-SSH automatic port forwarding or a single `ssh -N -L`.
+- Enforces strict `en` / `zh` UI language isolation and highlights Readiness `%`, `P(Accept)` trajectory,
+  remaining steps to submission, and clean `v0 -> v1 -> v2` major version milestones.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import zlib
 
 from foundry import __version__
 from foundry.ledger.store import FoundryLedger
+from foundry.progress import resolve_ui_lang
 from foundry.tui import build_dashboard_snapshot
 
 
@@ -39,408 +41,494 @@ def compute_default_user_port(username: str = "") -> int:
     return 8700 + (zlib.crc32(user.encode("utf-8")) % 250)
 
 
-def _render_live_web_app_html() -> str:
-    """Return the self-contained HTML5/CSS/JS live PaperArsenal Web Command Center."""
-    return """<!DOCTYPE html>
-<html lang="en">
+def _render_live_web_app_html(initial_lang: str = "en") -> str:
+    """Return the self-contained HTML5/CSS/JS live PaperArsenal Progress & Version Dashboard."""
+    init_l = "zh" if initial_lang == "zh" else "en"
+    return f"""<!DOCTYPE html>
+<html lang="{init_l}" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>PaperArsenal · Live Research & Integrity Command Center</title>
+<title>PAPERARSENAL · Manuscript Progress &amp; Version Tracker</title>
 <style>
-  :root {
-    --bg: #0c1322;
-    --panel: #121c31;
-    --panel-alt: #17233d;
-    --border: #263659;
-    --text: #eef2f8;
-    --muted: #9aa8c2;
-    --oxblood: #b82935;
-    --oxblood-soft: rgba(184, 41, 53, 0.18);
-    --brass: #d4ab4c;
-    --green: #33c481;
-    --red: #f0626d;
-    --cyan: #57c1e8;
-    --mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
-    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
-  [data-theme="light"] {
-    --bg: #faf8f3;
-    --panel: #ffffff;
-    --panel-alt: #f3efe6;
-    --border: #dcd5c7;
-    --text: #101c32;
-    --muted: #5a667d;
-    --oxblood: #8e1b24;
-    --oxblood-soft: rgba(142, 27, 36, 0.10);
-    --brass: #9a7420;
-    --green: #167c4c;
-    --red: #c42b36;
-    --cyan: #0b6e99;
-  }
-  * { box-sizing: border-box; }
-  body {
+  :root {{
+    --paper: #f7f6f2;
+    --surface: #fcfbf8;
+    --code-bg: #efefea;
+    --ink: #252820;
+    --muted: #62695b;
+    --line: #dedfd5;
+    --line-strong: #c5c7ba;
+    --green: #2d6a4f;
+    --red: #d63629;
+    --amber: #8a5a10;
+    --serif: Georgia, "Songti SC", "STSong", "Times New Roman", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  }}
+  [data-theme="dark"] {{
+    --paper: #141714;
+    --surface: #1b1f1b;
+    --code-bg: #222722;
+    --ink: #f0efe8;
+    --muted: #959c8f;
+    --line: #2c312b;
+    --line-strong: #3e453d;
+    --green: #40c07b;
+    --red: #ea4d3e;
+    --amber: #e2b24a;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
     margin: 0;
-    background: var(--bg);
-    color: var(--text);
+    background: var(--paper);
+    color: var(--ink);
     font-family: var(--sans);
-    line-height: 1.5;
-  }
-  header {
+    font-size: 14.5px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }}
+  header {{
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 14px 22px;
-    background: var(--panel);
-    border-bottom: 2px solid var(--oxblood);
-  }
-  .brand {
+    gap: 14px;
+    padding: 14px 24px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+  }}
+  .brand {{
     display: flex;
     align-items: center;
     gap: 12px;
-  }
-  .brand-shield {
-    width: 30px;
-    height: 34px;
-    background: var(--oxblood);
-    clip-path: polygon(50% 0%, 100% 18%, 100% 72%, 50% 100%, 0% 72%, 0% 18%);
-    display: grid;
-    place-items: center;
-    color: #fff;
-    font-weight: 800;
-    font-family: Georgia, serif;
-    font-size: 15px;
-  }
-  .brand h1 {
+  }}
+  .brand h1 {{
     margin: 0;
-    font-size: 18px;
-    letter-spacing: 0.04em;
-    font-family: Georgia, "Times New Roman", serif;
-  }
-  .brand span {
-    font-size: 12px;
+    font: 400 22px var(--serif);
+    letter-spacing: -0.4px;
+  }}
+  .brand h1 span {{ color: var(--red); }}
+  .brand small {{
+    display: block;
+    font-size: 11.5px;
     color: var(--muted);
     font-family: var(--mono);
-  }
-  .meta-pills {
+  }}
+  .controls {{
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    font-size: 12px;
     font-family: var(--mono);
-  }
-  .pill {
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: var(--panel-alt);
-    border: 1px solid var(--border);
-  }
-  .btn {
-    cursor: pointer;
-    padding: 5px 12px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--panel-alt);
-    color: var(--text);
     font-size: 12px;
-    font-family: var(--mono);
-  }
-  .layout {
-    display: grid;
-    grid-template-columns: 290px 1fr;
-    min-height: calc(100vh - 66px);
-  }
-  @media (max-width: 880px) {
-    .layout { grid-template-columns: 1fr; }
-  }
-  aside {
-    border-right: 1px solid var(--border);
-    background: var(--panel);
-    padding: 16px;
-  }
-  aside h2 {
-    margin: 0 0 12px;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
     color: var(--muted);
-  }
-  .proj-card {
-    padding: 11px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--panel-alt);
+  }}
+  .btn {{
+    cursor: pointer;
+    padding: 5px 11px;
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 12px;
+  }}
+  .btn:hover {{ border-color: var(--ink); }}
+  .layout {{
+    display: grid;
+    grid-template-columns: 290px minmax(0, 1fr);
+    min-height: calc(100vh - 68px);
+  }}
+  @media (max-width: 860px) {{
+    .layout {{ grid-template-columns: 1fr; }}
+  }}
+  aside {{
+    border-right: 1px solid var(--line);
+    padding: 18px;
+  }}
+  aside h2 {{
+    margin: 0 0 12px;
+    font: 600 11.5px var(--mono);
+    color: var(--muted);
+  }}
+  .proj-item {{
+    padding: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
     margin-bottom: 10px;
     cursor: pointer;
-    transition: border-color 0.15s;
-  }
-  .proj-card.active {
-    border-color: var(--oxblood);
-    background: var(--oxblood-soft);
-  }
-  .proj-title {
-    font-weight: 700;
-    font-size: 14px;
+  }}
+  .proj-item.active {{
+    border-color: var(--ink);
+    border-left: 3px solid var(--red);
+  }}
+  .proj-top {{
     display: flex;
     justify-content: space-between;
-    gap: 6px;
-  }
-  .proj-sub {
+    font-weight: 600;
+    font-size: 14px;
+  }}
+  .proj-meta {{
+    font-family: var(--mono);
     font-size: 12px;
     color: var(--muted);
-    font-family: var(--mono);
     margin-top: 4px;
-  }
-  main {
-    padding: 18px 24px;
+  }}
+  .bar-track {{
+    height: 6px;
+    background: var(--code-bg);
+    margin-top: 8px;
+    overflow: hidden;
+  }}
+  .bar-fill {{
+    height: 100%;
+    background: var(--green);
+  }}
+  main {{
+    padding: 22px 28px;
     overflow-x: auto;
-  }
-  .tabs {
+  }}
+  .summary-grid {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 18px;
+  }}
+  @media (max-width: 780px) {{
+    .summary-grid {{ grid-template-columns: 1fr; }}
+  }}
+  .metric-box {{
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 14px 16px;
+  }}
+  .metric-lbl {{
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--muted);
+  }}
+  .metric-val {{
+    font: 400 28px var(--serif);
+    margin: 4px 0;
+  }}
+  .metric-sub {{
+    font-size: 12.5px;
+    color: var(--muted);
+  }}
+  .tabs {{
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 18px;
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 10px;
-  }
-  .tab {
-    padding: 7px 14px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--panel);
+    gap: 18px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 20px;
+  }}
+  .tab {{
+    padding: 8px 2px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
     color: var(--muted);
     cursor: pointer;
-    font-size: 13px;
+    font-size: 13.5px;
+  }}
+  .tab.active {{
+    color: var(--ink);
+    border-bottom-color: var(--red);
     font-weight: 600;
-  }
-  .tab.active {
-    background: var(--oxblood);
-    border-color: var(--oxblood);
-    color: #ffffff;
-  }
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 16px;
-    margin-bottom: 16px;
-  }
-  table {
+  }}
+  .section-box {{
+    margin-bottom: 24px;
+  }}
+  .section-box h3 {{
+    font: 400 20px var(--serif);
+    margin: 0 0 10px;
+  }}
+  .version-row {{
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }}
+  .version-tag {{
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--red);
+    margin-right: 8px;
+  }}
+  table {{
     width: 100%;
     border-collapse: collapse;
-    font-size: 13px;
-  }
-  th, td {
+    font-size: 13.5px;
+  }}
+  th, td {{
     text-align: left;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
-  }
-  th {
-    color: var(--muted);
+    padding: 9px 10px 9px 0;
+    border-bottom: 1px solid var(--line);
+  }}
+  th {{
+    font-family: var(--mono);
     font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .st-pass { color: var(--green); font-weight: 700; font-family: var(--mono); }
-  .st-warn { color: var(--brass); font-weight: 700; font-family: var(--mono); }
-  .st-fail { color: var(--red); font-weight: 700; font-family: var(--mono); }
-  pre.diff-box {
+    color: var(--muted);
+  }}
+  .ok {{ color: var(--green); font-family: var(--mono); font-weight: 600; }}
+  .warn {{ color: var(--amber); font-family: var(--mono); }}
+  .err {{ color: var(--red); font-family: var(--mono); font-weight: 600; }}
+  pre.diff-box {{
     margin: 0;
     padding: 14px;
-    border-radius: 8px;
-    background: var(--panel-alt);
+    background: var(--code-bg);
+    border: 1px solid var(--line);
     font-family: var(--mono);
     font-size: 12px;
     overflow-x: auto;
-    line-height: 1.45;
-  }
-  .diff-add { color: var(--green); }
-  .diff-del { color: var(--red); }
-  .diff-hunk { color: var(--cyan); font-weight: 600; }
+    line-height: 1.5;
+  }}
+  .diff-add {{ color: var(--green); }}
+  .diff-del {{ color: var(--red); }}
+  .diff-hunk {{ color: var(--muted); font-weight: 600; }}
 </style>
 </head>
 <body>
+<!-- PAPERARSENAL LIVE WORKBENCH -->
 <header>
   <div class="brand">
-    <div class="brand-shield">A</div>
+    <svg width="34" height="34" viewBox="0 0 220 220" aria-hidden="true">
+      <path d="M 20,138 L 18,18 L 202,16 L 204,200 L 20,202 L 20,178" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 88,36 L 180,32 L 184,142 L 92,146 Z" fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="round"/>
+      <path d="M 104,101 L 147,91 M 154,93 L 161,101 L 173,83" fill="none" stroke="#D63629" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 20,145 L 92,88" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round"/>
+    </svg>
     <div>
-      <h1>PAPERARSENAL</h1>
-      <span id="hdr-sub">Autonomous Research, Scientific Evidence, Narrative &amp; Audit Loop</span>
+      <h1>Paper<span>Arsenal</span></h1>
+      <small id="hdr-sub">Loading...</small>
     </div>
   </div>
-  <div class="meta-pills">
-    <span class="pill" id="pill-daemon">Daemon: ...</span>
-    <span class="pill" id="pill-agents">Agents: ...</span>
-    <span class="pill" id="pill-chain">Ledger: ...</span>
-    <button class="btn" id="btn-theme" type="button">Light / Dark</button>
+  <div class="controls">
+    <span id="meta-daemon"></span>
+    <button class="btn" id="btn-lang" type="button">中文</button>
+    <button class="btn" id="btn-theme" type="button">Dark / Light</button>
   </div>
 </header>
 <div class="layout">
   <aside>
-    <h2>Active Research Portfolio</h2>
+    <h2 id="aside-title">PROJECTS</h2>
     <div id="proj-list"></div>
   </aside>
   <main>
-    <div class="tabs" id="tab-bar">
-      <button class="tab active" data-tab="1">[1] Overview &amp; 10-Point Gates</button>
-      <button class="tab" data-tab="2">[2] Autoresearch Trajectory</button>
-      <button class="tab" data-tab="3">[3] ARIS Reviews (W1..Wk)</button>
-      <button class="tab" data-tab="4">[4] Live Diff (v0 &rarr; incumbent)</button>
-      <button class="tab" data-tab="5">[5] Compute &amp; Slurm</button>
-    </div>
+    <div id="summary-area"></div>
+    <div class="tabs" id="tab-bar"></div>
     <div id="pane-content"></div>
   </main>
 </div>
 <script>
-(function() {
+(function() {{
+  let lang = "{init_l}";
   let state = null;
   let selectedIdx = 0;
   let activeTab = 1;
   const params = new URLSearchParams(window.location.search);
   const token = params.get("token") || "";
 
-  document.getElementById("btn-theme").addEventListener("click", () => {
-    const cur = document.documentElement.getAttribute("data-theme");
-    document.documentElement.setAttribute("data-theme", cur === "light" ? "dark" : "light");
-  });
+  const UI = {{
+    en: {{
+      aside: "PROJECTS",
+      tabs: ["Progress & What's Left", "Major Versions (v0 → vk)", "Review Critique", "Manuscript Diff", "Compute & Slurm"],
+      no_proj: "No projects registered yet. Run `arsenal register` or `arsenal check` inside a paper folder.",
+      readiness: "Submission Readiness",
+      p_accept: "Estimated P(Accept)",
+      version: "Current Milestone",
+      whats_left: "Remaining Before Submission-Ready",
+      gates_hdr: "Verification Dimensions",
+      th_dim: "Dimension",
+      th_st: "Status",
+      ver_hdr: "Major Version Milestones",
+      rev_hdr: "Tracked Referee Weaknesses",
+      diff_hdr: "Manuscript Diff (v0 → current)",
+      no_diff: "No candidate diff vs. v0 baseline yet (original files remain 100% untouched).",
+      comp_hdr: "Compute & Slurm Queue",
+      lang_btn: "中文"
+    }},
+    zh: {{
+      aside: "在研论文列表",
+      tabs: ["当前进度与待办", "大版本记录 (v0 → vk)", "审稿意见追踪", "改稿前后对照", "算力与超算作业"],
+      no_proj: "当前尚无已登记项目。进入论文目录运行 `arsenal register` 或 `arsenal check` 即可开启追踪。",
+      readiness: "投稿完成度",
+      p_accept: "预估接收率 P(Accept)",
+      version: "当前大版本",
+      whats_left: "距可投稿还需完成",
+      gates_hdr: "十项核验状态",
+      th_dim: "核验维度",
+      th_st: "当前状态",
+      ver_hdr: "大版本演进摘要（自动折叠无效退化尝试）",
+      rev_hdr: "跨模型审稿指出项",
+      diff_hdr: "改稿前后对照 (v0 → 当前主干)",
+      no_diff: "当前尚无候选改稿差异（原始手稿保持 100% 零改动）。",
+      comp_hdr: "算力消耗与 Slurm 队列",
+      lang_btn: "EN"
+    }}
+  }};
 
-  document.getElementById("tab-bar").addEventListener("click", (ev) => {
-    const btn = ev.target.closest(".tab");
-    if (!btn) return;
-    activeTab = Number(btn.dataset.tab || 1);
-    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", Number(b.dataset.tab) === activeTab));
-    render();
-  });
-
-  function esc(s) {
+  function esc(s) {{
     return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
+  }}
 
-  function statusClass(st) {
-    const u = String(st || "").toUpperCase();
-    if (["PASS", "DRAFTED", "SKIPPED_BY_SCOPE", "KEEP", "SEED", "RESOLVED", "FIXED"].includes(u)) return "st-pass";
-    if (["BLOCKED", "FAIL", "HOLD", "CRASH"].includes(u)) return "st-fail";
-    return "st-warn";
-  }
-
-  function renderChart(scores) {
-    if (!scores || !scores.length) return "<p style='color:var(--muted)'>No score trajectory recorded yet.</p>";
-    const w = 560, h = 110, pad = 18;
-    const lo = Math.min(...scores), hi = Math.max(...scores);
-    const span = (hi - lo) < 1e-6 ? 1 : (hi - lo);
-    const pts = scores.map((v, i) => {
-      const x = pad + (scores.length === 1 ? (w - 2 * pad) / 2 : (i / (scores.length - 1)) * (w - 2 * pad));
+  function renderCurveSvg(vals) {{
+    if (!vals || !vals.length) return "";
+    const w = 520, h = 92, pad = 16;
+    const lo = Math.max(0, Math.min(...vals) - 4);
+    const hi = Math.min(100, Math.max(...vals) + 4);
+    const span = Math.max(1, hi - lo);
+    const pts = vals.map((v, i) => {{
+      const x = pad + (vals.length === 1 ? (w - 2 * pad) / 2 : (i / (vals.length - 1)) * (w - 2 * pad));
       const y = h - pad - ((v - lo) / span) * (h - 2 * pad);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(" ");
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:${w}px;height:${h}px;background:var(--panel-alt);border-radius:8px;border:1px solid var(--border)">
-      <polyline fill="none" stroke="var(--oxblood)" stroke-width="2.5" points="${pts}" />
+      return `${{x.toFixed(1)}},${{y.toFixed(1)}}`;
+    }}).join(" ");
+    return `<svg viewBox="0 0 ${{w}} ${{h}}" style="width:100%;max-width:${{w}}px;height:${{h}}px;background:var(--code-bg);border:1px solid var(--line);margin-bottom:14px">
+      <polyline fill="none" stroke="var(--red)" stroke-width="2.2" points="${{pts}}" />
     </svg>`;
-  }
+  }}
 
-  function render() {
+  function render() {{
+    const t = UI[lang];
+    document.getElementById("btn-lang").textContent = t.lang_btn;
+    document.getElementById("aside-title").textContent = t.aside;
+
+    const tabBar = document.getElementById("tab-bar");
+    tabBar.innerHTML = t.tabs.map((name, idx) =>
+      `<button class="tab ${{activeTab === idx + 1 ? 'active' : ''}}" data-tab="${{idx + 1}}" type="button">${{esc(name)}}</button>`
+    ).join("");
+    tabBar.querySelectorAll(".tab").forEach(b => {{
+      b.addEventListener("click", () => {{ activeTab = Number(b.dataset.tab); render(); }});
+    }});
+
     if (!state) return;
-    const d = state.daemon || {};
-    document.getElementById("pill-daemon").textContent = d.daemon_running
-      ? `Daemon: RUNNING (cycle ${d.cycle}/${d.max_cycles})`
-      : "Daemon: STANDBY";
-    const ag = (state.agents && state.agents.ready && state.agents.ready.length) ? state.agents.ready.join(", ") : "deterministic";
-    document.getElementById("pill-agents").textContent = `Agents: ${ag}`;
-    document.getElementById("pill-chain").textContent = state.chain_integrity_ok ? "Ledger: SHA-256 OK" : "Ledger: ALERT";
-    document.getElementById("hdr-sub").textContent = `v${state.version} · Updated ${state.generated_at_utc}`;
+    const d = state.daemon || {{}};
+    document.getElementById("hdr-sub").textContent = `v${{state.version}} · ${{state.generated_at_utc}}`;
+    document.getElementById("meta-daemon").textContent = d.daemon_running
+      ? (lang === "zh" ? `后台运行中 (${{d.cycle}}/${{d.max_cycles}})` : `Running (${{d.cycle}}/${{d.max_cycles}})`)
+      : (lang === "zh" ? "待命（零空转）" : "Standby");
 
     const projs = state.projects || [];
     const listEl = document.getElementById("proj-list");
-    if (!projs.length) {
-      listEl.innerHTML = "<div class='proj-sub'>0 projects registered.</div>";
-      document.getElementById("pane-content").innerHTML =
-        "<div class='card'><h3>No Registered Projects Yet</h3><p>Run <code>arsenal align --dir &lt;workspace&gt;</code> or drop the PaperArsenal GitHub link to your AI agent.</p></div>";
+    if (!projs.length) {{
+      listEl.innerHTML = "";
+      document.getElementById("summary-area").innerHTML = "";
+      document.getElementById("pane-content").innerHTML = `<p style="color:var(--muted)">${{esc(t.no_proj)}}</p>`;
       return;
-    }
+    }}
     if (selectedIdx >= projs.length) selectedIdx = 0;
-    listEl.innerHTML = projs.map((p, idx) => `
-      <div class="proj-card ${idx === selectedIdx ? 'active' : ''}" data-idx="${idx}">
-        <div class="proj-title"><span>${esc(p.project_id)}</span><span>${p.passed_gates}/${p.total_gates}</span></div>
-        <div class="proj-sub">${esc(p.target_venue)} · ${esc(p.work_state)} · +${p.promotions_count}</div>
-      </div>
-    `).join("");
-    listEl.querySelectorAll(".proj-card").forEach(el => {
-      el.addEventListener("click", () => { selectedIdx = Number(el.dataset.idx || 0); render(); });
-    });
+
+    listEl.innerHTML = projs.map((p, idx) => {{
+      const pg = p.progress || {{}};
+      const pct = Number(pg.readiness_pct || 0);
+      const curP = Number(pg.current_p_accept_pct || 0).toFixed(1);
+      const dP = Number(pg.delta_p_accept_pct || 0);
+      const sign = dP >= 0 ? "+" : "";
+      return `<div class="proj-item ${{idx === selectedIdx ? 'active' : ''}}" data-idx="${{idx}}">
+        <div class="proj-top"><span>${{esc(p.project_id)}}</span><span>${{esc(pg.current_version || 'v0')}}</span></div>
+        <div class="proj-meta">${{esc(p.target_venue)}} · ${{pct}}% · P(Acc) ${{curP}}% (${{sign}}${{dP.toFixed(1)}}%)</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${{pct}}%"></div></div>
+      </div>`;
+    }}).join("");
+    listEl.querySelectorAll(".proj-item").forEach(el => {{
+      el.addEventListener("click", () => {{ selectedIdx = Number(el.dataset.idx); render(); }});
+    }});
 
     const p = projs[selectedIdx];
+    const pg = p.progress || {{}};
+    const pct = Number(pg.readiness_pct || 0);
+    const dP = Number(pg.delta_p_accept_pct || 0);
+    const sign = dP >= 0 ? "+" : "";
+
+    document.getElementById("summary-area").innerHTML = `
+      <div class="summary-grid">
+        <div class="metric-box">
+          <div class="metric-lbl">${{esc(t.readiness)}}</div>
+          <div class="metric-val">${{pct}}%</div>
+          <div class="bar-track" style="margin-bottom:6px"><div class="bar-fill" style="width:${{pct}}%"></div></div>
+          <div class="metric-sub">${{pg.passed_gates || 0}}/${{pg.total_gates || 10}} · ${{pg.active_must_fix || 0}} ${{lang === 'zh' ? '处必改项' : 'blockers'}}</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-lbl">${{esc(t.p_accept)}}</div>
+          <div class="metric-val">${{Number(pg.current_p_accept_pct || 0).toFixed(1)}}% <span style="font-size:15px;color:var(--green)">(${{sign}}${{dP.toFixed(1)}}%)</span></div>
+          <div class="metric-sub">${{esc(pg.p_accept_basis || '')}}</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-lbl">${{esc(t.version)}}</div>
+          <div class="metric-val">${{esc(pg.current_version || 'v0')}}</div>
+          <div class="metric-sub">${{esc(pg.work_state_human || p.work_state)}}</div>
+        </div>
+      </div>`;
+
     const pane = document.getElementById("pane-content");
-    const summaryBar = `<div class="card">
-      <strong>${esc(p.title)}</strong> <span style="color:var(--muted);font-family:var(--mono)">(${esc(p.target_venue)} · tier=${esc(p.autonomy_tier)} · scope=${esc(p.scope)} · v0_sha256=${esc(p.original_sha256 || 'LOCKED')})</span>
-      <div style="margin-top:6px;font-size:13px;color:var(--muted)">Workspace: <code>${esc(p.workspace_dir)}</code> | Epoch: <code>${esc(p.latest_epoch_id)}</code></div>
-    </div>`;
-
-    if (activeTab === 1) {
-      const rows = (p.checklist || []).map(c => `
-        <tr>
-          <td style="font-family:var(--mono)">${esc(c.item_id)}</td>
-          <td>${esc(c.label_en)} <span style="color:var(--muted)">(${esc(c.label_zh)})</span></td>
-          <td class="${statusClass(c.status)}">${esc(c.status)}</td>
-          <td>${esc(c.summary || '-')}</td>
-        </tr>`).join("");
-      pane.innerHTML = summaryBar + `<div class="card"><h3>10-Point Anti-Amnesia Integrity Checklist</h3><table><thead><tr><th>Gate</th><th>Dimension</th><th>Status</th><th>Evidence Summary</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-    } else if (activeTab === 2) {
-      const tsv = (p.results_tsv || []).map(r => `
-        <tr>
-          <td style="font-family:var(--mono)">${esc(r.commit)}</td>
-          <td style="font-family:var(--mono)">${esc(r.epoch_id)}</td>
-          <td>${esc(r.action_type)}</td>
-          <td>${esc(r.must_fix_count)}</td>
-          <td>${esc(r.review_score)}</td>
-          <td class="${statusClass(r.status)}">${esc(r.status)}</td>
-          <td>${esc(r.description)}</td>
-        </tr>`).join("");
-      pane.innerHTML = summaryBar + `<div class="card"><h3>Autoresearch Score Trajectory (keep=${p.keep_count}, discard=${p.discard_count})</h3>${renderChart(p.score_history || [])}</div>` +
-        `<div class="card"><h3>Git Trial Ledger (<code>results.tsv</code>)</h3><table><thead><tr><th>Commit</th><th>Epoch</th><th>Action</th><th>Must-Fix</th><th>Score</th><th>Decision</th><th>Description</th></tr></thead><tbody>${tsv || '<tr><td colspan="7">No trials recorded yet.</td></tr>'}</tbody></table></div>`;
-    } else if (activeTab === 3) {
-      const rev = p.review_state || {};
-      const wks = (rev.weaknesses || []).map(w => `
-        <tr>
-          <td style="font-family:var(--mono)">${esc(w.id)}</td>
-          <td>${esc(w.severity || 'major')}</td>
-          <td class="${statusClass(w.status)}">${esc(w.status || 'OPEN')}</td>
-          <td>${esc(w.summary || w.description || '')}</td>
-        </tr>`).join("");
-      pane.innerHTML = summaryBar + `<div class="card"><h3>ARIS Cross-Model Review Loop (Round ${esc(rev.round || 0)})</h3><table><thead><tr><th>ID</th><th>Severity</th><th>Status</th><th>Referee Critique</th></tr></thead><tbody>${wks || '<tr><td colspan="4">No active W1..Wk weaknesses tracked yet.</td></tr>'}</tbody></table></div>`;
-    } else if (activeTab === 4) {
-      const raw = p.live_diff || "";
-      const htmlDiff = raw ? raw.split("\\n").map(ln => {
-        if (ln.startsWith("+") && !ln.startsWith("+++")) return `<div class="diff-add">${esc(ln)}</div>`;
-        if (ln.startsWith("-") && !ln.startsWith("---")) return `<div class="diff-del">${esc(ln)}</div>`;
-        if (ln.startsWith("@@")) return `<div class="diff-hunk">${esc(ln)}</div>`;
-        return `<div>${esc(ln)}</div>`;
-      }).join("") : "No candidate diff vs. v0 baseline yet (original manuscript files remain 100% untouched).";
-      pane.innerHTML = summaryBar + `<div class="card"><h3>Unified Candidate Diff (<code>v0 &rarr; incumbent</code>)</h3><pre class="diff-box">${htmlDiff}</pre></div>`;
-    } else {
-      const sq = ((state.compute && state.compute.live_squeue) || []).map(j =>
-        `<tr><td>${esc(j.job_id)}</td><td>${esc(j.name)}</td><td>${esc(j.state)}</td><td>${esc(j.elapsed)}</td><td>${esc(j.partition)}</td></tr>`
+    if (activeTab === 1) {{
+      const rem = (pg.remaining_steps || []).map(s => `<li>${{esc(s)}}</li>`).join("");
+      const rows = (p.checklist || []).map(c => {{
+        const lbl = lang === "zh" ? c.label_zh : c.label_en;
+        const ok = ["PASS", "DRAFTED", "SKIPPED_BY_SCOPE"].includes(c.status);
+        const cls = ok ? "ok" : (["FAIL", "BLOCKED", "HOLD"].includes(c.status) ? "err" : "warn");
+        const stTxt = lang === "zh"
+          ? ({{PASS:"已通过",DRAFTED:"已起草",SKIPPED_BY_SCOPE:"按范围跳过",PENDING:"待核验",HOLD:"待修复",FAIL:"未通过",BLOCKED:"受阻"}}[c.status] || c.status)
+          : c.status;
+        return `<tr><td>${{esc(lbl)}}</td><td class="${{cls}}">${{esc(stTxt)}}</td></tr>`;
+      }}).join("");
+      pane.innerHTML = `<div class="section-box"><h3>${{esc(t.whats_left)}}</h3><ol style="padding-left:20px;margin:8px 0">${{rem}}</ol></div>` +
+        `<div class="section-box"><h3>${{esc(t.gates_hdr)}}</h3><table><thead><tr><th>${{esc(t.th_dim)}}</th><th>${{esc(t.th_st)}}</th></tr></thead><tbody>${{rows}}</tbody></table></div>`;
+    }} else if (activeTab === 2) {{
+      const msHtml = (pg.milestones || []).slice().reverse().map(m => `
+        <div class="version-row">
+          <div><span class="version-tag">[${{esc(m.version)}}]</span><strong>${{esc(m.what_changed)}}</strong></div>
+          <div style="font-size:13px;color:var(--muted);margin-top:4px">${{esc(m.how_verified)}}</div>
+        </div>`).join("");
+      pane.innerHTML = `<div class="section-box"><h3>${{esc(t.ver_hdr)}}</h3>${{renderCurveSvg(pg.p_accept_series || [])}}${{msHtml}}</div>`;
+    }} else if (activeTab === 3) {{
+      const wks = ((p.review_state && p.review_state.weaknesses) || []).map(w => `
+        <tr><td style="font-family:var(--mono)">${{esc(w.id)}}</td><td>${{esc(w.status || 'OPEN')}}</td><td>${{esc(w.summary || w.description || '')}}</td></tr>`
       ).join("");
-      pane.innerHTML = summaryBar + `<div class="card"><h3>Compute &amp; Slurm Queue</h3><p>Agent Calls Used: <strong>${p.agent_calls_used}</strong> | Reserved GPU-Hours: <strong>${Number(p.gpu_hours_reserved || 0).toFixed(2)}</strong></p><table><thead><tr><th>Job ID</th><th>Name</th><th>State</th><th>Elapsed</th><th>Partition</th></tr></thead><tbody>${sq || '<tr><td colspan="5">Zero active Slurm jobs in squeue.</td></tr>'}</tbody></table></div>`;
-    }
-  }
+      pane.innerHTML = `<div class="section-box"><h3>${{esc(t.rev_hdr)}}</h3><table><tbody>${{wks || '<tr><td>—</td></tr>'}}</tbody></table></div>`;
+    }} else if (activeTab === 4) {{
+      const raw = p.live_diff || "";
+      const htmlDiff = raw ? raw.split("\\n").map(ln => {{
+        if (ln.startsWith("+") && !ln.startsWith("+++")) return `<div class="diff-add">${{esc(ln)}}</div>`;
+        if (ln.startsWith("-") && !ln.startsWith("---")) return `<div class="diff-del">${{esc(ln)}}</div>`;
+        if (ln.startsWith("@@")) return `<div class="diff-hunk">${{esc(ln)}}</div>`;
+        return `<div>${{esc(ln)}}</div>`;
+      }}).join("") : esc(t.no_diff);
+      pane.innerHTML = `<div class="section-box"><h3>${{esc(t.diff_hdr)}}</h3><pre class="diff-box">${{htmlDiff}}</pre></div>`;
+    }} else {{
+      const sq = ((state.compute && state.compute.live_squeue) || []).map(j =>
+        `<tr><td>${{esc(j.job_id)}}</td><td>${{esc(j.name)}}</td><td>${{esc(j.state)}}</td><td>${{esc(j.elapsed)}}</td><td>${{esc(j.partition)}}</td></tr>`
+      ).join("");
+      pane.innerHTML = `<div class="section-box"><h3>${{esc(t.comp_hdr)}}</h3><table><tbody>${{sq || '<tr><td>0 active Slurm jobs</td></tr>'}}</tbody></table></div>`;
+    }}
+  }}
 
-  async function poll() {
-    try {
-      const q = token ? `?token=${encodeURIComponent(token)}` : "";
-      const res = await fetch(`/api/state${q}`, { credentials: "same-origin" });
-      if (res.ok) {
+  async function poll() {{
+    try {{
+      const qs = new URLSearchParams();
+      if (token) qs.set("token", token);
+      qs.set("lang", lang);
+      const res = await fetch(`/api/state?${{qs.toString()}}`, {{ credentials: "same-origin" }});
+      if (res.ok) {{
         state = await res.json();
         render();
-      }
-    } catch (_e) {}
-  }
+      }}
+    }} catch (_e) {{}}
+  }}
 
+  document.getElementById("btn-lang").addEventListener("click", () => {{
+    lang = lang === "en" ? "zh" : "en";
+    poll();
+  }});
+  document.getElementById("btn-theme").addEventListener("click", () => {{
+    const cur = document.documentElement.getAttribute("data-theme");
+    document.documentElement.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+  }});
+
+  render();
   poll();
   setInterval(poll, 3000);
-})();
+}})();
 </script>
 </body>
 </html>
@@ -455,6 +543,7 @@ def create_dashboard_http_server(
     port: int | None = None,
     token: str | None = None,
     allow_lan: bool = False,
+    lang: str = "",
 ) -> tuple[ThreadingHTTPServer, str, str]:
     """Create and bind a token-authenticated `ThreadingHTTPServer`, returning `(server, url_with_token, token)`."""
     clean_host = host.strip() or "127.0.0.1"
@@ -468,11 +557,12 @@ def create_dashboard_http_server(
     if len(auth_token) < 12:
         raise ValueError("`arsenal serve` requires a non-empty cryptographic token (>= 12 chars).")
 
+    default_lang = resolve_ui_lang(lang, home_dir=home_dir)
     preferred_port = compute_default_user_port() if port is None else int(port)
 
     class _ArsenalDashboardHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-            return  # Suppress noisy per-poll access logs containing URL query strings
+            return
 
         def _check_auth(self, parsed_query: dict[str, list[str]]) -> tuple[bool, bool]:
             q_toks = parsed_query.get("token") or []
@@ -514,8 +604,9 @@ def create_dashboard_http_server(
                 self.wfile.write(body)
                 return
 
+            req_lang = (query.get("lang") or [default_lang])[0]
             if parsed.path in {"/", "/index.html"}:
-                body = _render_live_web_app_html().encode("utf-8")
+                body = _render_live_web_app_html(initial_lang=req_lang).encode("utf-8")
                 self.send_response(200)
                 self._send_security_headers(set_cookie=from_query)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -525,7 +616,7 @@ def create_dashboard_http_server(
                 return
 
             if parsed.path == "/api/state":
-                snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir)
+                snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=req_lang)
                 body = json.dumps(snap, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self._send_security_headers(set_cookie=False)
@@ -566,13 +657,26 @@ def create_dashboard_http_server(
     return httpd, url_with_token, auth_token
 
 
-def format_serve_banner(url_with_token: str, host: str, port: int) -> str:
+def format_serve_banner(url_with_token: str, host: str, port: int, lang: str = "en") -> str:
     """Format the SSH-friendly startup banner with VS Code Remote-SSH & `ssh -L` instructions."""
     user = os.environ.get("USER") or os.environ.get("USERNAME") or "<user>"
     hostname = socket.gethostname() or "<cluster-login-node>"
+    if lang == "zh":
+        lines = [
+            f"=== PaperArsenal v{__version__} · Token 保护实时网页总控台 ===",
+            "  本地浏览器 / VS Code & Cursor Remote-SSH 自动转发链接:",
+            f"    {url_with_token}",
+            "",
+            "  普通 SSH 终端端口转发（在本机运行）:",
+            f"    ssh -N -L {port}:127.0.0.1:{port} {user}@{hostname}",
+            f"    随后打开: {url_with_token}",
+            "",
+            f"  安全隔离: 仅绑定 `{host}:{port}` + 192 位随机 Token（与同登录节点其他用户完全隔离）。按 Ctrl+C 停止。",
+        ]
+        return "\n".join(lines)
     lines = [
         f"=== PaperArsenal v{__version__} · Token-Protected Live Web Bridge ===",
-        f"  Local / VS Code & Cursor Remote-SSH URL (1-click auto-forwarded):",
+        "  Local / VS Code & Cursor Remote-SSH URL (1-click auto-forwarded):",
         f"    {url_with_token}",
         "",
         "  Plain SSH Terminal Tunnel (run on your laptop if not using VS Code SSH):",
@@ -593,8 +697,10 @@ def run_arsenal_serve(
     port: int | None = None,
     allow_lan: bool = False,
     open_browser: bool = False,
+    lang: str = "",
 ) -> int:
     """Run the foreground `arsenal serve` HTTP dashboard loop until interrupted."""
+    ui_lang = resolve_ui_lang(lang, home_dir=home_dir)
     httpd, url, _tok = create_dashboard_http_server(
         ledger,
         home_dir=home_dir,
@@ -602,9 +708,10 @@ def run_arsenal_serve(
         host=host,
         port=port,
         allow_lan=allow_lan,
+        lang=ui_lang,
     )
     bound_port = int(httpd.server_address[1])
-    print(format_serve_banner(url, host=host, port=bound_port), flush=True)
+    print(format_serve_banner(url, host=host, port=bound_port, lang=ui_lang), flush=True)
     if open_browser and not (os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY")):
         try:
             webbrowser.open(url)

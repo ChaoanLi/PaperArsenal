@@ -256,27 +256,51 @@ def test_token_protected_loopback_serve_bridge(tmp_path: Path) -> None:
 
 
 def test_flagship_docs_assets_and_relative_links() -> None:
-    for svg_rel in ("docs/assets/hero-light.svg", "docs/assets/hero-dark.svg", "docs/assets/arsenal-top-preview.svg"):
+    en_svgs = (
+        "docs/assets/hero-light.svg",
+        "docs/assets/hero-dark.svg",
+        "docs/assets/arsenal-top-preview.svg",
+        "docs/assets/arsenal-top-preview-dark.svg",
+    )
+    all_svgs = en_svgs + (
+        "docs/assets/logo-mark.svg",
+        "docs/assets/hero-zh-light.svg",
+        "docs/assets/hero-zh-dark.svg",
+        "docs/assets/arsenal-top-preview-zh.svg",
+        "docs/assets/arsenal-top-preview-zh-dark.svg",
+    )
+    for svg_rel in all_svgs:
         svg_fp = REPO_ROOT / svg_rel
         assert svg_fp.is_file(), f"Missing SVG asset: {svg_rel}"
-        root = ET.fromstring(svg_fp.read_text(encoding="utf-8"))
+        svg_txt = svg_fp.read_text(encoding="utf-8")
+        root = ET.fromstring(svg_txt)
         assert root.tag.endswith("svg")
+        if svg_rel in en_svgs:
+            assert not re.search(r"[\u4e00-\u9fff]", svg_txt), f"CJK character leaked into English SVG: {svg_rel}"
 
     pages_html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert "PaperArsenal" in pages_html
     assert "AGENT_GUIDE.md" in pages_html
     js_m = re.search(r"<script>([\s\S]*?)</script>", pages_html)
     assert js_m is not None
+    from foundry.serve import _render_live_web_app_html
+
+    serve_html = _render_live_web_app_html("en")
+    serve_js_m = re.search(r"<script>([\s\S]*?)</script>", serve_html)
+    assert serve_js_m is not None
+
     import shutil as _sh
     import subprocess as _sp
     import tempfile as _tf
+
     node_exe = _sh.which("node")
     if node_exe:
         with _tf.TemporaryDirectory() as _td:
-            _js_p = Path(_td) / "index_check.js"
-            _js_p.write_text(js_m.group(1), encoding="utf-8")
-            _pr = _sp.run([node_exe, "--check", str(_js_p)], capture_output=True, text=True, check=False)
-            assert _pr.returncode == 0, _pr.stderr
+            for name, code in (("index_check.js", js_m.group(1)), ("serve_check.js", serve_js_m.group(1))):
+                _js_p = Path(_td) / name
+                _js_p.write_text(code, encoding="utf-8")
+                _pr = _sp.run([node_exe, "--check", str(_js_p)], capture_output=True, text=True, check=False)
+                assert _pr.returncode == 0, f"{name}: {_pr.stderr}"
 
     md_link_re = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
     awkward_tone = re.compile(r"发给导师|老板|\bprofessor\b", re.IGNORECASE)
@@ -363,3 +387,97 @@ Summary and limitations of the method.
     reg_payload = json.loads(capsys.readouterr().out)
     assert reg_payload["venue"] == "JASA"
     assert compute_original_tree_digest(p_dir) == sha_before
+
+
+def test_progress_p_accept_milestones_and_strict_lang_isolation(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home = tmp_path / "home"
+    scratch = tmp_path / "scratch"
+    p_dir = tmp_path / "jasa_prog_proj"
+    p_dir.mkdir(parents=True)
+    (p_dir / "main.tex").write_text(
+        "\\documentclass{article}\n\\begin{document}\n\\section{Introduction}\nClean prose.\n\\end{document}\n",
+        encoding="utf-8",
+    )
+
+    assert (
+        arsenal_main(
+            [
+                "--home",
+                str(home),
+                "--scratch",
+                str(scratch),
+                "register",
+                str(p_dir),
+                "--project-id",
+                "jasa-band",
+                "--venue",
+                "JASA",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    f_dir = p_dir / ".foundry"
+    f_dir.mkdir(parents=True, exist_ok=True)
+    (f_dir / "results.tsv").write_text(
+        "commit\tepoch\taction\tmust_fix\treview_score\tstatus\tdescription\n"
+        "a104f9c\tep-001\tseed_v0_baseline\t4\t6.1\tseed\tImmutable v0 snapshot\n"
+        "b72d18e\tep-002\tconsolidate_sections\t2\t7.1\tkeep\tMerged fragmented sections into 6 cohesive sections\n"
+        "c94e02a\tep-003\trewrite_abstract_hook\t2\t6.7\tdiscard\tHOLD: rounded 6.34% to 6.4% mismatch\n"
+        "d38a77b\tep-004\tfix_rounding_and_hook\t0\t8.2\tkeep\tExact Decimal parity verified; 2/2 swapped blind win\n",
+        encoding="utf-8",
+    )
+
+    # 1. JSON inspection: v0 -> v1 -> v2 milestones, discarded trial collapsed, P(Accept) strictly climbs
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "progress", "jasa-band", "--json"]) == 0
+    prog_json = json.loads(capsys.readouterr().out)
+    assert len(prog_json["projects"]) == 1
+    pg = prog_json["projects"][0]["progress"]
+    assert [m["version"] for m in pg["milestones"]] == ["v0", "v1", "v2"]
+    assert pg["discarded_trials_total"] == 1
+    series = pg["p_accept_series"]
+    assert len(series) == 3 and series[0] < series[1] < series[2]
+    assert pg["delta_p_accept_pct"] > 0
+
+    # 2. Strict English isolation: ZERO CJK characters in `--lang en` across progress, history, top, and check
+    cjk_re = re.compile(r"[\u4e00-\u9fff]")
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "progress", "--lang", "en"]) == 0
+    out_prog_en = capsys.readouterr().out
+    assert "Est. P(Accept)" in out_prog_en and "[v2]" in out_prog_en
+    assert not cjk_re.search(out_prog_en)
+
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "top", "--once", "--no-color", "--lang", "en"]) == 0
+    out_top_en = capsys.readouterr().out
+    assert "READINESS" in out_top_en and "EST. P(ACCEPT)" in out_top_en
+    assert not cjk_re.search(out_top_en)
+
+    # 3. Pure Chinese UX (`--lang zh`) across progress, history, top, check, and console REPL
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "progress", "--lang", "zh"]) == 0
+    out_prog_zh = capsys.readouterr().out
+    assert "投稿完成度" in out_prog_zh and "预估接收率" in out_prog_zh and "大版本" in out_prog_zh
+
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "history", "--lang", "zh"]) == 0
+    out_hist_zh = capsys.readouterr().out
+    assert "[v1]" in out_hist_zh and "[v2]" in out_hist_zh and "1 次" in out_hist_zh
+
+    rc_chk_zh = arsenal_main(["--home", str(home), "--scratch", str(scratch), "check", str(p_dir), "--venue", "JASA", "--lang", "zh"])
+    assert rc_chk_zh in {0, 2}
+    out_chk_zh = capsys.readouterr().out
+    assert "即时只读体检" in out_chk_zh and "预估接收率" in out_chk_zh
+
+    ledger = FoundryLedger(
+        db_path=home / ".foundry" / "state" / "ledger.sqlite",
+        events_dir=scratch / "foundry" / "events",
+        snapshot_dir=home / ".foundry" / "state" / "snapshots",
+    )
+    sess = FoundryConsoleSession(ledger, home_dir=home, scratch_dir=scratch, lang="en")
+    assert not cjk_re.search(sess.render_banner())
+    _, lang_msg = sess.handle_line("/lang zh")
+    assert "纯中文" in lang_msg
+    _, repl_prog = sess.handle_line("/progress jasa-band")
+    assert "投稿完成度" in repl_prog and "[v2]" in repl_prog
+

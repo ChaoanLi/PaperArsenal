@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="PaperArsenal mark">
+  <rect x="0" y="0" width="220" height="220" rx="6" fill="#F7F6F2"/>
+  
+    <!-- 1. Tilted manuscript page inside top-right -->
+    <path d="M 88,36 L 180,32 L 184,142 L 92,146 Z"
+          fill="#FFFFFF" stroke="#252820" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Folded dog-ear top-right corner -->
+    <path d="M 162,33 L 163,51 L 181,50" fill="none" stroke="#252820" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Quiet text lines -->
+    <path d="M 106,56 L 152,54 M 107,72 L 166,70 M 109,122 L 167,120"
+          fill="none" stroke="#C5C8BC" stroke-width="3.4" stroke-linecap="round"/>
+    <!-- Proofread line: red strike-through + crisp red checkmark -->
+    <path d="M 108,97 L 143,96" fill="none" stroke="#252820" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M 104,101 L 147,91" fill="none" stroke="#D63629" stroke-width="4.0" stroke-linecap="round"/>
+    <path d="M 154,93 L 161,101 L 173,83" fill="none" stroke="#D63629" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 2. Fountain pen (drawn cleanly with solid fill so nothing crosses through it!) -->
+    <g transform="translate(88, 106) rotate(-38)">
+      <!-- Pen body -->
+      <rect x="-46" y="-7.5" width="52" height="15" rx="4" fill="#252820" stroke="#252820" stroke-width="2"/>
+      <!-- Vermilion red grip band -->
+      <rect x="-6" y="-7.5" width="13" height="15" rx="1.5" fill="#D63629" stroke="#252820" stroke-width="2.5"/>
+      <!-- Crisp ivory fountain nib + breather hole -->
+      <polygon points="7,-6.5 25,0 7,6.5" fill="#FFFFFF" stroke="#252820" stroke-width="2.8" stroke-linejoin="round"/>
+      <line x1="13" y1="0" x2="24" y2="0" stroke="#252820" stroke-width="2.0" stroke-linecap="round"/>
+    </g>
+
+    <!-- 3. Nice Try-style continuous hand-drawn frame that flows seamlessly into an occluded thumb & sleeve holding the pen -->
+    <path d="M 20,138 L 18,18 L 202,16 L 204,200 L 20,202 L 20,178"
+          fill="none" stroke="#252820" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Filled wrist + thumb silhouette occluding pen barrel cleanly -->
+    <path d="M 18,139 L 52,110 C 60,103 72,102 78,109 C 83,115 77,124 68,127 L 61,130 C 71,129 77,136 72,143 C 68,149 58,150 51,153 L 18,179 Z"
+          fill="#F7F6F2" stroke="none"/>
+    <path d="M 20,138 L 52,110 C 60,103 72,102 78,109 C 83,115 77,124 68,127 L 58,130"
+          fill="none" stroke="#252820" stroke-width="5.0" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 63,129 C 72,129 77,136 72,143 C 68,148 61,149 53,152 L 20,178"
+          fill="none" stroke="#252820" stroke-width="5.0" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 4. Three playful Nice Try spark ticks around the nib tip -->
+    <line x1="94" y1="74" x2="96" y2="82" stroke="#D63629" stroke-width="3.8" stroke-linecap="round"/>
+    <line x1="81" y1="81" x2="87" y2="86" stroke="#252820" stroke-width="3.8" stroke-linecap="round"/>
+    <line x1="107" y1="73" x2="105" y2="81" stroke="#252820" stroke-width="3.8" stroke-linecap="round"/>
+    
+</svg>

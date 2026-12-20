@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1040 468" width="100%" role="img" aria-label="arsenal top terminal view: completion percentage, P(Accept) trajectory, and clean v0 to v3 version milestones">
+  <style>text { white-space: pre; }</style>
+  <rect x="1.5" y="1.5" width="1037" height="465" fill="#1C1F1B" stroke="#383E36" stroke-width="1.5"/>
+  <rect x="2.25" y="2.25" width="1035.5" height="30" fill="#252924"/>
+  <line x1="1.5" y1="32.5" x2="1038.5" y2="32.5" stroke="#2F352E" stroke-width="1"/>
+  <text x="24" y="21.5" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.8" fill="#9BA294">$ ssh cluster-login -t 'arsenal top'</text>
+
+  <g transform="translate(24, 48)" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="12.1">
+    <text x="0" y="16" fill="#ECEAE2" font-weight="700" font-size="13">PaperArsenal v2.1 · Manuscript Readiness, Est. P(Accept) &amp; Version History</text>
+    <text x="820" y="16" fill="#9BA294" font-size="11.5">2026-12-19 23:45 UTC</text>
+    <text x="0" y="36" fill="#9BA294" font-size="11.8">Background: <tspan fill="#6BB384" font-weight="600">● Running (cycle 6/25)</tspan>   ·   Reviewers: <tspan fill="#ECEAE2" font-weight="600">opus, astra, carbon</tspan>   ·   Original Files: <tspan fill="#6BB384" font-weight="600">Untouched (SHA-256)</tspan></text>
+    <line x1="0" y1="47" x2="992" y2="47" stroke="#2F352E" stroke-width="1"/>
+
+    <text x="0" y="67" fill="#9BA294">[1] Progress &amp; Next</text>
+    <rect x="166" y="51" width="178" height="22" fill="#E25345"/>
+    <text x="175" y="67" fill="#FAF9F5" font-weight="700">[2] Versions (v0→v3)</text>
+    <text x="360" y="67" fill="#9BA294">[3] Review Critique     [4] Manuscript Diff     [5] Compute &amp; Slurm</text>
+    <line x1="0" y1="79" x2="992" y2="79" stroke="#2F352E" stroke-width="1"/>
+
+    <text y="99" fill="#9BA294" font-weight="700" font-size="11.5"><tspan x="14">PROJECT</tspan><tspan x="188">VENUE</tspan><tspan x="318">VER</tspan><tspan x="372">READINESS</tspan><tspan x="554">EST. P(ACCEPT)</tspan><tspan x="718">TREND</tspan><tspan x="792">STATUS</tspan></text>
+    <rect x="-6" y="105" width="1004" height="22" fill="#273128"/>
+    <line x1="-6" y1="105" x2="-6" y2="127" stroke="#E25345" stroke-width="3"/>
+    <text y="121" fill="#ECEAE2" font-weight="700"><tspan x="0">&gt;</tspan><tspan x="14">conformal-band-jasa</tspan><tspan x="188">JASA</tspan><tspan x="318">v3</tspan><tspan x="372">█████████████░░░ 82%</tspan><tspan x="554">28.6% (<tspan fill="#6BB384" font-weight="700">+14.2%</tspan>)</tspan><tspan x="718">▁▃▆█</tspan><tspan x="792">New milestone promoted</tspan></text>
+    <text y="141" fill="#ECEAE2"><tspan x="0"> </tspan><tspan x="14">stochastic-opt-ms</tspan><tspan x="188">Management Sci</tspan><tspan x="318">v2</tspan><tspan x="372">███████████░░░░░ 70%</tspan><tspan x="554">21.4% (<tspan fill="#6BB384">+9.8%</tspan>)</tspan><tspan x="718">▂▅█</tspan><tspan x="792">Candidate ready for review</tspan></text>
+    <text y="161" fill="#ECEAE2"><tspan x="0"> </tspan><tspan x="14">multimodal-calib</tspan><tspan x="188">ICML</tspan><tspan x="318">v3</tspan><tspan x="372">██████████████░░ 88%</tspan><tspan x="554">46.2% (<tspan fill="#6BB384">+19.5%</tspan>)</tspan><tspan x="718">▁▄▆█</tspan><tspan x="792">In blind A/B review</tspan></text>
+    <text y="181" fill="#ECEAE2"><tspan x="0"> </tspan><tspan x="14">inverse-pde-juq</tspan><tspan x="188">SIAM/ASA JUQ</tspan><tspan x="318">v1</tspan><tspan x="372">█████████░░░░░░░ 58%</tspan><tspan x="554">26.0% (<tspan fill="#6BB384">+5.1%</tspan>)</tspan><tspan x="718">▃█</tspan><tspan x="792">Waiting on cluster job</tspan></text>
+    <line x1="0" y1="193" x2="992" y2="193" stroke="#2F352E" stroke-width="1"/>
+
+    <text x="0" y="213" fill="#ECEAE2" font-weight="700">Focused: conformal-band-jasa (JASA · v3)   |   Readiness 82%   |   Est. P(Accept): 14.4% → 19.8% → 24.5% → 28.6% (+14.2%)</text>
+    <text x="0" y="233" fill="#9BA294" font-size="11.6">Major Version Milestones (3 promoted upgrades; 2 regressive trials auto-reverted quietly in background):</text>
+
+    <text x="0" y="259" fill="#ECEAE2"><tspan fill="#D6C59A" font-weight="700">[v0]</tspan>  <tspan font-weight="700">Locked initial baseline</tspan>  <tspan fill="#9BA294">(a104f9c)</tspan></text>
+    <text x="0" y="276" fill="#9BA294" font-size="11.5">      Read-only SHA-256 snapshot · 4 blockers detected · initial Est. P(Accept) 14.4% (anchored on JASA 12.0% base rate)</text>
+
+    <text x="0" y="300" fill="#ECEAE2"><tspan fill="#6BB384" font-weight="700">[v1]</tspan>  <tspan font-weight="700">Consolidated fragmented sections &amp; added 5-entry proof roadmap</tspan>  <tspan fill="#9BA294">(b72d18e)</tspan></text>
+    <text x="0" y="317" fill="#9BA294" font-size="11.5">      Merged 9 sections into 6 against 10 JASA exemplars · blockers 4 → 2 · Est. P(Accept) 14.4% → 19.8% (+5.4%)</text>
+
+    <text x="0" y="341" fill="#ECEAE2"><tspan fill="#6BB384" font-weight="700">[v2]</tspan>  <tspan font-weight="700">Reconciled table-to-prose rounding &amp; sharpened 4-sentence abstract</tspan>  <tspan fill="#9BA294">(d38a77b)</tspan></text>
+    <text x="0" y="358" fill="#9BA294" font-size="11.5">      Blind score 7.8/10 · 0 blockers remaining · Est. P(Accept) 19.8% → 24.5% (+4.7%) (1 rounding-drift draft auto-reverted)</text>
+
+    <text x="0" y="382" fill="#ECEAE2"><tspan fill="#6BB384" font-weight="700">[v3]</tspan>  <tspan font-weight="700">Added pre-registered heavy-tail simulation &amp; vector Figure 2</tspan>  <tspan fill="#9BA294">(f89b11d)</tspan></text>
+    <text x="0" y="399" fill="#9BA294" font-size="11.5">      Blind score 8.5/10 · order-shuffled recompute exact · Est. P(Accept) 24.5% → 28.6% (+4.1%)</text>
+
+    <line x1="0" y1="412" x2="992" y2="412" stroke="#2F352E" stroke-width="1"/>
+    <text x="0" y="428" fill="#9BA294" font-size="11.4">Keys: [1-5] Switch Tab   [j/k] Select Project   [l] Language (EN/ZH)   [r] Refresh   [q] Quit   |   Web: arsenal serve</text>
+  </g>
+</svg>

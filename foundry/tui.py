@@ -23,17 +23,32 @@ from foundry.align import _infer_project_profile
 from foundry.autopilot.engine import get_daemon_status
 from foundry.briefing.dashboard import CHECKLIST_SPEC
 from foundry.ledger.store import FoundryLedger
+from foundry.progress import (
+    compute_project_progress_and_history,
+    format_gate_label,
+    render_progress_bar,
+    resolve_ui_lang,
+    save_ui_lang_preference,
+)
 
 
 _SPARK_UNICODE = "▁▂▃▄▅▆▇█"
 _SPARK_ASCII = "._-~=+#@"
 
-_TAB_TITLES: tuple[tuple[int, str], ...] = (
-    (1, "Overview & Gates"),
-    (2, "Trajectory (results.tsv)"),
-    (3, "ARIS Reviews (W1..Wk)"),
-    (4, "Live Diff (v0->incumbent)"),
+_TAB_TITLES_EN: tuple[tuple[int, str], ...] = (
+    (1, "Progress & Next"),
+    (2, "Versions (v0->vk)"),
+    (3, "Review Critique"),
+    (4, "Manuscript Diff"),
     (5, "Compute & Slurm"),
+)
+
+_TAB_TITLES_ZH: tuple[tuple[int, str], ...] = (
+    (1, "进度与待办"),
+    (2, "大版本记录 (v0->vk)"),
+    (3, "审稿意见"),
+    (4, "改稿前后对照"),
+    (5, "算力与队列"),
 )
 
 
@@ -181,8 +196,14 @@ def _probe_live_squeue() -> list[dict[str, str]]:
         return []
 
 
-def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir: Path) -> dict[str, Any]:
+def build_dashboard_snapshot(
+    ledger: FoundryLedger,
+    home_dir: Path,
+    scratch_dir: Path,
+    lang: str = "",
+) -> dict[str, Any]:
     """Assemble the unified live state snapshot shared by `arsenal top`, `arsenal watch`, and `arsenal serve`."""
+    ui_lang = resolve_ui_lang(lang, home_dir=home_dir)
     raw_projects = ledger.list_projects()
     daemon = get_daemon_status(home_dir)
     probed_agents = probe_agent_clis()
@@ -239,13 +260,26 @@ def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir:
                 except (OSError, json.JSONDecodeError):
                     pass
 
+        work_st = str(meta.get("work_state") or "IDLE")
+        ven_str = str(p.get("target_venue") or "ICML")
+        prog_summary = compute_project_progress_and_history(
+            venue=ven_str,
+            workspace_dir=w_dir,
+            checklist=checklist_rows,
+            tsv_rows=tsv_rows,
+            review_state=rev_state,
+            open_backlog=open_backlog,
+            work_state=work_st,
+            lang=ui_lang,
+        )
+
         projects_out.append(
             {
                 "project_id": str(p["project_id"]),
                 "title": str(p.get("title") or p["project_id"]),
-                "target_venue": str(p.get("target_venue") or "ICML"),
+                "target_venue": ven_str,
                 "workspace_dir": str(w_dir),
-                "work_state": str(meta.get("work_state") or "IDLE"),
+                "work_state": work_st,
                 "scope": str(meta.get("scope") or "full"),
                 "promotions_count": int(meta.get("promotions_count") or 0),
                 "agent_calls_used": int(meta.get("agent_calls_used") or 0),
@@ -267,12 +301,14 @@ def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir:
                 "live_diff": "" if meta.get("scope") == "layout_only" else _read_project_diff(w_dir),
                 "slurm_jobs": p.get("slurm_jobs") or [],
                 "autonomy_tier": str(align_data.get("autonomy_tier") or "advise"),
+                "progress": prog_summary,
             }
         )
 
     cwd_profile = _infer_project_profile(Path.cwd()) if not projects_out else None
     return {
         "schema_version": "arsenal.dashboard/2.1",
+        "lang": ui_lang,
         "version": __version__,
         "generated_at_utc": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
         "chain_integrity_ok": ledger.verify_chain_integrity(),
@@ -338,37 +374,57 @@ def render_tui_frame(
     height: int = 32,
     color: bool = True,
     ascii_only: bool = False,
+    lang: str = "",
 ) -> str:
-    """Render one crisp terminal frame for `arsenal top`."""
+    """Render one crisp terminal frame for `arsenal top` with strict single-language (`en` or `zh`) UX."""
+    ui_lang = "zh" if (lang or snapshot.get("lang")) == "zh" else "en"
+    is_zh = ui_lang == "zh"
     w = max(76, min(width, 160))
     pal = _AnsiPalette(color)
     rule_ch = "-" if ascii_only else "─"
     heavy_ch = "=" if ascii_only else "━"
+    arrow_ch = "->" if ascii_only else "→"
 
     daemon = snapshot.get("daemon") or {}
     d_running = bool(daemon.get("daemon_running"))
-    d_badge = (
-        pal.green(f"● RUNNING (pid={daemon.get('pid')}, cycle={daemon.get('cycle')}/{daemon.get('max_cycles')})")
-        if d_running
-        else pal.brass("○ STANDBY (zero idle burn)")
-    )
+    if is_zh:
+        d_badge = (
+            pal.green(f"● 运行中 (pid={daemon.get('pid')}, 第 {daemon.get('cycle')}/{daemon.get('max_cycles')} 轮)")
+            if d_running
+            else pal.brass("○ 待命（无后台空转）")
+        )
+    else:
+        d_badge = (
+            pal.green(f"● RUNNING (pid={daemon.get('pid')}, cycle={daemon.get('cycle')}/{daemon.get('max_cycles')})")
+            if d_running
+            else pal.brass("○ STANDBY (zero idle burn)")
+        )
     if ascii_only:
         d_badge = d_badge.replace("●", "*").replace("○", "o")
 
     ready_agents = (snapshot.get("agents") or {}).get("ready") or []
-    agents_badge = ", ".join(ready_agents) if ready_agents else "deterministic-gates"
-    chain_badge = pal.green("VERIFIED") if snapshot.get("chain_integrity_ok") else pal.red("ALERT")
+    agents_badge = ", ".join(ready_agents) if ready_agents else ("确定性门禁" if is_zh else "deterministic-gates")
+    chain_ok = bool(snapshot.get("chain_integrity_ok"))
+    chain_badge = pal.green("零改动已校验" if is_zh else "UNTOUCHED") if chain_ok else pal.red("异常" if is_zh else "ALERT")
 
     lines: list[str] = []
-    title_str = f" PAPERARSENAL v{snapshot.get('version', __version__)} · TERMINAL RESEARCH & INTEGRITY COMMAND CENTER "
+    title_str = (
+        f" PAPERARSENAL v{snapshot.get('version', __version__)} · 论文完成度、接收率与大版本追踪 "
+        if is_zh
+        else f" PAPERARSENAL v{snapshot.get('version', __version__)} · Progress, P(Accept) & Version History "
+    )
     lines.append(pal.oxblood(heavy_ch * w))
     lines.append(f"{pal.bold(title_str)}  {pal.dim(str(snapshot.get('generated_at_utc', '')))}")
-    lines.append(f" Daemon: {d_badge}  |  Agents: {pal.cyan(agents_badge)}  |  Ledger Hash-Chain: {chain_badge}")
+    if is_zh:
+        lines.append(f" 后台: {d_badge}  |  评审模型: {pal.cyan(agents_badge)}  |  原稿保护: {chain_badge}")
+    else:
+        lines.append(f" Background: {d_badge}  |  Models: {pal.cyan(agents_badge)}  |  Original Files: {chain_badge}")
     lines.append(pal.dim(rule_ch * w))
 
     # Tab bar
+    tabs = _TAB_TITLES_ZH if is_zh else _TAB_TITLES_EN
     tab_chunks: list[str] = []
-    for t_num, t_name in _TAB_TITLES:
+    for t_num, t_name in tabs:
         lbl = f" [{t_num}] {t_name} "
         tab_chunks.append(pal.active_tab(lbl) if t_num == active_tab else pal.dim(lbl))
     lines.append("".join(tab_chunks))
@@ -376,108 +432,175 @@ def render_tui_frame(
 
     projs: list[dict[str, Any]] = snapshot.get("projects") or []
     if not projs:
-        lines.append(pal.brass(" No projects registered in ledger yet."))
-        cwd_hint = snapshot.get("cwd_unregistered_hint")
-        if isinstance(cwd_hint, dict) and cwd_hint.get("main_tex"):
-            lines.append(
-                pal.cyan(
-                    f" Detected manuscript in current folder: `{cwd_hint['main_tex']}` "
-                    f"(inferred venue: {cwd_hint.get('inferred_venue', 'UNDETERMINED')})"
+        if is_zh:
+            lines.append(pal.brass(" 当前尚无已登记论文项目。"))
+            cwd_hint = snapshot.get("cwd_unregistered_hint")
+            if isinstance(cwd_hint, dict) and cwd_hint.get("main_tex"):
+                lines.append(
+                    pal.cyan(
+                        f" 已在当前目录检测到手稿: `{cwd_hint['main_tex']}` "
+                        f"（推断目标刊会: {cwd_hint.get('inferred_venue', 'UNDETERMINED')}）"
+                    )
                 )
-            )
-        lines.append(" Zero-flag quick commands:")
-        lines.append("   1. `arsenal check`        (instant read-only 6-skill audit + offline HTML diff workbench)")
-        lines.append("   2. `arsenal align`        (5-question Socratic workspace alignment & auto-onboarding)")
-        lines.append("   3. `arsenal register`     (lock v0 SHA-256 baseline & add current folder to this TUI)")
-        lines.append(pal.dim(rule_ch * w))
-        lines.append(pal.dim(" Keys: [1-5] Switch Tab  [r] Refresh  [q] Quit  |  Live SSH Web Bridge: `arsenal serve`"))
+            lines.append(" 零参数快速开始:")
+            lines.append("   1. `arsenal check --lang zh`     （即刻只读体检并生成离线双栏 HTML 对照台）")
+            lines.append("   2. `arsenal register`            （锁定 v0 原稿哈希并开启完成度与接收率追踪）")
+            lines.append("   3. `arsenal align`               （五问交互式对齐多课题工作流）")
+            lines.append(pal.dim(rule_ch * w))
+            lines.append(pal.dim(" 快捷键: [1-5] 切换标签  [l] 切换中/英  [r] 刷新  [q] 退出  |  网页版: `arsenal serve`"))
+        else:
+            lines.append(pal.brass(" No projects registered in ledger yet."))
+            cwd_hint = snapshot.get("cwd_unregistered_hint")
+            if isinstance(cwd_hint, dict) and cwd_hint.get("main_tex"):
+                lines.append(
+                    pal.cyan(
+                        f" Detected manuscript in current folder: `{cwd_hint['main_tex']}` "
+                        f"(inferred venue: {cwd_hint.get('inferred_venue', 'UNDETERMINED')})"
+                    )
+                )
+            lines.append(" Zero-flag quick commands:")
+            lines.append("   1. `arsenal check`        (instant read-only audit + offline HTML diff workbench)")
+            lines.append("   2. `arsenal register`     (lock v0 SHA-256 baseline & track readiness / P(Accept))")
+            lines.append("   3. `arsenal align`        (5-question workspace alignment & auto-onboarding)")
+            lines.append(pal.dim(rule_ch * w))
+            lines.append(pal.dim(" Keys: [1-5] Tab  [l] Language (EN/ZH)  [r] Refresh  [q] Quit  |  Web: `arsenal serve`"))
         return "\n".join(lines)
 
     sel_i = max(0, min(selected_idx, len(projs) - 1))
     sel = projs[sel_i]
-
-    # Multi-project roster strip
-    lines.append(
-        pal.bold("  PROJECT ID           VENUE               STATE                 GATES   PROMO   TRAJECTORY        BUDGET")
+    sel_prog = sel.get("progress") or compute_project_progress_and_history(
+        venue=sel["target_venue"],
+        workspace_dir=Path(sel["workspace_dir"]),
+        checklist=sel.get("checklist") or [],
+        tsv_rows=sel.get("results_tsv") or [],
+        review_state=sel.get("review_state") or {},
+        open_backlog=sel.get("open_backlog") or [],
+        work_state=sel.get("work_state", "IDLE"),
+        lang=ui_lang,
     )
+
+    # First-Principles Multi-Project Roster Strip: Version, Readiness %, P(Accept) & Gain, Curve, Human Status!
+    if is_zh:
+        lines.append(
+            pal.bold("  课题项目              目标刊会          版本  完成度              预估接收率 P(Accept)   曲线      当前进展")
+        )
+    else:
+        lines.append(
+            pal.bold("  PROJECT               VENUE             VER   READINESS           EST. P(ACCEPT)         CURVE     STATUS")
+        )
     for idx, p in enumerate(projs[:8]):
         ptr = ">" if idx == sel_i else " "
-        spark = render_sparkline(p.get("score_history") or [], ascii_only=ascii_only)
-        gates_txt = f"{p['passed_gates']}/{p['total_gates']}"
-        promo_txt = f"+{p['promotions_count']}"
-        bud_txt = f"{p['agent_calls_used']}c/{p['gpu_hours_reserved']:.1f}h"
+        pg = p.get("progress") or sel_prog
+        p_series = pg.get("p_accept_series") or p.get("score_history") or []
+        spark = render_sparkline([float(x) for x in p_series], ascii_only=ascii_only)
+        mini_bar = render_progress_bar(int(pg.get("readiness_pct", 0)), width=10, ascii_only=ascii_only)
+        cur_p = float(pg.get("current_p_accept_pct", 0.0))
+        d_p = float(pg.get("delta_p_accept_pct", 0.0))
+        sign = "+" if d_p >= 0 else ""
+        p_txt = f"{cur_p:>4.1f}% ({sign}{d_p:.1f}%)"
+        st_human = _clip(str(pg.get("work_state_human") or p["work_state"]), 24)
         row_raw = (
-            f"{ptr} {_clip(p['project_id'], 19):<19}  {_clip(p['target_venue'], 18):<18}  "
-            f"{_clip(p['work_state'], 20):<20}  {gates_txt:<6}  {promo_txt:<6}  {spark:<16}  {bud_txt}"
+            f"{ptr} {_clip(p['project_id'], 20):<20}  {_clip(p['target_venue'], 16):<16}  "
+            f"{str(pg.get('current_version', 'v0')):<4}  {mini_bar:<18}  {p_txt:<21}  {spark:<8}  {st_human}"
         )
         lines.append(pal.cyan(row_raw) if idx == sel_i else row_raw)
     lines.append(pal.dim(rule_ch * w))
 
-    # Active tab detail pane for selected project
-    hdr_detail = (
-        f" Selected: `{sel['project_id']}` ({sel['target_venue']}, tier={sel['autonomy_tier']}, scope={sel['scope']}) "
-        f"| v0 SHA-256 Lock: {sel['original_sha256'] or 'LOCKED'} | Epoch: {sel['latest_epoch_id']}"
-    )
+    # Selected project headline
+    full_bar = render_progress_bar(int(sel_prog["readiness_pct"]), width=16, ascii_only=ascii_only)
+    p_chain = f" {arrow_ch} ".join(f"{v:.1f}%" for v in (sel_prog.get("p_accept_series") or [])[-5:])
+    d_tot = float(sel_prog.get("delta_p_accept_pct", 0.0))
+    d_sign = "+" if d_tot >= 0 else ""
+    if is_zh:
+        hdr_detail = (
+            f" 当前聚焦: `{sel['project_id']}` ({sel['target_venue']} · {sel_prog['current_version']})  "
+            f"|  完成度: {full_bar}  |  预估接收率: {p_chain} ({d_sign}{d_tot:.1f}%)"
+        )
+    else:
+        hdr_detail = (
+            f" Focused: `{sel['project_id']}` ({sel['target_venue']} · {sel_prog['current_version']})  "
+            f"|  Readiness: {full_bar}  |  Est. P(Accept): {p_chain} ({d_sign}{d_tot:.1f}%)"
+        )
     lines.append(pal.bold(_clip(hdr_detail, w)))
 
     remaining_rows = max(8, height - len(lines) - 3)
 
     if active_tab == 1:
-        for c in sel.get("checklist") or []:
+        # First show: "How close are we to done, and what exact steps remain?"
+        rem_steps = sel_prog.get("remaining_steps") or []
+        if is_zh:
+            lines.append(pal.brass(f"  距可投稿还需完成 ({len(rem_steps)} 项重点) · 校准依据: {sel_prog.get('p_accept_basis', '')}:"))
+        else:
+            lines.append(pal.brass(f"  Remaining Before Submission-Ready ({len(rem_steps)}) · Basis: {sel_prog.get('p_accept_basis', '')}:"))
+        for s_idx, step_txt in enumerate(rem_steps[:4], start=1):
+            lines.append(f"    {s_idx}. {_clip(step_txt, w - 8)}")
+        lines.append(pal.dim("  " + (rule_ch * max(20, w - 4))))
+
+        for c in (sel.get("checklist") or [])[: max(4, remaining_rows - 6)]:
             st = c["status"]
+            if is_zh:
+                st_disp = {"PASS": "已通过", "DRAFTED": "已起草", "SKIPPED_BY_SCOPE": "按范围跳过", "PENDING": "待核验", "HOLD": "待修复", "FAIL": "未通过", "BLOCKED": "受阻"}.get(st, st)
+            else:
+                st_disp = st
             st_fmt = (
-                pal.green(f"{st:<16}")
+                pal.green(f"{st_disp:<14}")
                 if st in {"PASS", "DRAFTED", "SKIPPED_BY_SCOPE"}
-                else (pal.red(f"{st:<16}") if st in {"BLOCKED", "FAIL", "HOLD"} else pal.brass(f"{st:<16}"))
+                else (pal.red(f"{st_disp:<14}") if st in {"BLOCKED", "FAIL", "HOLD"} else pal.dim(f"{st_disp:<14}"))
             )
-            summ = _clip(c.get("summary") or "-", max(24, w - 48))
-            lines.append(f"  [{c['item_id'][:2]}] {c['label_en']:<24} {st_fmt} {summ}")
-        open_bl = sel.get("open_backlog") or []
-        if open_bl and len(lines) < height - 4:
-            lines.append(pal.dim(f"  Open EV Backlog ({sel['open_backlog_count']} open / {sel['resolved_backlog_count']} resolved):"))
-            for b in open_bl[:3]:
-                b_title = _clip(str(b.get("title") or b.get("action_type") or ""), w - 26)
-                lines.append(f"    - [{b.get('status', 'OPEN')}] {b_title}")
+            g_lbl = format_gate_label(c["item_id"], c.get("label_en", ""), lang=ui_lang)
+            lines.append(f"  [{c['item_id'][:2]}] {g_lbl:<38} {st_fmt}")
 
     elif active_tab == 2:
-        tsv_rows = sel.get("results_tsv") or []
-        spark_full = render_sparkline(sel.get("score_history") or [], ascii_only=ascii_only)
-        lines.append(
-            f"  Autoresearch Git Ledger (`results.tsv`): keep={sel['keep_count']} | discard={sel['discard_count']} | curve={pal.cyan(spark_full)}"
-        )
-        if not tsv_rows:
-            lines.append(pal.dim("  No autoresearch trials recorded yet. Run `arsenal autopilot --continuous` to start closed-loop evolution."))
+        # Clean Major Version History (`v0 -> v1 -> v2`): What changed & How verified (no raw log soup!)
+        milestones = sel_prog.get("milestones") or []
+        disc_tot = int(sel_prog.get("discarded_trials_total", 0))
+        if is_zh:
+            lines.append(
+                f"  大版本里程碑（共晋升 {max(0, len(milestones) - 1)} 个正式版本；自动回滚 {disc_tot} 次未达标尝试）:"
+            )
         else:
-            lines.append(pal.dim("  COMMIT    EPOCH            ACTION               MUST_FIX  SCORE   STATUS    DESCRIPTION"))
-            for r in tsv_rows[-max(4, remaining_rows - 3):]:
-                st_raw = str(r.get("status") or "")
-                st_col = pal.green(f"{st_raw:<8}") if st_raw in {"keep", "seed"} else pal.brass(f"{st_raw:<8}")
-                desc = _clip(str(r.get("description") or ""), max(20, w - 78))
-                lines.append(
-                    f"  {_clip(r.get('commit', '-'), 8):<8}  {_clip(r.get('epoch_id', '-'), 15):<15}  "
-                    f"{_clip(r.get('action_type', '-'), 19):<19}  {str(r.get('must_fix_count', '0')):<8}  "
-                    f"{str(r.get('review_score', '-')):<6}  {st_col}  {desc}"
-                )
+            lines.append(
+                f"  Major Version Milestones ({max(0, len(milestones) - 1)} promoted upgrade(s); {disc_tot} regressive trial(s) auto-reverted):"
+            )
+        for ms in milestones[-max(3, (remaining_rows - 2) // 2):]:
+            v_badge = pal.green(f"[{ms['version']}]") if ms["version"] != "v0" else pal.cyan("[v0]")
+            c_ref = f"({ms['commit']})" if ms.get("commit") and ms["commit"] not in {"-", "baseline"} else ""
+            lines.append(f"  {v_badge} {pal.bold(_clip(ms['what_changed'], w - 22))} {pal.dim(c_ref)}")
+            lines.append(f"       {pal.dim(_clip(ms['how_verified'], w - 10))}")
 
     elif active_tab == 3:
         rev = sel.get("review_state") or {}
         weaknesses = rev.get("weaknesses") or []
-        lines.append(f"  ARIS Cross-Model Review State (`REVIEW_STATE.json`): round={rev.get('round', 0)} | tracked_weaknesses={len(weaknesses)}")
+        if is_zh:
+            lines.append(f"  跨模型审稿意见追踪（第 {rev.get('round', 0)} 轮 · 共 {len(weaknesses)} 条审稿指出项）:")
+        else:
+            lines.append(f"  Cross-Model Referee Critique (Round {rev.get('round', 0)} · {len(weaknesses)} tracked point(s)):")
         if not weaknesses:
-            lines.append(pal.dim("  No active W1..Wk referee weaknesses logged yet."))
+            lines.append(pal.dim("  暂无待处理的审稿弱点记录。" if is_zh else "  No active referee weaknesses logged yet."))
         else:
             for wk in weaknesses[: max(5, remaining_rows - 2)]:
                 wid = str(wk.get("id") or "W?")
                 wst = str(wk.get("status") or "OPEN").upper()
                 wsev = str(wk.get("severity") or "major")
-                badge = pal.green(f"[{wst}]") if wst in {"RESOLVED", "FIXED", "CLOSED"} else pal.oxblood(f"[{wst}]")
+                done = wst in {"RESOLVED", "FIXED", "CLOSED"}
+                if is_zh:
+                    wst_disp = "已解决" if done else "待解决"
+                else:
+                    wst_disp = wst
+                badge = pal.green(f"[{wst_disp}]") if done else pal.oxblood(f"[{wst_disp}]")
                 wsum = _clip(str(wk.get("summary") or wk.get("description") or ""), max(24, w - 34))
                 lines.append(f"  {wid:<4} {badge:<12} ({wsev:<8}) {wsum}")
 
     elif active_tab == 4:
         diff_txt = sel.get("live_diff") or ""
         if not diff_txt:
-            lines.append(pal.dim("  No candidate diff vs. v0 baseline yet (original manuscript remains 100% untouched)."))
+            lines.append(
+                pal.dim(
+                    "  当前尚无候选改稿差异（原始手稿文件保持 100% 零改动）。"
+                    if is_zh
+                    else "  No candidate diff vs. v0 baseline yet (original manuscript files remain 100% untouched)."
+                )
+            )
         else:
             for d_ln in diff_txt.splitlines()[: max(6, remaining_rows - 1)]:
                 clipped_ln = _clip(d_ln, w - 4)
@@ -494,28 +617,42 @@ def render_tui_frame(
         comp = snapshot.get("compute") or {}
         sq = comp.get("live_squeue") or []
         p_jobs = sel.get("slurm_jobs") or []
-        lines.append(
-            f"  Slurm Available: {comp.get('slurm_available', False)} | Project Calls Used: {sel['agent_calls_used']} | Reserved GPU-Hours: {sel['gpu_hours_reserved']:.2f}"
-        )
+        if is_zh:
+            lines.append(
+                f"  Slurm 调度可用: {'是' if comp.get('slurm_available') else '否'} | 已用模型调用: {sel['agent_calls_used']} 次 | 预留 GPU 小时: {sel['gpu_hours_reserved']:.2f}h"
+            )
+        else:
+            lines.append(
+                f"  Slurm Available: {comp.get('slurm_available', False)} | Agent Calls Used: {sel['agent_calls_used']} | Reserved GPU-Hours: {sel['gpu_hours_reserved']:.2f}h"
+            )
         if sq:
-            lines.append(pal.dim("  Live `squeue` Jobs:"))
+            lines.append(pal.dim("  实时 `squeue` 作业:" if is_zh else "  Live `squeue` Jobs:"))
             for j in sq[:6]:
                 lines.append(f"    Job {j['job_id']:<10} {j['state']:<10} {j['elapsed']:<10} {j['partition']:<14} {j['name']}")
         elif p_jobs:
-            lines.append(pal.dim("  Ledger Recorded Slurm Jobs:"))
+            lines.append(pal.dim("  账本记录的超算作业:" if is_zh else "  Recorded Slurm Jobs:"))
             for jb in p_jobs[:6]:
                 lines.append(
                     f"    {str(jb.get('slurm_job_id') or '-'):<10} {str(jb.get('state') or '-'):<14} {_clip(jb.get('job_key', ''), 48)}"
                 )
         else:
-            lines.append(pal.dim("  Zero active Slurm jobs queued right now."))
+            lines.append(pal.dim("  当前无排队或运行中的超算作业。" if is_zh else "  Zero active Slurm jobs queued right now."))
         lines.append("")
-        lines.append("  SSH Browser Tip: run `arsenal serve` for a token-protected `127.0.0.1` web workbench (auto-forwarded in VS Code SSH).")
+        lines.append(
+            "  提示: 运行 `arsenal serve` 可打开带 192 位 Token 保护的本地网页工作台（VS Code SSH 自动转发）。"
+            if is_zh
+            else "  Tip: run `arsenal serve` for a token-protected `127.0.0.1` web view (auto-forwarded in VS Code SSH)."
+        )
 
     lines.append(pal.oxblood(heavy_ch * w))
-    lines.append(
-        pal.dim(" Keys: [1-5] Switch Tab  [j/k] Select Project  [r] Refresh  [q] Quit  |  SSH Web: `arsenal serve`")
-    )
+    if is_zh:
+        lines.append(
+            pal.dim(" 快捷键: [1-5] 切换标签  [j/k] 选择课题  [l] 切换中英文  [r] 刷新  [q] 退出  |  网页端: `arsenal serve`")
+        )
+    else:
+        lines.append(
+            pal.dim(" Keys: [1-5] Switch Tab  [j/k] Select Project  [l] Language (EN/ZH)  [r] Refresh  [q] Quit  |  Web: `arsenal serve`")
+        )
     return "\n".join(lines)
 
 
@@ -564,6 +701,7 @@ def run_arsenal_top(
     no_color: bool = False,
     ascii_only: bool = False,
     initial_tab: int = 1,
+    lang: str = "",
 ) -> int:
     """Launch the interactive 5-tab `arsenal top` terminal dashboard (or emit one snapshot when `--once` / non-TTY)."""
     enable_windows_ansi()
@@ -572,13 +710,14 @@ def run_arsenal_top(
     term_env = os.environ.get("TERM", "")
     use_color = (not no_color) and (not os.environ.get("NO_COLOR")) and (term_env != "dumb")
 
+    cur_lang = resolve_ui_lang(lang, home_dir=home_dir)
     active_tab = max(1, min(5, initial_tab))
     selected_idx = 0
 
     is_tty = sys.stdin.isatty() and sys.stdout.isatty() and term_env != "dumb"
     if once or not is_tty:
         cols, rows = shutil.get_terminal_size((108, 32))
-        snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir)
+        snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang)
         print(
             render_tui_frame(
                 snap,
@@ -588,6 +727,7 @@ def run_arsenal_top(
                 height=rows,
                 color=use_color and sys.stdout.isatty(),
                 ascii_only=use_ascii,
+                lang=cur_lang,
             )
         )
         return 0
@@ -611,7 +751,7 @@ def run_arsenal_top(
 
         while True:
             cols, rows = shutil.get_terminal_size((108, 32))
-            snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir)
+            snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang)
             projs = snap.get("projects") or []
             if projs:
                 selected_idx = max(0, min(selected_idx, len(projs) - 1))
@@ -623,6 +763,7 @@ def run_arsenal_top(
                 height=rows,
                 color=use_color,
                 ascii_only=use_ascii,
+                lang=cur_lang,
             )
             sys.stdout.write("\x1b[H\x1b[2J" + frame)
             sys.stdout.flush()
@@ -636,6 +777,9 @@ def run_arsenal_top(
                 break
             if key in {"1", "2", "3", "4", "5"}:
                 active_tab = int(key)
+            elif key in {"l", "L"}:
+                cur_lang = "zh" if cur_lang == "en" else "en"
+                save_ui_lang_preference(cur_lang, home_dir=home_dir)
             elif key in {"j", "J"} and projs:
                 selected_idx = (selected_idx + 1) % len(projs)
             elif key in {"k", "K"} and projs:
@@ -654,20 +798,35 @@ def run_arsenal_top(
 
 def render_watch_line(snapshot: dict[str, Any], ascii_only: bool = False) -> str:
     """Format a scrollback/`tmux`-safe streaming status block for `arsenal watch`."""
+    is_zh = snapshot.get("lang") == "zh"
     ts = snapshot.get("generated_at_utc", "")
     daemon = snapshot.get("daemon") or {}
-    d_state = f"RUNNING(cycle={daemon.get('cycle')})" if daemon.get("daemon_running") else "STANDBY"
+    if is_zh:
+        d_state = f"运行中(第{daemon.get('cycle')}轮)" if daemon.get("daemon_running") else "待命"
+    else:
+        d_state = f"RUNNING(cycle={daemon.get('cycle')})" if daemon.get("daemon_running") else "STANDBY"
     projs = snapshot.get("projects") or []
     if not projs:
-        return f"[{ts}] PaperArsenal {d_state} | 0 registered projects."
-    chunks = [f"[{ts}] PaperArsenal {d_state} | {len(projs)} project(s):"]
+        return f"[{ts}] PaperArsenal {d_state} | " + ("尚无纳管项目。" if is_zh else "0 registered projects.")
+    hdr = f"[{ts}] PaperArsenal {d_state} | " + (f"{len(projs)} 个课题:" if is_zh else f"{len(projs)} project(s):")
+    chunks = [hdr]
     for p in projs:
-        spark = render_sparkline(p.get("score_history") or [], ascii_only=ascii_only)
-        chunks.append(
-            f"  - {p['project_id']} ({p['target_venue']}): state={p['work_state']} "
-            f"gates={p['passed_gates']}/{p['total_gates']} promo=+{p['promotions_count']} "
-            f"curve={spark} open_backlog={p['open_backlog_count']}"
-        )
+        pg = p.get("progress") or {}
+        p_series = pg.get("p_accept_series") or p.get("score_history") or []
+        spark = render_sparkline([float(x) for x in p_series], ascii_only=ascii_only)
+        sign = "+" if float(pg.get("delta_p_accept_pct", 0.0)) >= 0 else ""
+        if is_zh:
+            chunks.append(
+                f"  - {p['project_id']} ({p['target_venue']} · {pg.get('current_version', 'v0')}): "
+                f"完成度={pg.get('readiness_pct', 0)}%  接收率={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
+                f"曲线={spark}  状态={pg.get('work_state_human', p['work_state'])}"
+            )
+        else:
+            chunks.append(
+                f"  - {p['project_id']} ({p['target_venue']} · {pg.get('current_version', 'v0')}): "
+                f"readiness={pg.get('readiness_pct', 0)}%  P(Accept)={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
+                f"curve={spark}  state={pg.get('work_state_human', p['work_state'])}"
+            )
     return "\n".join(chunks)
 
 
@@ -678,16 +837,18 @@ def run_arsenal_watch(
     once: bool = False,
     interval_sec: float = 5.0,
     ascii_only: bool = False,
+    lang: str = "",
 ) -> int:
     """Stream append-only progress updates (`tmux`/scrollback-friendly)."""
     utf8_ok = _supports_utf8_stdout()
     use_ascii = ascii_only or (not utf8_ok)
+    cur_lang = resolve_ui_lang(lang, home_dir=home_dir)
     if once or not sys.stdout.isatty():
-        print(render_watch_line(build_dashboard_snapshot(ledger, home_dir, scratch_dir), ascii_only=use_ascii))
+        print(render_watch_line(build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang), ascii_only=use_ascii))
         return 0
     try:
         while True:
-            print(render_watch_line(build_dashboard_snapshot(ledger, home_dir, scratch_dir), ascii_only=use_ascii), flush=True)
+            print(render_watch_line(build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang), ascii_only=use_ascii), flush=True)
             time.sleep(max(0.5, interval_sec))
     except KeyboardInterrupt:
         return 0

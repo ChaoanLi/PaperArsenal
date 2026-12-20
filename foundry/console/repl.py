@@ -32,10 +32,37 @@ from foundry.briefing.dashboard import CHECKLIST_SPEC, render_multi_project_port
 from foundry.craft.structure_and_math import audit_macro_structure_and_supplement, audit_math_cognitive_load
 from foundry.integrations import discover_sibling_scripts, locate_active_manuscript_tex
 from foundry.ledger.store import FoundryLedger
+from foundry.progress import format_progress_report, render_progress_bar, resolve_ui_lang, save_ui_lang_preference
 from foundry.tui import build_dashboard_snapshot, render_tui_frame
 
 
-HELP_TEXT_ZH = """可用命令 (也可直接输入中文/英文自然语言与总控 AI 对话):
+HELP_TEXT_EN = """Commands (or ask directly in natural language):
+  /progress [project_id]               Show completion %, Est. P(Accept) curve, remaining steps & v0->vk version summary
+  /history [project_id]                Show clean major version changelog (what changed & how verified)
+  /lang en|zh                          Switch console language cleanly between pure English and pure Chinese
+  /align [dir]                         Auto-discover workspace & write alignment contract (ALIGNMENT.md)
+  /top [1-5]                           Render 5-tab terminal dashboard snapshot inline
+  /status [project_id]                 Show daemon liveness, readiness %, P(Accept) & 10-point gates
+  /register [dir] --venue <venue>      Lock v0 SHA-256 baseline & onboard project
+  /focus <project_id>                  Switch active focused project
+  /loop [project_id|all] [--cycles 20] Run closed-loop revision & blind A/B promotion/rollback
+  /diff [project_id]                   Inspect unified diff from v0 baseline to current version
+  /step [project_id|all]               Run single audit & candidate generation pass
+  /peers <project_id>                  Fetch matched target-venue arXiv .tex exemplars & calibrate
+  /structure <project_id>              Check section flow, proof navigator & trailing orphan floats
+  /math-diet <project_id>              Audit symbol density & verify theorem preservation
+  /directive <project_id> <text>       Queue an author steering instruction
+  /daemon start|stop|status            Manage background autonomous research daemon
+  /portal                              Export single-file offline HTML reading portal
+  /lead opus|astra|carbon              Switch lead conversational model
+  /help                                Show this help
+  /quit                                Exit console
+"""
+
+HELP_TEXT_ZH = """可用命令 (也可直接输入自然语言对话):
+  /progress [项目ID]                   查看投稿完成度 %、预估接收率 P(Accept) 曲线、距完稿待办与大版本摘要
+  /history [项目ID]                    查看干净的 v0->v1->v2 大版本演进记录（改了什么、怎么验证的）
+  /lang en|zh                          一键切换纯英文 / 纯中文界面（严格单语隔离）
   /align [目录]                        零死板自动探测环境与课题并写入安全对齐契约 (ALIGNMENT.md)
   /top [1-5]                           在终端直接渲染 5 标签看板快照 (Overview / Trajectory / ARIS / Diff / Compute)
   /status [项目ID]                     查看后台进程存活状态 + 各项目主干晋升次数、预算消耗与 10 项门禁
@@ -77,10 +104,12 @@ class FoundryConsoleSession:
         scratch_dir: Path,
         lead_agent: str = "",
         agent_cfg: AgentRosterConfig | None = None,
+        lang: str = "",
     ) -> None:
         self.ledger = ledger
         self.home_dir = home_dir
         self.scratch_dir = scratch_dir
+        self.lang = resolve_ui_lang(lang, home_dir=home_dir)
         self.agent_cfg = agent_cfg or AgentRosterConfig()
         self.probed_agents = probe_agent_clis(self.agent_cfg)
         self.lead_agent = _pick_default_lead(self.probed_agents, lead_agent)
@@ -97,11 +126,21 @@ class FoundryConsoleSession:
             f"{r}:{'READY' if info.get('installed') else 'OFFLINE'}"
             for r, info in self.probed_agents.items()
         )
-        d_str = f"RUNNING (pid={daemon.get('pid')})" if daemon.get("daemon_running") else "STANDBY (无后台空转)"
+        if self.lang == "zh":
+            d_str = f"运行中 (pid={daemon.get('pid')})" if daemon.get("daemon_running") else "STANDBY (待命无空转)"
+            lines = [
+                f"=== PaperArsenal v{__version__} (`arsenal`) · 论文进度、版本演进与接收率终端 ===",
+                f"内嵌技能: {len(skills)}/7 校验器就绪 (6 项技能内置) | 模型: {agents_str}",
+                f"后台状态: {d_str} | 主对话模型: {self.lead_agent} | 输入 /help 查看命令，/lang en 切换英文",
+                "",
+                self.render_status_table(self.focused_project_id if len(self.ledger.list_projects()) == 1 else ""),
+            ]
+            return "\n".join(lines)
+        d_str = f"RUNNING (pid={daemon.get('pid')})" if daemon.get("daemon_running") else "STANDBY (zero idle burn)"
         lines = [
-            f"=== PaperArsenal v{__version__} (`arsenal`) · 自主科研与三模型协同总控终端 ===",
-            f"内嵌技能套件: {len(skills)}/7 核心校验器就绪 (6 项技能全部内置) | 三方模型: {agents_str}",
-            f"常驻后台状态: {d_str} | 当前主对话模型: {self.lead_agent} | 输入 /help 查看命令或直接中文提问",
+            f"=== PaperArsenal v{__version__} (`arsenal`) · Manuscript Progress & Verification Console ===",
+            f"Bundled verifiers: {len(skills)}/7 ready (6 skills built-in) | Models: {agents_str}",
+            f"Daemon: {d_str} | Lead model: {self.lead_agent} | Type /help for commands or /lang zh for Chinese",
             "",
             self.render_status_table(self.focused_project_id if len(self.ledger.list_projects()) == 1 else ""),
         ]
@@ -109,48 +148,48 @@ class FoundryConsoleSession:
 
     def render_status_table(self, project_id: str = "") -> str:
         self.ledger.ingest_spool_events()
-        projs = self.ledger.list_projects()
-        daemon = get_daemon_status(self.home_dir)
-        d_line = (
-            f"[后台巡航进程] RUNNING (pid={daemon.get('pid')}, cycle={daemon.get('cycle')}/{daemon.get('max_cycles')})"
-            if daemon.get("daemon_running")
-            else "[后台巡航进程] STANDBY (未开启后台循环 — 绝不把待命伪报为正在研究)"
-        )
-        if not projs:
-            return f"{d_line}\n暂无已纳管项目。使用 `/register <项目路径> --venue JASA` 一键接入并锁定原稿快照。"
+        snap = build_dashboard_snapshot(self.ledger, self.home_dir, self.scratch_dir, lang=self.lang)
+        projs = snap.get("projects") or []
+        daemon = snap.get("daemon") or {}
+        is_zh = self.lang == "zh"
+        if is_zh:
+            d_line = (
+                f"[后台进程] RUNNING (pid={daemon.get('pid')}, 第 {daemon.get('cycle')}/{daemon.get('max_cycles')} 轮)"
+                if daemon.get("daemon_running")
+                else "[后台进程] STANDBY (待命，未开启后台循环)"
+            )
+            if not projs:
+                return f"{d_line}\n暂无已纳管项目。使用 `/register <项目目录>` 一键锁定原稿快照并开启进度追踪。"
+        else:
+            d_line = (
+                f"[Daemon] RUNNING (pid={daemon.get('pid')}, cycle={daemon.get('cycle')}/{daemon.get('max_cycles')})"
+                if daemon.get("daemon_running")
+                else "[Daemon] STANDBY (no background loop active)"
+            )
+            if not projs:
+                return f"{d_line}\nNo registered projects yet. Run `/register <dir>` to lock v0 baseline and track progress."
+
+        if project_id:
+            return d_line + "\n\n" + format_progress_report(snap, project_filter=project_id, lang=self.lang)
 
         lines = [d_line, ""]
-        if project_id:
-            matched = [p for p in projs if p["project_id"] == project_id]
-            if not matched:
-                return f"未找到项目 `{project_id}`。已注册项目: {[p['project_id'] for p in projs]}"
-            p = matched[0]
-            meta = p.get("autopilot") or {}
-            lines.append(
-                f"项目 `{p['project_id']}` ({p['target_venue']}, scope={meta.get('scope', 'full')}) "
-                f"— 真实科研状态: {meta.get('work_state', 'IDLE')} | 最新候选批次: {meta.get('latest_epoch_id') or '-'}"
-            )
-            chk_map = {c["item_id"]: c for c in (p.get("checklist") or [])}
-            for item_id, _en, zh in CHECKLIST_SPEC:
-                c = chk_map.get(item_id, {"status": "PENDING", "summary": ""})
-                lines.append(f"  [{item_id[:2]}] {zh:<16} : {c['status']:<18} | {c.get('summary', '')}")
-            return "\n".join(lines)
-
-        lines.append("项目ID                 | 目标刊会           | 真实工作状态          | 主干晋升 | 预算(Call/GPUh) | 待办池")
-        lines.append("-" * 110)
+        if is_zh:
+            lines.append("项目ID                | 目标刊会          | 版本 | 投稿完成度           | 预估接收率 P(Accept)  | 当前状态")
+        else:
+            lines.append("PROJECT ID            | VENUE             | VER  | READINESS            | EST. P(ACCEPT)        | WORK STATE")
+        lines.append("-" * 108)
         for p in projs:
-            meta = p.get("autopilot") or {}
-            bls = p.get("backlog") or []
-            open_bl = sum(1 for b in bls if b.get("status") in {"OPEN", "OPEN_RETRY", "IN_FLIGHT_SLURM"})
-            done_bl = sum(1 for b in bls if b.get("status") == "RESOLVED")
-            promos = int(meta.get("promotions_count") or 0)
-            calls = int(meta.get("agent_calls_used") or 0)
-            gpuh = float(meta.get("gpu_hours_reserved") or 0.0)
+            pg = p.get("progress") or {}
+            bar = render_progress_bar(int(pg.get("readiness_pct", 0)), width=10)
+            cur_p = float(pg.get("current_p_accept_pct", 0.0))
+            d_p = float(pg.get("delta_p_accept_pct", 0.0))
+            sign = "+" if d_p >= 0 else ""
+            p_str = f"{cur_p:>4.1f}% ({sign}{d_p:.1f}%)"
             mark = "*" if p["project_id"] == self.focused_project_id else " "
+            st_disp = f"{p['work_state']} ({pg.get('work_state_human', '')})" if not is_zh else f"{pg.get('work_state_human', '')} [{p['work_state']}]"
             lines.append(
-                f"{mark}{str(p['project_id']):<21} | {str(p['target_venue']):<18} | "
-                f"{str(meta.get('work_state', 'IDLE')):<21} | +{promos:<7} | "
-                f"{calls:>4}/{gpuh:<6.1f}     | {open_bl} 待办 / {done_bl} 已解决"
+                f"{mark}{str(p['project_id']):<20} | {str(p['target_venue']):<17} | {str(pg.get('current_version', 'v0')):<4} | "
+                f"{bar:<20} | {p_str:<21} | {st_disp}"
             )
         return "\n".join(lines)
 
@@ -190,22 +229,38 @@ class FoundryConsoleSession:
         if not line:
             return True, ""
         if line in {"/quit", "/exit", "exit", "quit"}:
-            return False, "已退出 PaperArsenal 终端控制台（已保存所有 SQLite 账本与进度）。"
+            msg = "已退出 PaperArsenal 终端控制台（已保存进度）。" if self.lang == "zh" else "Exited PaperArsenal console (all SQLite progress saved)."
+            return False, msg
         if line == "/help":
-            return True, HELP_TEXT_ZH
+            return True, (HELP_TEXT_ZH if self.lang == "zh" else HELP_TEXT_EN)
+        if line.startswith("/lang"):
+            parts = shlex.split(line)
+            if len(parts) < 2 or parts[1].lower() not in {"en", "zh"}:
+                return True, (f"当前语言: `{self.lang}`。用法: `/lang en|zh`" if self.lang == "zh" else f"Current language: `{self.lang}`. Usage: `/lang en|zh`")
+            self.lang = save_ui_lang_preference(parts[1].lower(), home_dir=self.home_dir)
+            return True, ("界面已切换为纯中文。" if self.lang == "zh" else "Switched console UI to pure English.")
+        if line.startswith(("/progress", "/history")):
+            parts = shlex.split(line)
+            target = parts[1] if len(parts) > 1 else ""
+            snap = build_dashboard_snapshot(self.ledger, self.home_dir, self.scratch_dir, lang=self.lang)
+            return True, format_progress_report(snap, project_filter=target, lang=self.lang)
         if line.startswith("/align"):
             parts = shlex.split(line)
             t_dir = Path(parts[1]).resolve() if len(parts) > 1 else Path.cwd().resolve()
             disc = discover_environment_and_workspace(t_dir)
             res = write_alignment_contract(t_dir, disc, ledger=self.ledger, register_in_ledger=True)
-            return True, f"已完成环境探测与课题对齐 ({res['aligned_projects_count']} 个课题，档位={res['autonomy_tier']}): {res['alignment_md']}"
+            if self.lang == "zh":
+                return True, f"已完成环境探测与课题对齐 ({res['aligned_projects_count']} 个课题，档位={res['autonomy_tier']}): {res['alignment_md']}"
+            return True, f"Aligned {res['aligned_projects_count']} project(s) (tier={res['autonomy_tier']}): {res['alignment_md']}"
         if line.startswith("/top"):
             parts = shlex.split(line)
             tab_n = int(parts[1]) if (len(parts) > 1 and parts[1].isdigit()) else 1
-            snap = build_dashboard_snapshot(self.ledger, self.home_dir, self.scratch_dir)
-            return True, render_tui_frame(snap, active_tab=max(1, min(5, tab_n)), color=False, ascii_only=False)
+            snap = build_dashboard_snapshot(self.ledger, self.home_dir, self.scratch_dir, lang=self.lang)
+            return True, render_tui_frame(snap, active_tab=max(1, min(5, tab_n)), color=False, ascii_only=False, lang=self.lang)
         if line.startswith("/serve"):
-            return True, "请在另一终端或 tmux 窗格运行 `arsenal serve` 启动带 192-bit Token 保护的 127.0.0.1 实时网页总控台（VS Code Remote-SSH 自动一键转发）。"
+            if self.lang == "zh":
+                return True, "请在另一终端或 tmux 窗格运行 `arsenal serve --lang zh` 启动带 192-bit Token 保护的本地网页总控台。"
+            return True, "Run `arsenal serve` in another terminal/tmux pane to start the 192-bit token-protected 127.0.0.1 web view."
         if line.startswith("/status"):
             parts = shlex.split(line)
             target = parts[1] if len(parts) > 1 else ""
@@ -589,8 +644,9 @@ def run_interactive_console(
     lead_agent: str = "",
     input_fn: Callable[[str], str] | None = None,
     output_fn: Callable[[str], None] | None = None,
+    lang: str = "",
 ) -> int:
-    """Launch the interactive UTF-8 safe `foundry` terminal console."""
+    """Launch the interactive UTF-8 safe `arsenal` terminal console."""
     if input_fn is None and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if input_fn is None and hasattr(sys.stdin, "reconfigure"):
@@ -603,15 +659,15 @@ def run_interactive_console(
 
     out = output_fn or print
     inp = input_fn or input
-    session = FoundryConsoleSession(ledger, home_dir=home_dir, scratch_dir=scratch_dir, lead_agent=lead_agent)
+    session = FoundryConsoleSession(ledger, home_dir=home_dir, scratch_dir=scratch_dir, lead_agent=lead_agent, lang=lang)
     out(session.render_banner())
 
     while True:
         focus_tag = f":{session.focused_project_id}" if session.focused_project_id else ""
         try:
-            raw = inp(f"\nfoundry [{session.lead_agent}{focus_tag}] > ")
+            raw = inp(f"\narsenal [{session.lead_agent}{focus_tag}] > ")
         except (EOFError, KeyboardInterrupt):
-            out("\n已安全退出 Research Foundry 终端控制台。")
+            out("\n已退出 PaperArsenal 终端。" if session.lang == "zh" else "\nExited PaperArsenal console.")
             return 0
         keep_going, response = session.handle_line(raw)
         if response:

@@ -8,7 +8,9 @@ PaperArsenal installs three equivalent CLI entrypoints (`arsenal`, `paper-arsena
 
 ```bash
 # 0. Zero-flag instant read-only audit on the current folder (auto-infers venue & builds workbench.html)
-arsenal check                                        # Or: arsenal check ./my-paper --venue JASA
+arsenal check                                        # Pure English scorecard (or: arsenal check --lang zh)
+arsenal progress                                     # Completion %, Est. P(Accept) curve, remaining steps & v0->vk history
+arsenal history --lang zh                            # Clean Chinese major version changelog
 
 # 1. Universal OS/HPC discovery + 5-question Socratic alignment contract (ALIGNMENT.md)
 arsenal align --dir <workspace> --discover --json

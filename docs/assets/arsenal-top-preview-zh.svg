@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1040 468" width="100%" role="img" aria-label="arsenal top 中文终端进度、接收率爬升与大版本演进看板">
+  <style>text { white-space: pre; }</style>
+  <rect x="1.5" y="1.5" width="1037" height="465" fill="#FAF9F5" stroke="#252820" stroke-width="1.5"/>
+  <rect x="2.25" y="2.25" width="1035.5" height="30" fill="#F0EFE9"/>
+  <line x1="1.5" y1="32.5" x2="1038.5" y2="32.5" stroke="#DCDDD3" stroke-width="1"/>
+  <text x="24" y="21.5" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, 'Microsoft YaHei', 'PingFang SC', monospace" font-size="11.8" fill="#636A5C">$ ssh cluster-login -t 'arsenal top --lang zh'</text>
+
+  <g transform="translate(24, 48)" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, 'Microsoft YaHei', 'PingFang SC', monospace" font-size="12.1">
+    <text x="0" y="16" fill="#252820" font-weight="700" font-size="13">PaperArsenal v2.1 · 论文完成度、预估接收率与大版本追踪</text>
+    <text x="820" y="16" fill="#636A5C" font-size="11.5">2026-12-19 23:45 UTC</text>
+    <text x="0" y="36" fill="#636A5C" font-size="11.8">后台状态: <tspan fill="#2F5E41" font-weight="600">● 运行中 (第 6/25 轮)</tspan>   ·   交叉评审: <tspan fill="#252820" font-weight="600">opus, astra, carbon</tspan>   ·   原稿保护: <tspan fill="#2F5E41" font-weight="600">零改动已校验</tspan></text>
+    <line x1="0" y1="47" x2="992" y2="47" stroke="#DCDDD3" stroke-width="1"/>
+
+    <text x="0" y="67" fill="#636A5C">[1] 完成度与待办</text>
+    <rect x="148" y="51" width="198" height="22" fill="#D63629"/>
+    <text x="157" y="67" fill="#FAF9F5" font-weight="700">[2] 大版本记录 (v0→v3)</text>
+    <text x="362" y="67" fill="#636A5C">[3] 审稿意见     [4] 改稿前后对照     [5] 算力与队列</text>
+    <line x1="0" y1="79" x2="992" y2="79" stroke="#DCDDD3" stroke-width="1"/>
+
+    <text y="99" fill="#636A5C" font-weight="700" font-size="11.5"><tspan x="14">课题项目</tspan><tspan x="188">目标刊会</tspan><tspan x="318">版本</tspan><tspan x="372">投稿完成度</tspan><tspan x="554">预估接收率 P(Accept)</tspan><tspan x="718">趋势</tspan><tspan x="792">当前进展</tspan></text>
+    <rect x="-6" y="105" width="1004" height="22" fill="#EAEFE5"/>
+    <line x1="-6" y1="105" x2="-6" y2="127" stroke="#D63629" stroke-width="3"/>
+    <text y="121" fill="#252820" font-weight="700"><tspan x="0">&gt;</tspan><tspan x="14">conformal-band-jasa</tspan><tspan x="188">JASA</tspan><tspan x="318">v3</tspan><tspan x="372">█████████████░░░ 82%</tspan><tspan x="554">28.6% (<tspan fill="#2F5E41" font-weight="700">+14.2%</tspan>)</tspan><tspan x="718">▁▃▆█</tspan><tspan x="792">已晋升新版本</tspan></text>
+    <text y="141" fill="#252820"><tspan x="0"> </tspan><tspan x="14">stochastic-opt-ms</tspan><tspan x="188">Management Sci</tspan><tspan x="318">v2</tspan><tspan x="372">███████████░░░░░ 70%</tspan><tspan x="554">21.4% (<tspan fill="#2F5E41">+9.8%</tspan>)</tspan><tspan x="718">▂▅█</tspan><tspan x="792">候选稿待复核</tspan></text>
+    <text y="161" fill="#252820"><tspan x="0"> </tspan><tspan x="14">multimodal-calib</tspan><tspan x="188">ICML</tspan><tspan x="318">v3</tspan><tspan x="372">██████████████░░ 88%</tspan><tspan x="554">46.2% (<tspan fill="#2F5E41">+19.5%</tspan>)</tspan><tspan x="718">▁▄▆█</tspan><tspan x="792">双盲换序评审中</tspan></text>
+    <text y="181" fill="#252820"><tspan x="0"> </tspan><tspan x="14">inverse-pde-juq</tspan><tspan x="188">SIAM/ASA JUQ</tspan><tspan x="318">v1</tspan><tspan x="372">█████████░░░░░░░ 58%</tspan><tspan x="554">26.0% (<tspan fill="#2F5E41">+5.1%</tspan>)</tspan><tspan x="718">▃█</tspan><tspan x="792">等待超算作业</tspan></text>
+    <line x1="0" y1="193" x2="992" y2="193" stroke="#DCDDD3" stroke-width="1"/>
+
+    <text x="0" y="213" fill="#252820" font-weight="700">当前聚焦: conformal-band-jasa (JASA · v3)   |   完成度 82%   |   预估接收率: 14.4% → 19.8% → 24.5% → 28.6% (+14.2%)</text>
+    <text x="0" y="233" fill="#636A5C" font-size="11.6">大版本演进摘要（仅展示通过双盲检验的正式版本；后台已自动回滚 2 次未达标尝试，不刷冗长日志）：</text>
+
+    <text x="0" y="259" fill="#252820"><tspan fill="#7A5413" font-weight="700">[v0]</tspan>  <tspan font-weight="700">锁定初始原稿基线</tspan>  <tspan fill="#636A5C">(a104f9c)</tspan></text>
+    <text x="0" y="276" fill="#636A5C" font-size="11.5">      原稿目录树 SHA-256 只读锁定 · 检出 4 项必改项 · 初始预估接收率 14.4%（锚定 JASA 基准录用率 12.0%）</text>
+
+    <text x="0" y="300" fill="#252820"><tspan fill="#2F5E41" font-weight="700">[v1]</tspan>  <tspan font-weight="700">合并碎片化推导章节并补充五入口证明导航</tspan>  <tspan fill="#636A5C">(b72d18e)</tspan></text>
+    <text x="0" y="317" fill="#636A5C" font-size="11.5">      对照 10 篇同刊范文将正文 9 节收束为 6 节 · 必改项降至 2 项 · 预估接收率 14.4% → 19.8% (+5.4%)</text>
+
+    <text x="0" y="341" fill="#252820"><tspan fill="#2F5E41" font-weight="700">[v2]</tspan>  <tspan font-weight="700">对齐正文与表格小数舍入口径，重写开篇四句摘要</tspan>  <tspan fill="#636A5C">(d38a77b)</tspan></text>
+    <text x="0" y="358" fill="#636A5C" font-size="11.5">      双盲评分 7.8/10 · 必改项清零 (0) · 预估接收率 19.8% → 24.5% (+4.7%)（自动回滚 1 次 6.34%→6.4% 误进位草稿）</text>
+
+    <text x="0" y="382" fill="#252820"><tspan fill="#2F5E41" font-weight="700">[v3]</tspan>  <tspan font-weight="700">增补预注册厚尾分布模拟对照与无 Type-3 字体矢量图</tspan>  <tspan fill="#636A5C">(f89b11d)</tspan></text>
+    <text x="0" y="399" fill="#636A5C" font-size="11.5">      双盲评分 8.5/10 · 打乱样本顺序独立复算完全一致 · 预估接收率 24.5% → 28.6% (+4.1%)</text>
+
+    <line x1="0" y1="412" x2="992" y2="412" stroke="#DCDDD3" stroke-width="1"/>
+    <text x="0" y="428" fill="#636A5C" font-size="11.4">按键: [1-5] 切换视图   [j/k] 切换课题   [l] 切换中英文   [r] 刷新   [q] 退出   |   本地网页桥: arsenal serve</text>
+  </g>
+</svg>
