@@ -51,33 +51,71 @@ VENUE_BASE_ACCEPT_RATES: dict[str, float] = {
 
 # Clean single-language labels for the 10 verification dimensions (never concatenated together!)
 GATE_LABELS: dict[str, tuple[str, str]] = {
-    "C0_snapshot_immutability": (
-        "Original manuscript SHA-256 lock",
-        "原稿目录树 SHA-256 只读保护",
+    # Authoritative `CHECKLIST_SPEC` IDs (`foundry/briefing/dashboard.py`)
+    "C0_archive_lock": (
+        "Original manuscript SHA-256 lock & v0 archive",
+        "原稿已保留并完成 SHA-256 校验 (v0)",
     ),
-    "C1_empirical_peer_tex": (
-        "Target-venue peer .tex structure calibration",
-        "同刊真论文 .tex 结构指纹校准",
+    "C1_peer_tex_cohort": (
+        "Matched target-venue peer .tex calibration",
+        "同领域已发表论文 .tex 结构特征校准",
     ),
     "C2_macro_structure_navigator": (
         "Section flow & supplement proof navigator",
-        "章节衔接节奏与补充材料证明导航",
+        "章节衔接结构与补充材料证明导航",
+    ),
+    "C3_math_cognitive_load": (
+        "Math readability & theorem preservation check",
+        "数学符号密度与定理公式保真校验",
+    ),
+    "C4_experiments_and_recompute": (
+        "Empirical design, experiments & independent recompute",
+        "研究设计、补充实验与乱序独立复算",
+    ),
+    "C5_narrative_and_opening": (
+        "Title, abstract & section narrative alignment",
+        "标题、摘要四环节与正文叙述打磨",
+    ),
+    "C6_figures_tables_and_layout": (
+        "Vector figures, booktabs tables & PDF font/collision check",
+        "矢量图表、booktabs 表格与 PDF 字体/重叠检查",
+    ),
+    "C7_fulltext_citations_and_bib": (
+        "Full-text primary citations & bibliography style",
+        "引文全文页码核对与 .bib 期刊格式编译",
+    ),
+    "C8_three_vendor_duel_and_ratchet": (
+        "Order-swapped blind review & non-regression ratchet",
+        "交换顺序独立评审与 L0-L5 防退化检查",
+    ),
+    "C9_workbench_and_reading_portal": (
+        "Side-by-side HTML diff workbench & briefing",
+        "双栏公式对比 workbench.html 与复盘简报",
+    ),
+    # Legacy aliases
+    "C0_snapshot_immutability": (
+        "Original manuscript SHA-256 lock",
+        "原稿已保留并完成 SHA-256 校验",
+    ),
+    "C1_empirical_peer_tex": (
+        "Target-venue peer .tex structure calibration",
+        "同领域已发表论文 .tex 结构特征校准",
     ),
     "C3_math_diet_preservation": (
         "Math readability & formal theorem preservation",
-        "公式可读性与定理条件零篡改校验",
+        "数学符号密度与定理公式保真校验",
     ),
     "C4_citation_vault_hygiene": (
         "Primary-source citations & bibliography formatting",
-        "参考文献原文页码核对与 .bib 规范",
+        "引文全文页码核对与 .bib 规范",
     ),
     "C5_anti_mathiness_lean": (
-        "Non-vacuous bounds & mathematical rigor",
-        "非空头定理代入与数学推导严谨性",
+        "Non-vacuous bounds & Lean 4 verification",
+        "非平凡数值界与 Lean 4 证明校验",
     ),
     "C6_visuals_tables_pdf": (
-        "Vector figures, Kaiming-He tables & PDF fonts",
-        "矢量图表排版、误差棒与 PDF 字体体检",
+        "Vector figures, booktabs tables & PDF fonts",
+        "矢量图表、booktabs 表格与 PDF 字体检查",
     ),
     "C7_empirical_rigor_code": (
         "Numerical JSON/CSV parity & code reproducibility",
@@ -85,11 +123,11 @@ GATE_LABELS: dict[str, tuple[str, str]] = {
     ),
     "C8_blind_positioning_compliance": (
         "Double-blind anonymity & venue preflight",
-        "双盲路径脱敏与目标刊会格式终检",
+        "生成双盲投稿包并检查格式合规",
     ),
     "C9_three_agent_synthesis": (
         "Cross-model blind review & technical briefing",
-        "多模型换序盲审验收与复盘简报",
+        "交换顺序独立评审与复盘简报",
     ),
 }
 
@@ -261,17 +299,57 @@ def _discover_peer_positioning(workspace_dir: Path) -> dict[str, Any]:
     return {}
 
 
-def _read_current_must_fix_items(workspace_dir: Path) -> tuple[int, list[str]]:
-    rev_fp = workspace_dir / ".foundry" / "reports" / "review.json"
-    if not rev_fp.is_file():
-        return 0, []
+def _extract_peer_anchor_metrics(pos_data: dict[str, Any]) -> tuple[float | None, float | None]:
+    """Extract `(calibrated_p_accept_0_to_1, peer_win_share_0_to_1)` from either `pa.positioning/1` or flat schemas."""
+    if not isinstance(pos_data, dict) or not pos_data:
+        return None, None
+    cal_p: float | None = None
+    win_w: float | None = None
+
+    if isinstance(pos_data.get("calibrated_p_accept"), (int, float)):
+        cal_p = float(pos_data["calibrated_p_accept"])
+    if isinstance(pos_data.get("win_share_harmonic"), (int, float)):
+        win_w = float(pos_data["win_share_harmonic"])
+    elif isinstance(pos_data.get("empirical_win_share"), (int, float)):
+        win_w = float(pos_data["empirical_win_share"])
+
+    standing = pos_data.get("standing")
+    if isinstance(standing, dict):
+        cal_obj = standing.get("calibrated_conference_probability")
+        if cal_p is None and isinstance(cal_obj, dict) and isinstance(cal_obj.get("p_accept"), (int, float)):
+            cal_p = float(cal_obj["p_accept"])
+        comp_obj = standing.get("composite_standing")
+        if win_w is None and isinstance(comp_obj, dict) and isinstance(comp_obj.get("peer_win_fraction"), (int, float)):
+            win_w = float(comp_obj["peer_win_fraction"])
+
+    if cal_p is not None and cal_p > 1.0:
+        cal_p = cal_p / 100.0
+    if win_w is not None and win_w > 1.0:
+        win_w = win_w / 100.0
+    return cal_p, win_w
+
+
+def _read_current_must_fix_items(workspace_dir: Path) -> tuple[int, list[str], bool]:
+    """Read latest `must_fix` findings across `harmonized_review.json`, `review.json`, and sibling Overleaf report folders."""
+    w_res = workspace_dir.resolve()
+    candidates = [
+        w_res / ".foundry" / "reports" / "harmonized_review.json",
+        w_res / ".foundry" / "reports" / "review.json",
+        w_res.parent / f".foundry_{w_res.name}" / "reports" / "harmonized_review.json",
+        w_res.parent / f".foundry_{w_res.name}" / "reports" / "review.json",
+    ]
+    existing = [fp for fp in candidates if fp.is_file()]
+    if not existing:
+        return 0, [], False
+    rev_fp = max(existing, key=lambda p: p.stat().st_mtime)
     try:
         data = json.loads(rev_fp.read_text(encoding="utf-8", errors="replace"))
-        items = [it for it in (data.get("items") or []) if it.get("severity") == "must_fix"]
-        titles = [str(it.get("title") or it.get("why") or "Resolve must-fix defect").strip() for it in items[:4]]
-        return len(items), titles
+        raw_list = data.get("proposals") if isinstance(data.get("proposals"), list) else (data.get("items") or [])
+        items = [it for it in raw_list if isinstance(it, dict) and str(it.get("severity", "")).lower() in {"must_fix", "error", "critical"}]
+        titles = [str(it.get("title") or it.get("why") or "Resolve mandatory defect").strip() for it in items[:4]]
+        return len(items), titles, True
     except (OSError, json.JSONDecodeError):
-        return 0, []
+        return 0, [], False
 
 
 def _humanize_action(action_raw: str, desc_raw: str, lang: str) -> str:
@@ -304,8 +382,9 @@ def compute_project_progress_and_history(
     base_rate = lookup_venue_base_rate(venue)
     base_rate_pct = round(base_rate * 100.0, 1)
 
-    # 1. Readiness / Completion % (0..100%)
+    # 1. Readiness / Verified Coverage % (0..100% over applicable requirements — monotonic, never boosted by skipping scope!)
     total_gates = max(1, len(checklist) or 10)
+    applicable_gates = 0
     earned_points = 0.0
     passed_gates = 0
     pending_gate_labels: list[str] = []
@@ -313,28 +392,29 @@ def compute_project_progress_and_history(
         st = str(c.get("status") or "PENDING").upper()
         gid = str(c.get("item_id") or "")
         lbl = format_gate_label(gid, str(c.get("label_en") or gid), lang=ui_lang)
-        if st in {"PASS", "SKIPPED_BY_SCOPE"}:
+        if st == "SKIPPED_BY_SCOPE":
+            continue
+        applicable_gates += 1
+        if st in {"PASS", "EXECUTED"}:
             earned_points += 1.0
             passed_gates += 1
         elif st in {"DRAFTED", "PARTIAL"}:
             earned_points += 0.6
-            passed_gates += 1
             pending_gate_labels.append(lbl)
         else:
             pending_gate_labels.append(lbl)
 
-    report_must_fix, must_fix_titles = _read_current_must_fix_items(workspace_dir)
-    latest_tsv_must_fix = int(tsv_rows[-1].get("must_fix_num", 0)) if tsv_rows else report_must_fix
-    active_must_fix = max(report_must_fix, latest_tsv_must_fix if not (workspace_dir / ".foundry" / "reports" / "review.json").is_file() else report_must_fix)
+    denom_gates = max(1, applicable_gates)
+    report_must_fix, must_fix_titles, has_report_file = _read_current_must_fix_items(workspace_dir)
+    kept_rows = [r for r in tsv_rows if str(r.get("status") or "").lower() in {"seed", "keep", ""}]
+    latest_tsv_must_fix = int(kept_rows[-1].get("must_fix_num", 0)) if kept_rows else report_must_fix
+    active_must_fix = report_must_fix if has_report_file else latest_tsv_must_fix
 
-    raw_pct = int(round((earned_points / float(total_gates)) * 100.0))
-    # Never start at a discouraging 0% once a manuscript is onboarded (v0 snapshot itself is 15% baseline)
-    if workspace_dir.exists() and raw_pct == 0 and checklist:
-        raw_pct = 15
+    raw_pct = 100 if applicable_gates == 0 else int(round((earned_points / float(denom_gates)) * 100.0))
     if active_must_fix > 0:
         cap = max(20, 90 - 8 * active_must_fix)
         readiness_pct = min(raw_pct, cap)
-    elif str(work_state).upper() == "CONVERGED" and passed_gates >= total_gates:
+    elif str(work_state).upper() == "CONVERGED" and passed_gates >= applicable_gates:
         readiness_pct = 100
     else:
         readiness_pct = min(100, raw_pct)
@@ -387,14 +467,7 @@ def compute_project_progress_and_history(
 
     # 2. Peer-anchored P(Accept) & Major Version Milestones (v0 -> v1 -> v2 ...)
     pos_data = _discover_peer_positioning(workspace_dir)
-    peer_win_share: float | None = None
-    if pos_data:
-        if isinstance(pos_data.get("calibrated_p_accept"), (int, float)):
-            peer_win_share = None  # We will use calibrated_p_accept directly for latest!
-        elif isinstance(pos_data.get("win_share_harmonic"), (int, float)):
-            peer_win_share = float(pos_data["win_share_harmonic"])
-        elif isinstance(pos_data.get("empirical_win_share"), (int, float)):
-            peer_win_share = float(pos_data["empirical_win_share"])
+    peer_cal_p, peer_win_share = _extract_peer_anchor_metrics(pos_data)
 
     milestones: list[dict[str, Any]] = []
     p_accept_series: list[float] = []
@@ -482,8 +555,8 @@ def compute_project_progress_and_history(
             passed_gates=passed_gates,
             peer_win_share=peer_win_share,
         )
-        if isinstance(pos_data.get("calibrated_p_accept"), (int, float)):
-            p0 = round(float(pos_data["calibrated_p_accept"]) * 100.0, 1)
+        if peer_cal_p is not None:
+            p0 = round(peer_cal_p * 100.0, 1)
         p_accept_series = [p0]
         milestones.append(
             {
@@ -491,7 +564,7 @@ def compute_project_progress_and_history(
                 "commit": "baseline",
                 "what_changed": ("锁定初始原稿基线 (v0)" if ui_lang == "zh" else "Locked initial manuscript baseline (v0)"),
                 "how_verified": (
-                    f"原稿零改动保护已开启 · 当前完成度 {readiness_pct}% · 预估接收率 {p0:.1f}%"
+                    f"原稿已保留并完成 SHA-256 校验 · 当前进度 {readiness_pct}% · 录用概率估计 P(Accept) {p0:.1f}%"
                     if ui_lang == "zh"
                     else f"Original files SHA-256 locked · readiness {readiness_pct}% · Est. P(Accept) {p0:.1f}%"
                 ),
@@ -502,8 +575,8 @@ def compute_project_progress_and_history(
                 "discarded_before_this": 0,
             }
         )
-    elif isinstance(pos_data.get("calibrated_p_accept"), (int, float)):
-        cal_pct = round(float(pos_data["calibrated_p_accept"]) * 100.0, 1)
+    elif peer_cal_p is not None:
+        cal_pct = round(peer_cal_p * 100.0, 1)
         p_accept_series[-1] = cal_pct
         milestones[-1]["p_accept_pct"] = cal_pct
 
@@ -512,10 +585,34 @@ def compute_project_progress_and_history(
     total_delta_p = round(current_p - initial_p, 1)
     current_version = milestones[-1]["version"]
     cal_basis = (
-        ("同侪盲审锚定" if ui_lang == "zh" else "peer-anchored cohort")
+        ("peer-anchor 同侪盲审锚定" if ui_lang == "zh" else "peer-anchored cohort")
         if (pos_data or peer_win_share is not None)
         else (f"{venue} 基准录用率 {base_rate_pct}% + 门禁校准" if ui_lang == "zh" else f"{venue} base {base_rate_pct}% + gate/review calibration")
     )
+
+    # 3. Honest, transparent Estimated Time Remaining (ETA)
+    pending_gates_cnt = max(0, applicable_gates - passed_gates)
+    open_wk_cnt = len(weaknesses)
+    open_bl_cnt = len(open_backlog or [])
+    st_up = str(work_state or "").upper()
+    if readiness_pct >= 98 and active_must_fix == 0 and open_wk_cnt == 0 and open_bl_cnt == 0:
+        eta_min = 0
+        eta_short = "已就绪" if ui_lang == "zh" else "Ready"
+        eta_display = "已达可投稿状态（0 分钟）" if ui_lang == "zh" else "Ready for submission export (0 min)"
+    else:
+        est_rounds = max(1, active_must_fix + max(open_wk_cnt, open_bl_cnt) + max(0, (pending_gates_cnt + 2) // 3))
+        est_rounds = min(18, est_rounds)
+        slurm_pad = 15 if st_up == "WAITING_SLURM" else 0
+        low_min = max(4, int(round(est_rounds * 3.5)) + slurm_pad)
+        high_min = max(low_min + 4, int(round(est_rounds * 5.5)) + slurm_pad)
+        eta_min = (low_min + high_min) // 2
+        eta_short = f"~{eta_min}m"
+        if ui_lang == "zh":
+            slurm_note = "（含 Slurm 作业排队）" if slurm_pad else ""
+            eta_display = f"约 {low_min}–{high_min} 分钟（预计约 {est_rounds} 轮自动迭代）{slurm_note}"
+        else:
+            slurm_note = " (incl. Slurm queue)" if slurm_pad else ""
+            eta_display = f"~{low_min}-{high_min} min (~{est_rounds} revision round(s)){slurm_note}"
 
     return {
         "lang": ui_lang,
@@ -523,9 +620,13 @@ def compute_project_progress_and_history(
         "work_state_human": format_work_state(work_state, lang=ui_lang),
         "readiness_pct": readiness_pct,
         "passed_gates": passed_gates,
-        "total_gates": total_gates,
+        "total_gates": applicable_gates,
+        "configured_gates": total_gates,
         "active_must_fix": active_must_fix,
         "remaining_steps": remaining_steps,
+        "eta_minutes": eta_min,
+        "eta_short": eta_short,
+        "eta_display": eta_display,
         "venue_base_rate_pct": base_rate_pct,
         "initial_p_accept_pct": initial_p,
         "current_p_accept_pct": current_p,
@@ -561,14 +662,15 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
         if ui_lang == "zh":
             lines = [
                 f"=== {p['title']} (`{p['project_id']}` · {p['target_venue']}) ===",
-                f"  当前版本与状态 : {prog['current_version']} · {prog['work_state_human']}",
-                f"  投稿完成度     : {bar}  （已过 {prog['passed_gates']}/{prog['total_gates']} 项门禁，待修硬伤 {prog['active_must_fix']} 处）",
-                f"  预估接收率     : {p_chain}  （累计 {sign}{prog['delta_p_accept_pct']:.1f}% · 依据：{prog['p_accept_basis']}）",
-                "  距可投稿还需   :",
+                f"  当前版本与状态     : {prog['current_version']} · {prog['work_state_human']}",
+                f"  投稿完成度         : {bar}  （已过 {prog['passed_gates']}/{prog['total_gates']} 项门禁，待修硬伤 {prog['active_must_fix']} 处）",
+                f"  预估接收率 P(Accept): {p_chain}  （累计 {sign}{prog['delta_p_accept_pct']:.1f}% · 依据：{prog['p_accept_basis']}）",
+                f"  预估剩余时间 (ETA) : {prog.get('eta_display', '-')}",
+                "  距可投稿还需       :",
             ]
             for idx, step in enumerate(prog["remaining_steps"], start=1):
                 lines.append(f"    {idx}. {step}")
-            lines.append("  大版本演进记录 :")
+            lines.append("  大版本演进记录     :")
             for ms in prog["milestones"][-6:]:
                 lines.append(f"    [{ms['version']}] {ms['what_changed']}")
                 lines.append(f"         验证与提升：{ms['how_verified']}")
@@ -580,6 +682,7 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 f"  Current Version : {prog['current_version']} · {prog['work_state_human']}",
                 f"  Readiness       : {bar}  ({prog['passed_gates']}/{prog['total_gates']} gates verified, {prog['active_must_fix']} blockers)",
                 f"  Est. P(Accept)  : {p_chain}  ({sign}{prog['delta_p_accept_pct']:.1f}% vs v0 · {prog['p_accept_basis']})",
+                f"  Est. Remaining  : {prog.get('eta_display', '-')}",
                 "  Remaining to Submission-Ready:",
             ]
             for idx, step in enumerate(prog["remaining_steps"], start=1):

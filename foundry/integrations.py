@@ -254,7 +254,14 @@ def run_harmonized_cross_repo_check(
     """
     from foundry.canon.tex_fingerprint import _select_main_virtual_tex, flatten_virtual_tex, load_virtual_tex_tree_from_path
     from foundry.craft.structure_and_math import audit_macro_structure_and_supplement, audit_math_cognitive_load
-    from foundry.formal.lean_bridge import audit_anti_mathiness_suite, verify_latex_to_lean_statement_alignment
+    from foundry.formal.lean_bridge import (
+        _strip_lean_comments,
+        audit_anti_mathiness_suite,
+        extract_lean_megatheorems,
+        extract_lean_theorem_names,
+        verify_latex_to_lean_statement_alignment,
+        verify_lean4_file,
+    )
     from foundry.lifecycle.engine import build_structural_crosswalk
     from foundry.scholar.citations import (
         audit_bibliography_hygiene,
@@ -285,7 +292,7 @@ def run_harmonized_cross_repo_check(
     skip_scan_dirs = {".git", ".lake", ".venv", "venv", "node_modules", "__pycache__", ".foundry", ".pytest_cache"}
     py_blobs: list[str] = []
     for py_f in sorted(p_dir.rglob("*.py"))[:30]:
-        if py_f.is_file() and not any(pt in skip_scan_dirs for pt in py_f.parts) and py_f.stat().st_size <= 200_000:
+        if py_f.is_file() and not any(pt in skip_scan_dirs for pt in py_f.relative_to(p_dir).parts) and py_f.stat().st_size <= 200_000:
             py_blobs.append(py_f.read_text(encoding="utf-8", errors="ignore"))
     code_blob = "\n".join(py_blobs)
     readme_fp = next((p_dir / nm for nm in ("README.md", "readme.md") if (p_dir / nm).is_file()), None)
@@ -297,16 +304,64 @@ def run_harmonized_cross_repo_check(
     cold_audit = cold_gate.to_dict()
 
     lean_files = [
-        lf for lf in sorted(p_dir.rglob("*.lean"))
-        if lf.is_file() and not any(pt in skip_scan_dirs for pt in lf.parts)
+        lf
+        for lf in sorted(p_dir.rglob("*.lean"))
+        if lf.is_file()
+        and lf.name.lower() != "lakefile.lean"
+        and not lf.name.startswith(".foundry_probe_")
+        and not any(pt in skip_scan_dirs for pt in lf.relative_to(p_dir).parts)
     ]
-    lean_source = "\n".join(lf.read_text(encoding="utf-8", errors="ignore") for lf in lean_files[:15])
+    lean_source = "\n".join(lf.read_text(encoding="utf-8", errors="ignore") for lf in lean_files)
     mathiness = audit_anti_mathiness_suite(tex_source)
     lean_align = (
         verify_latex_to_lean_statement_alignment(tex_source, lean_source).to_dict()
         if lean_source.strip()
-        else {"status": "SKIPPED", "summary": "No `.lean` files present in workspace."}
+        else {"status": "SKIPPED", "summary": "No `.lean` files present in workspace (run `arsenal formal scaffold` to generate)."}
     )
+    approved_mega_set: set[str] = set()
+    # Security: NEVER trust candidate-writable files inside `formal/` or `.foundry/candidates/*/worktree/`.
+    # Read PI-approved megatheorems strictly from the immutable outer project root's `.arsenal/approved_megatheorems.json`.
+    auth_root = p_dir
+    p_parts = p_dir.parts
+    if len(p_parts) >= 4 and p_parts[-1] == "worktree" and p_parts[-3] == "candidates" and p_parts[-4] == ".foundry":
+        auth_root = p_dir.parents[3]
+    mega_cfg = auth_root / ".arsenal" / "approved_megatheorems.json"
+    if mega_cfg.is_file() and not mega_cfg.is_symlink():
+        try:
+            m_data = json.loads(mega_cfg.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(m_data, dict) and isinstance(m_data.get("approved_megatheorems"), list):
+                approved_mega_set.update(str(x) for x in m_data["approved_megatheorems"] if str(x).strip())
+        except (OSError, ValueError):
+            pass
+
+    lean_compiler_checks: list[dict[str, Any]] = []
+    if lean_files:
+        import re as _re
+
+        for lf in lean_files:
+            lf_txt = lf.read_text(encoding="utf-8", errors="ignore")
+            lf_clean = _strip_lean_comments(lf_txt)
+            thm_names = extract_lean_theorem_names(lf_txt)
+            if _re.search(r"\b(?:sorry|admit)\b", lf_clean):
+                lean_compiler_checks.append(
+                    {
+                        "file": lf.relative_to(p_dir).as_posix(),
+                        "status": "FAIL",
+                        "summary": f"Lean 4 proof `{lf.name}` contains unproved `sorry` / `admit` placeholders.",
+                    }
+                )
+            elif not thm_names:
+                lean_compiler_checks.append(
+                    {
+                        "file": lf.relative_to(p_dir).as_posix(),
+                        "status": "FAIL",
+                        "summary": f"Lean 4 file `{lf.name}` declares zero `theorem` or `lemma` statements.",
+                    }
+                )
+            else:
+                c_res = verify_lean4_file(lf, theorem_names=thm_names, approved_megatheorems=approved_mega_set).to_dict()
+                c_res["file"] = lf.relative_to(p_dir).as_posix()
+                lean_compiler_checks.append(c_res)
 
     bib_hygiene = audit_bibliography_hygiene(tex_source, bib_source, target_venue=venue) if bib_source else {}
     bib_doi_gate = verify_bib_entries_doi_and_title(bib_source, online_lookup=False).to_dict() if bib_source else {}
@@ -401,6 +456,15 @@ def run_harmonized_cross_repo_check(
     if lean_align.get("status") == "FAIL":
         for l_msg in lean_align.get("evidence", {}).get("issues", ["LaTeX-to-Lean alignment failed."]):
             triage_items.append({"category": "lean_alignment", "severity": "must_fix", "why": l_msg})
+    for lc_item in lean_compiler_checks:
+        if lc_item.get("status") != "PASS":
+            triage_items.append(
+                {
+                    "category": "lean4_compiler",
+                    "severity": "must_fix",
+                    "why": str(lc_item.get("summary") or f"Lean 4 compiler verification status={lc_item.get('status')} (must be PASS)."),
+                }
+            )
     if bib_doi_gate.get("status") == "FAIL":
         for d_msg in bib_doi_gate.get("evidence", {}).get("mismatches", ["BibTeX DOI/title mismatch."]):
             triage_items.append({"category": "bib_doi_verify", "severity": "must_fix", "why": d_msg})
@@ -528,6 +592,7 @@ def run_harmonized_cross_repo_check(
         "cold_evidence_audit": cold_audit,
         "anti_mathiness": mathiness,
         "lean_statement_alignment": lean_align,
+        "lean_compiler_checks": lean_compiler_checks,
         "bib_hygiene": bib_hygiene,
         "bib_doi_gate": bib_doi_gate,
         "related_work_audit": rw_laundry,

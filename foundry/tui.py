@@ -11,6 +11,7 @@ import getpass
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -122,9 +123,11 @@ def _parse_results_tsv(tsv_path: Path) -> list[dict[str, Any]]:
         except ValueError:
             rec["review_score_num"] = 0.0
         try:
-            rec["must_fix_num"] = int(rec.get("must_fix_count") or 0)
+            rec["must_fix_num"] = int(rec.get("must_fix_count") or rec.get("must_fix") or 0)
         except ValueError:
             rec["must_fix_num"] = 0
+        if "action_type" not in rec and "action" in rec:
+            rec["action_type"] = rec["action"]
         rows.append(rec)
     return rows
 
@@ -212,17 +215,21 @@ def build_dashboard_snapshot(
 
     projects_out: list[dict[str, Any]] = []
     for p in raw_projects:
-        w_dir = Path(str(p.get("workspace_dir") or "."))
+        raw_ws_str = str(p.get("workspace_dir") or "").strip()
+        w_dir = Path(raw_ws_str) if raw_ws_str else Path("__missing_workspace__")
         meta = p.get("autopilot") or {}
         chk_raw = p.get("checklist") or []
         chk_map = {c["item_id"]: c for c in chk_raw}
         checklist_rows: list[dict[str, str]] = []
         passed_gates = 0
+        applicable_gates = 0
         for item_id, en_lbl, zh_lbl in CHECKLIST_SPEC:
             c = chk_map.get(item_id, {"status": "PENDING", "summary": ""})
             st = str(c.get("status") or "PENDING")
-            if st in {"PASS", "DRAFTED", "SKIPPED_BY_SCOPE"}:
-                passed_gates += 1
+            if st.upper() != "SKIPPED_BY_SCOPE":
+                applicable_gates += 1
+                if st.upper() in {"PASS", "EXECUTED"}:
+                    passed_gates += 1
             checklist_rows.append(
                 {
                     "item_id": item_id,
@@ -278,7 +285,7 @@ def build_dashboard_snapshot(
                 "project_id": str(p["project_id"]),
                 "title": str(p.get("title") or p["project_id"]),
                 "target_venue": ven_str,
-                "workspace_dir": str(w_dir),
+                "workspace_dir": str(w_dir) if raw_ws_str else "",
                 "work_state": work_st,
                 "scope": str(meta.get("scope") or "full"),
                 "promotions_count": int(meta.get("promotions_count") or 0),
@@ -286,9 +293,10 @@ def build_dashboard_snapshot(
                 "gpu_hours_reserved": float(meta.get("gpu_hours_reserved") or 0.0),
                 "latest_epoch_id": str(meta.get("incumbent_epoch_id") or meta.get("latest_epoch_id") or "-"),
                 "last_summary": str(meta.get("last_summary") or ""),
+                "original_sha256_full": str(meta.get("baseline_tree_sha256") or meta.get("original_tree_sha256") or "").strip(),
                 "original_sha256": str(meta.get("baseline_tree_sha256") or meta.get("original_tree_sha256") or "")[:16],
-                "passed_gates": passed_gates,
-                "total_gates": len(CHECKLIST_SPEC),
+                "passed_gates": prog_summary["passed_gates"],
+                "total_gates": prog_summary["total_gates"],
                 "checklist": checklist_rows,
                 "results_tsv": tsv_rows[-25:],
                 "score_history": scores,
@@ -305,13 +313,102 @@ def build_dashboard_snapshot(
             }
         )
 
-    cwd_profile = _infer_project_profile(Path.cwd()) if not projects_out else None
+    from foundry.autopilot.worktree import compute_original_tree_digest
+
+    registered_dirs = {Path(p["workspace_dir"]).resolve() for p in projects_out if p.get("workspace_dir")}
+    cwd_resolved = Path.cwd().resolve()
+    cwd_profile = _infer_project_profile(cwd_resolved) if cwd_resolved not in registered_dirs else None
+    if isinstance(cwd_profile, dict) and cwd_profile.get("main_tex"):
+        cwd_dir = Path.cwd().resolve()
+        inf_v = str(cwd_profile.get("inferred_venue") or "ICML")
+        if inf_v.upper() == "UNDETERMINED":
+            inf_v = "ICML"
+        preview_chk: list[dict[str, str]] = []
+        for idx_c, (item_id, en_lbl, zh_lbl) in enumerate(CHECKLIST_SPEC):
+            preview_chk.append(
+                {
+                    "item_id": item_id,
+                    "label_en": en_lbl,
+                    "label_zh": zh_lbl,
+                    "status": "PENDING",
+                    "summary": "",
+                }
+            )
+        prev_tsv = _parse_results_tsv(cwd_dir / ".foundry" / "results.tsv")
+        prev_rev = _read_review_state(cwd_dir / ".foundry" / "REVIEW_STATE.json")
+        prev_prog = compute_project_progress_and_history(
+            venue=inf_v,
+            workspace_dir=cwd_dir,
+            checklist=preview_chk,
+            tsv_rows=prev_tsv,
+            review_state=prev_rev,
+            open_backlog=[],
+            work_state="IDLE",
+            lang=ui_lang,
+        )
+        projects_out.append(
+            {
+                "project_id": cwd_dir.name or "current-draft",
+                "title": f"{cwd_dir.name} ({cwd_profile['main_tex']})",
+                "target_venue": inf_v,
+                "workspace_dir": str(cwd_dir),
+                "work_state": "IDLE",
+                "unregistered_preview": True,
+                "detected_main_tex": str(cwd_profile["main_tex"]),
+                "scope": "full",
+                "promotions_count": 0,
+                "agent_calls_used": 0,
+                "gpu_hours_reserved": 0.0,
+                "latest_epoch_id": "v0-preview",
+                "last_summary": "",
+                "original_sha256": "read-only",
+                "passed_gates": 0,
+                "total_gates": len(CHECKLIST_SPEC),
+                "checklist": preview_chk,
+                "results_tsv": prev_tsv[-25:],
+                "score_history": [],
+                "keep_count": 0,
+                "discard_count": 0,
+                "review_state": prev_rev,
+                "open_backlog": [],
+                "open_backlog_count": 0,
+                "resolved_backlog_count": 0,
+                "live_diff": _read_project_diff(cwd_dir),
+                "slurm_jobs": [],
+                "autonomy_tier": "advise",
+                "progress": prev_prog,
+            }
+        )
+    verified_registered = 0
+    has_tampered_registered = False
+    has_unregistered_preview = any(bool(p.get("unregistered_preview")) for p in projects_out)
+    for p in projects_out:
+        if p.get("unregistered_preview"):
+            continue
+        raw_p_ws = str(p.get("workspace_dir") or "").strip()
+        p_w = Path(raw_p_ws) if raw_p_ws else Path("__missing_workspace__")
+        p_sha_full = str(p.get("original_sha256_full") or "").strip()
+        if not raw_p_ws or not p_w.is_dir() or len(p_sha_full) != 64:
+            has_tampered_registered = True
+            break
+        if compute_original_tree_digest(p_w) != p_sha_full:
+            has_tampered_registered = True
+            break
+        verified_registered += 1
+    registered_untouched = (verified_registered > 0) and (not has_tampered_registered)
+    trees_untouched = registered_untouched and (not has_unregistered_preview)
+    baseline_unregistered = (verified_registered == 0) and (not has_tampered_registered)
+
     return {
         "schema_version": "arsenal.dashboard/2.1",
         "lang": ui_lang,
         "version": __version__,
         "generated_at_utc": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
-        "chain_integrity_ok": ledger.verify_chain_integrity(),
+        "chain_integrity_ok": ledger.verify_chain_integrity() and (not has_tampered_registered),
+        "original_files_untouched": trees_untouched,
+        "registered_files_untouched": registered_untouched,
+        "has_unregistered_preview": has_unregistered_preview,
+        "baseline_unregistered": baseline_unregistered,
         "daemon": daemon,
         "agents": {
             "probed": probed_agents,
@@ -359,11 +456,71 @@ class _AnsiPalette:
         return self.wrap("1;37;41", text)
 
 
-def _clip(text: str, max_len: int) -> str:
+def _cell_width(text: str) -> int:
+    import unicodedata
+
+    total = 0
+    for ch in text:
+        total += 2 if unicodedata.east_asian_width(ch) in {"W", "F"} else 1
+    return total
+
+
+def _clip(text: str, max_cells: int) -> str:
+    import unicodedata
+
     clean = " ".join(str(text).splitlines()).strip()
-    if len(clean) <= max_len:
+    if _cell_width(clean) <= max_cells:
         return clean
-    return clean[: max(1, max_len - 1)] + ("~" if max_len < 4 else "...")
+    if max_cells <= 3:
+        return clean[:max_cells]
+    budget = max_cells - 3
+    out: list[str] = []
+    used = 0
+    for ch in clean:
+        cw = 2 if unicodedata.east_asian_width(ch) in {"W", "F"} else 1
+        if used + cw > budget:
+            break
+        out.append(ch)
+        used += cw
+    return "".join(out) + "..."
+
+
+def _clip_ansi_cells(line: str, max_cells: int) -> str:
+    """Clip an ANSI-styled line cleanly so its visible terminal cell width never exceeds `max_cells`."""
+    import unicodedata
+
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+    if _cell_width(plain) <= max_cells:
+        return line
+    tokens = re.split(r"(\x1b\[[0-9;]*m)", line)
+    out: list[str] = []
+    used = 0
+    saw_ansi = False
+    budget = max(1, max_cells - 1)
+    for tok in tokens:
+        if not tok:
+            continue
+        if tok.startswith("\x1b[") and tok.endswith("m"):
+            out.append(tok)
+            saw_ansi = True
+            continue
+        for ch in tok:
+            cw = 2 if unicodedata.east_asian_width(ch) in {"W", "F"} else 1
+            if used + cw > budget:
+                if saw_ansi:
+                    out.append("\x1b[0m")
+                return "".join(out)
+            out.append(ch)
+            used += cw
+    if saw_ansi:
+        out.append("\x1b[0m")
+    return "".join(out)
+
+
+def _pad_cells(text: str, width_cells: int) -> str:
+    clipped = _clip(text, width_cells)
+    pad = max(0, width_cells - _cell_width(clipped))
+    return clipped + (" " * pad)
 
 
 def render_tui_frame(
@@ -405,7 +562,15 @@ def render_tui_frame(
     ready_agents = (snapshot.get("agents") or {}).get("ready") or []
     agents_badge = ", ".join(ready_agents) if ready_agents else ("确定性门禁" if is_zh else "deterministic-gates")
     chain_ok = bool(snapshot.get("chain_integrity_ok"))
-    chain_badge = pal.green("零改动已校验" if is_zh else "UNTOUCHED") if chain_ok else pal.red("异常" if is_zh else "ALERT")
+    files_verified = snapshot.get("original_files_untouched", chain_ok)
+    if chain_ok and files_verified:
+        chain_badge = pal.green("零改动已校验" if is_zh else "UNTOUCHED")
+    elif chain_ok and snapshot.get("registered_files_untouched") and snapshot.get("has_unregistered_preview"):
+        chain_badge = pal.brass("已注册无改动 + 预览未锁" if is_zh else "REGISTERED OK + PREVIEW")
+    elif chain_ok and snapshot.get("baseline_unregistered"):
+        chain_badge = pal.brass("预览未锁定基线" if is_zh else "UNREGISTERED (preview)")
+    else:
+        chain_badge = pal.red("异常" if is_zh else "ALERT")
 
     lines: list[str] = []
     title_str = (
@@ -479,47 +644,79 @@ def render_tui_frame(
         lang=ui_lang,
     )
 
-    # First-Principles Multi-Project Roster Strip: Version, Readiness %, P(Accept) & Gain, Curve, Human Status!
-    if is_zh:
+    # First-Principles Multi-Project Roster Strip: Version, Readiness %, P(Accept) & Gain, ETA, Curve, Human Status!
+    compact_mode = w < 102
+    if compact_mode:
+        hdr_cols = (
+            f"  {_pad_cells('课题项目' if is_zh else 'PROJECT', 16)}  "
+            f"{_pad_cells('刊会' if is_zh else 'VENUE', 10)}  "
+            f"{_pad_cells('版本' if is_zh else 'VER', 4)}  "
+            f"{_pad_cells('完成度' if is_zh else 'READY', 8)}  "
+            f"{_pad_cells('P(Accept)', 15)}  "
+            f"{_pad_cells('剩余' if is_zh else 'ETA', 7)}  "
+            f"{_pad_cells('状态' if is_zh else 'STATUS', max(8, w - 74))}"
+        )
+        lines.append(pal.bold(_clip(hdr_cols, w)))
+    elif is_zh:
         lines.append(
-            pal.bold("  课题项目              目标刊会          版本  完成度              预估接收率 P(Accept)   曲线      当前进展")
+            pal.bold("  课题项目            目标期刊/会议   版本  完成度            预估 P(Accept)       预计剩余  趋势    当前进展")
         )
     else:
         lines.append(
-            pal.bold("  PROJECT               VENUE             VER   READINESS           EST. P(ACCEPT)         CURVE     STATUS")
+            pal.bold("  PROJECT             VENUE           VER   READINESS         EST. P(ACCEPT)       ETA       TREND   STATUS")
         )
     for idx, p in enumerate(projs[:8]):
         ptr = ">" if idx == sel_i else " "
         pg = p.get("progress") or sel_prog
         p_series = pg.get("p_accept_series") or p.get("score_history") or []
         spark = render_sparkline([float(x) for x in p_series], ascii_only=ascii_only)
-        mini_bar = render_progress_bar(int(pg.get("readiness_pct", 0)), width=10, ascii_only=ascii_only)
+        mini_bar = render_progress_bar(int(pg.get("readiness_pct", 0)), width=9, ascii_only=ascii_only)
         cur_p = float(pg.get("current_p_accept_pct", 0.0))
         d_p = float(pg.get("delta_p_accept_pct", 0.0))
         sign = "+" if d_p >= 0 else ""
         p_txt = f"{cur_p:>4.1f}% ({sign}{d_p:.1f}%)"
-        st_human = _clip(str(pg.get("work_state_human") or p["work_state"]), 24)
-        row_raw = (
-            f"{ptr} {_clip(p['project_id'], 20):<20}  {_clip(p['target_venue'], 16):<16}  "
-            f"{str(pg.get('current_version', 'v0')):<4}  {mini_bar:<18}  {p_txt:<21}  {spark:<8}  {st_human}"
-        )
+        eta_s = str(pg.get("eta_short") or "~15m")
+        st_human = str(pg.get("work_state_human") or p["work_state"])
+        if compact_mode:
+            row_raw = (
+                f"{ptr} {_pad_cells(p['project_id'], 16)}  {_pad_cells(p['target_venue'], 10)}  "
+                f"{_pad_cells(str(pg.get('current_version', 'v0')), 4)}  "
+                f"{_pad_cells(str(pg.get('readiness_pct', 0)) + '%', 8)}  "
+                f"{_pad_cells(p_txt, 15)}  {_pad_cells(eta_s, 7)}  "
+                f"{_clip(st_human, max(8, w - 74))}"
+            )
+        else:
+            row_raw = (
+                f"{ptr} {_pad_cells(p['project_id'], 18)}  {_pad_cells(p['target_venue'], 14)}  "
+                f"{_pad_cells(str(pg.get('current_version', 'v0')), 4)}  {_pad_cells(mini_bar, 16)}  "
+                f"{_pad_cells(p_txt, 19)}  {_pad_cells(eta_s, 8)}  {_pad_cells(spark, 6)}  "
+                f"{_clip(st_human, max(10, w - 99))}"
+            )
         lines.append(pal.cyan(row_raw) if idx == sel_i else row_raw)
     lines.append(pal.dim(rule_ch * w))
 
+    if sel.get("unregistered_preview"):
+        det_tex = sel.get("detected_main_tex", "main.tex")
+        if is_zh:
+            lines.append(pal.cyan(f" 零配置实时预览: `{det_tex}` （运行 `arsenal register` 可持久化锁定 v0 并追踪多轮版本）"))
+        else:
+            lines.append(pal.cyan(f" Live zero-setup preview of `{det_tex}` (run `arsenal register` to persist v0 & track versions)"))
+
     # Selected project headline
-    full_bar = render_progress_bar(int(sel_prog["readiness_pct"]), width=16, ascii_only=ascii_only)
-    p_chain = f" {arrow_ch} ".join(f"{v:.1f}%" for v in (sel_prog.get("p_accept_series") or [])[-5:])
+    full_bar = render_progress_bar(int(sel_prog["readiness_pct"]), width=14, ascii_only=ascii_only)
+    p_chain = f" {arrow_ch} ".join(f"{v:.1f}%" for v in (sel_prog.get("p_accept_series") or [])[-4:])
     d_tot = float(sel_prog.get("delta_p_accept_pct", 0.0))
     d_sign = "+" if d_tot >= 0 else ""
+    eta_disp = str(sel_prog.get("eta_short") or "-")
     if is_zh:
         hdr_detail = (
             f" 当前聚焦: `{sel['project_id']}` ({sel['target_venue']} · {sel_prog['current_version']})  "
-            f"|  完成度: {full_bar}  |  预估接收率: {p_chain} ({d_sign}{d_tot:.1f}%)"
+            f"|  完成度: {full_bar}  |  P(Accept): {p_chain} ({d_sign}{d_tot:.1f}%)  |  预计剩余: {eta_disp}"
         )
     else:
         hdr_detail = (
             f" Focused: `{sel['project_id']}` ({sel['target_venue']} · {sel_prog['current_version']})  "
-            f"|  Readiness: {full_bar}  |  Est. P(Accept): {p_chain} ({d_sign}{d_tot:.1f}%)"
+            f"|  Readiness: {full_bar}  |  Est. P(Accept): {p_chain} ({d_sign}{d_tot:.1f}%)  |  ETA: {eta_disp}"
         )
     lines.append(pal.bold(_clip(hdr_detail, w)))
 
@@ -653,7 +850,7 @@ def render_tui_frame(
         lines.append(
             pal.dim(" Keys: [1-5] Switch Tab  [j/k] Select Project  [l] Language (EN/ZH)  [r] Refresh  [q] Quit  |  Web: `arsenal serve`")
         )
-    return "\n".join(lines)
+    return "\n".join(_clip_ansi_cells(ln, w) for ln in lines)
 
 
 def _poll_keypress_windows(timeout_sec: float) -> str:
@@ -692,6 +889,127 @@ def _poll_keypress_posix(fd: int, timeout_sec: float) -> str:
     return raw[:1]
 
 
+def build_demo_dashboard_snapshot(lang: str = "en") -> dict[str, Any]:
+    """Construct a deterministic multi-project demonstration snapshot exercising the exact `progress.py` + `tui.py` pipeline."""
+    ui_lang = "zh" if lang == "zh" else "en"
+    specs = [
+        (
+            "conformal-band-jasa",
+            "JASA",
+            "PROMOTED",
+            8,
+            [
+                {"commit": "a104f9c", "epoch_id": "ep-001", "action_type": "seed_v0_baseline", "must_fix_num": 4, "review_score_num": 6.1, "status": "seed", "description": "Locked v0 SHA-256 baseline"},
+                {"commit": "b72d18e", "epoch_id": "ep-002", "action_type": "consolidate_sections", "must_fix_num": 2, "review_score_num": 7.0, "status": "keep", "description": "Merged 9 sections into 6 & added 5-entry Proof Navigator"},
+                {"commit": "c94e02a", "epoch_id": "ep-003", "action_type": "rewrite_abstract_hook", "must_fix_num": 2, "review_score_num": 6.6, "status": "discard", "description": "Reverted: 6.34% rounded to 6.4%"},
+                {"commit": "d38a77b", "epoch_id": "ep-004", "action_type": "fix_rounding_and_hook", "must_fix_num": 0, "review_score_num": 7.8, "status": "keep", "description": "Decimal parity verified & 4-beat abstract"},
+                {"commit": "f89b11d", "epoch_id": "ep-005", "action_type": "prereg_tail_sim_grid", "must_fix_num": 0, "review_score_num": 8.4, "status": "keep", "description": "Order-shuffled heavy-tail simulation & vector Figure 2"},
+            ],
+        ),
+        (
+            "stochastic-opt-ms",
+            "Management Sci",
+            "CANDIDATE_READY",
+            7,
+            [
+                {"commit": "110ab2c", "epoch_id": "ep-001", "action_type": "seed_v0_baseline", "must_fix_num": 3, "review_score_num": 6.2, "status": "seed", "description": "Initial baseline"},
+                {"commit": "349df10", "epoch_id": "ep-002", "action_type": "REVISE_PROSE_CLAIM", "must_fix_num": 1, "review_score_num": 7.2, "status": "keep", "description": "Aligned empirical sample window"},
+                {"commit": "778ca91", "epoch_id": "ep-003", "action_type": "REDRAW_FIGURE_TABLE", "must_fix_num": 0, "review_score_num": 7.9, "status": "keep", "description": "Compiled Kaiming booktabs Table 1"},
+            ],
+        ),
+        (
+            "multimodal-calib",
+            "ICML",
+            "IN_REVIEW_DUEL",
+            9,
+            [
+                {"commit": "220ef01", "epoch_id": "ep-001", "action_type": "seed_v0_baseline", "must_fix_num": 3, "review_score_num": 6.0, "status": "seed", "description": "Initial baseline"},
+                {"commit": "551bc22", "epoch_id": "ep-002", "action_type": "fix_intro", "must_fix_num": 1, "review_score_num": 7.1, "status": "keep", "description": "Removed Why... subheading fragmentation"},
+                {"commit": "889ad44", "epoch_id": "ep-003", "action_type": "SIMPLIFY_MATH_DIET", "must_fix_num": 0, "review_score_num": 8.0, "status": "keep", "description": "Lean 4 #print axioms verified"},
+            ],
+        ),
+        (
+            "inverse-pde-juq",
+            "SIAM/ASA JUQ",
+            "WAITING_SLURM",
+            6,
+            [
+                {"commit": "331aa09", "epoch_id": "ep-001", "action_type": "seed_v0_baseline", "must_fix_num": 2, "review_score_num": 6.3, "status": "seed", "description": "Initial baseline"},
+                {"commit": "612cd88", "epoch_id": "ep-002", "action_type": "DESIGN_RUN_EXPERIMENT", "must_fix_num": 1, "review_score_num": 7.1, "status": "keep", "description": "Paired continuous-vs-discrete boundary grid"},
+            ],
+        ),
+    ]
+
+    projects_out: list[dict[str, Any]] = []
+    fake_dir = Path("__nonexistent_demo_workspace__")
+    for pid, ven, wst, pass_n, tsv in specs:
+        chk = [
+            {
+                "item_id": cid,
+                "label_en": en_l,
+                "label_zh": zh_l,
+                "status": "PASS" if idx < pass_n else "PENDING",
+                "summary": "",
+            }
+            for idx, (cid, en_l, zh_l) in enumerate(CHECKLIST_SPEC)
+        ]
+        prog = compute_project_progress_and_history(
+            venue=ven,
+            workspace_dir=fake_dir,
+            checklist=chk,
+            tsv_rows=tsv,
+            review_state={"round": 2, "scores": [r["review_score_num"] for r in tsv if r["status"] != "discard"], "weaknesses": []},
+            open_backlog=[],
+            work_state=wst,
+            lang=ui_lang,
+        )
+        projects_out.append(
+            {
+                "project_id": pid,
+                "title": pid,
+                "target_venue": ven,
+                "workspace_dir": str(fake_dir),
+                "work_state": wst,
+                "scope": "full",
+                "promotions_count": max(0, len([r for r in tsv if r["status"] == "keep"])),
+                "agent_calls_used": 24,
+                "gpu_hours_reserved": 2.5,
+                "latest_epoch_id": tsv[-1]["epoch_id"],
+                "last_summary": tsv[-1]["description"],
+                "original_sha256": "9f41c820e7b14d02",
+                "passed_gates": pass_n,
+                "total_gates": len(CHECKLIST_SPEC),
+                "checklist": chk,
+                "results_tsv": tsv,
+                "score_history": [r["review_score_num"] for r in tsv if r["status"] != "discard"],
+                "keep_count": len([r for r in tsv if r["status"] == "keep"]),
+                "discard_count": len([r for r in tsv if r["status"] == "discard"]),
+                "review_state": {"round": 2, "weaknesses": []},
+                "open_backlog": [],
+                "open_backlog_count": 0,
+                "resolved_backlog_count": 3,
+                "live_diff": "--- v0/paper/main.tex\n+++ incumbent/paper/main.tex\n@@ -12,2 +12,2 @@\n-94.8% (190 out of 200)\n+95.0% (190 out of 200)",
+                "slurm_jobs": [],
+                "autonomy_tier": "overnight",
+                "progress": prog,
+            }
+        )
+
+    return {
+        "schema_version": "arsenal.dashboard/2.1",
+        "lang": ui_lang,
+        "version": __version__,
+        "generated_at_utc": "2026-12-19 23:45:00 UTC",
+        "chain_integrity_ok": True,
+        "original_files_untouched": True,
+        "daemon": {"daemon_running": True, "pid": 48210, "cycle": 6, "max_cycles": 25},
+        "agents": {"probed": {}, "ready": ["opus", "astra", "carbon"], "cross_vendor_ready": True},
+        "compute": {"slurm_available": True, "live_squeue": []},
+        "cwd_unregistered_hint": None,
+        "projects": projects_out,
+    }
+
+
 def run_arsenal_top(
     ledger: FoundryLedger,
     home_dir: Path,
@@ -702,6 +1020,7 @@ def run_arsenal_top(
     ascii_only: bool = False,
     initial_tab: int = 1,
     lang: str = "",
+    demo: bool = False,
 ) -> int:
     """Launch the interactive 5-tab `arsenal top` terminal dashboard (or emit one snapshot when `--once` / non-TTY)."""
     enable_windows_ansi()
@@ -717,7 +1036,7 @@ def run_arsenal_top(
     is_tty = sys.stdin.isatty() and sys.stdout.isatty() and term_env != "dumb"
     if once or not is_tty:
         cols, rows = shutil.get_terminal_size((108, 32))
-        snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang)
+        snap = build_demo_dashboard_snapshot(lang=cur_lang) if demo else build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang)
         print(
             render_tui_frame(
                 snap,
@@ -751,7 +1070,7 @@ def run_arsenal_top(
 
         while True:
             cols, rows = shutil.get_terminal_size((108, 32))
-            snap = build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang)
+            snap = build_demo_dashboard_snapshot(lang=cur_lang) if demo else build_dashboard_snapshot(ledger, home_dir, scratch_dir, lang=cur_lang)
             projs = snap.get("projects") or []
             if projs:
                 selected_idx = max(0, min(selected_idx, len(projs) - 1))
@@ -818,16 +1137,116 @@ def render_watch_line(snapshot: dict[str, Any], ascii_only: bool = False) -> str
         if is_zh:
             chunks.append(
                 f"  - {p['project_id']} ({p['target_venue']} · {pg.get('current_version', 'v0')}): "
-                f"完成度={pg.get('readiness_pct', 0)}%  接收率={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
-                f"曲线={spark}  状态={pg.get('work_state_human', p['work_state'])}"
+                f"完成度={pg.get('readiness_pct', 0)}%  P(Accept)={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
+                f"ETA={pg.get('eta_short', '-')}  曲线={spark}  状态={pg.get('work_state_human', p['work_state'])}"
             )
         else:
             chunks.append(
                 f"  - {p['project_id']} ({p['target_venue']} · {pg.get('current_version', 'v0')}): "
                 f"readiness={pg.get('readiness_pct', 0)}%  P(Accept)={pg.get('current_p_accept_pct', 0.0):.1f}%({sign}{pg.get('delta_p_accept_pct', 0.0):.1f}%)  "
-                f"curve={spark}  state={pg.get('work_state_human', p['work_state'])}"
+                f"ETA={pg.get('eta_short', '-')}  curve={spark}  state={pg.get('work_state_human', p['work_state'])}"
             )
     return "\n".join(chunks)
+
+
+_ANSI_ESCAPE_SPLIT_RE = re.compile(r"(\x1b\[[0-9;]*m)")
+
+
+def render_tui_frame_to_svg(
+    frame_ansi: str,
+    *,
+    dark: bool = False,
+    zh: bool = False,
+    top_caption: str = "",
+) -> str:
+    """Convert an actual ANSI `render_tui_frame(...)` string verbatim into an SVG terminal preview.
+
+    Guarantees 100% WYSIWYG parity between `README.md` / `docs/index.html` and the real `arsenal top` CLI.
+    """
+    import html as _html
+
+    if dark:
+        bg, bar_bg, border, rule = "#1C1F1B", "#252924", "#383E36", "#2F352E"
+        ink, muted, green, red, brass, cyan = "#ECEAE2", "#9BA294", "#6BB384", "#E25345", "#D6C59A", "#8AC0B8"
+    else:
+        bg, bar_bg, border, rule = "#FAF9F5", "#F0EFE9", "#252820", "#DCDDD3"
+        ink, muted, green, red, brass, cyan = "#252820", "#636A5C", "#2F5E41", "#D63629", "#7A5413", "#1F4E5B"
+
+    font_stack = (
+        "'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, 'Microsoft YaHei', 'PingFang SC', monospace"
+        if zh
+        else "'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace"
+    )
+    cap = top_caption or ("$ ssh cluster-login -t 'arsenal top --lang zh'" if zh else "$ ssh cluster-login -t 'arsenal top'")
+    aria = (
+        "arsenal top 真实终端输出（完成度、P(Accept) 曲线、ETA 与 v0->vk 大版本记录）"
+        if zh
+        else "Exact arsenal top terminal output showing readiness, Est. P(Accept), ETA, and v0->vk major versions"
+    )
+
+    raw_lines = frame_ansi.splitlines()
+    line_h = 18
+    pad_top = 52
+    total_h = pad_top + len(raw_lines) * line_h + 18
+
+    svg_rows: list[str] = []
+    bg_rects: list[str] = []
+
+    for row_idx, raw_ln in enumerate(raw_lines):
+        y = pad_top + row_idx * line_h
+        tokens = _ANSI_ESCAPE_SPLIT_RE.split(raw_ln)
+        cur_color = ink
+        cur_bold = False
+        cur_active_tab = False
+        tspans: list[str] = []
+        col_chars = 0
+
+        for tok in tokens:
+            if not tok:
+                continue
+            if tok.startswith("\x1b[") and tok.endswith("m"):
+                code = tok[2:-1]
+                if code == "0":
+                    cur_color, cur_bold, cur_active_tab = ink, False, False
+                elif code == "1":
+                    cur_bold = True
+                elif code == "2":
+                    cur_color = muted
+                elif code in {"1;31", "31"}:
+                    cur_color, cur_bold = red, ("1;" in code)
+                elif code == "1;33":
+                    cur_color, cur_bold = brass, True
+                elif code == "1;32":
+                    cur_color, cur_bold = green, True
+                elif code == "1;36":
+                    cur_color, cur_bold = cyan, True
+                elif code == "1;37;41":
+                    cur_color, cur_bold, cur_active_tab = "#FAF9F5", True, True
+                continue
+
+            esc = _html.escape(tok)
+            deco_attr = ' text-decoration="underline"' if cur_active_tab else ""
+            col_fill = red if cur_active_tab else cur_color
+            fw_attr = ' font-weight="700"' if (cur_bold or cur_active_tab) else ""
+            tspans.append(f'<tspan fill="{col_fill}"{fw_attr}{deco_attr}>{esc}</tspan>')
+            col_chars += sum(2 if ord(ch) > 0x2E80 else 1 for ch in tok)
+
+        svg_rows.append(f'  <text x="18" y="{y}" font-family="{font_stack}" font-size="11.6">{"".join(tspans)}</text>')
+
+    return "\n".join(
+        [
+            f'<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1060 {total_h}" width="100%" role="img" aria-label="{_html.escape(aria)}">',
+            "  <style>text { white-space: pre; }</style>",
+            f'  <rect x="1.5" y="1.5" width="1057" height="{total_h - 3}" fill="{bg}" stroke="{border}" stroke-width="1.5"/>',
+            f'  <rect x="2.25" y="2.25" width="1055.5" height="29" fill="{bar_bg}"/>',
+            f'  <line x1="1.5" y1="31.5" x2="1058.5" y2="31.5" stroke="{rule}" stroke-width="1"/>',
+            f'  <text x="18" y="20.5" font-family="{font_stack}" font-size="11.5" fill="{muted}">{_html.escape(cap)}</text>',
+            *bg_rects,
+            *svg_rows,
+            "</svg>",
+            "",
+        ]
+    )
 
 
 def run_arsenal_watch(

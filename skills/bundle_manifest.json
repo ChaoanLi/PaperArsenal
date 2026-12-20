@@ -5,7 +5,7 @@
       "SKILL.md": "9cbb2bdf5d6ea7a43ffd14eab32bdb2b021ae837e2536e482084ea41b54d06d2",
       "assets/profiles.json": "7deb276ea0064ff263914705c10757cfaae0fda2dac47a32e8fce25a4b70fd07",
       "assets/standard-terms.txt": "dd7d1425cc0c7181af8b329ca85c89a8d797b963941db0a5143628efe8ac9a1b",
-      "references/editorial-principles.md": "d147532f394239ee2837b7b6bccaa4df32558e0900fd28654b0f9f97639fe3d7",
+      "references/editorial-principles.md": "b0e12431c546f1c145673aacc612640a05ad327c237fca35762dab8f144f78ff",
       "references/figures-and-tables.md": "64742fb4e174b04876868bf6de23696d7dbe474d3d4918c613db397c2a9822fb",
       "references/mathematical-exposition.md": "8a7b3bd55bf2166e25a3a176c4b7f05d9907b9c21a2063835187b2e8f7e89c7b",
       "references/structural-triage.md": "336873f39efe8ac8e65dee76f0175bd8cecaff68ff3cce2d1530dde07f3291bd",
@@ -51,7 +51,7 @@
     },
     "paper-workbench": {
       "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
-      "SKILL.md": "98ec7d5c9d9e7122a0af2fe975b90d227dcc37a4e9e43a48c610a5b5a6106847",
+      "SKILL.md": "4c32ad4620e00e1e4b596be332cfd384ece215e49eb5903845fd5cfe9638419c",
       "references/rr-workflow.md": "339a8ede33b257abcab46c68a57d8d4ff27cc8f0677fae46cfb075ad11589747",
       "schemas/aw.decisions.v1.json": "975b42c98406677923c55eb049a806186cc358ed502ad982283ce5c06d096d6b",
       "schemas/aw.review.v1.json": "75a5b787d6131d0549c18485420a8943fba0ed4e143f4277b2473f1cd220e136",
@@ -105,7 +105,7 @@
   ],
   "skills_count": 6,
   "upstream_commits": {
-    "academic-writing": "0b8d370ee154",
-    "peer-anchor": "352cfa1259b1"
+    "academic-writing": "6c582530c432",
+    "peer-anchor": "845317d077f7"
   }
 }

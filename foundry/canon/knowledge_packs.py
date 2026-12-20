@@ -121,7 +121,12 @@ def discover_project_exemplars(project_dir: Path) -> list[str]:
 def discover_or_build_project_peer_fingerprint(project_dir: Path, venue: str) -> dict[str, Any] | None:
     """Load `.foundry/peer_tex_fingerprint.json` (matching target venue) or compute it live from `reviews/peers/tex_src/` (`>= 3` distinct peers)."""
     req_v = venue.strip().lower()
-    for rel_fp in (".foundry/peer_tex_fingerprint.json", "reviews/pa_run_v1/peer_tex_fingerprint.json", "reviews/peer_tex_fingerprint.json"):
+    for rel_fp in (
+        ".foundry/peers/peer_tex_fingerprint.json",
+        ".foundry/peer_tex_fingerprint.json",
+        "reviews/pa_run_v1/peer_tex_fingerprint.json",
+        "reviews/peer_tex_fingerprint.json",
+    ):
         cand = project_dir / rel_fp
         if cand.is_file():
             try:

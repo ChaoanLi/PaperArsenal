@@ -35,7 +35,7 @@ def build_briefing_pack(
         "数值精确溯源": "UNVERIFIED",
         "密封测试集单次开封": "UNVERIFIED",
         "100% 原文引文核对": "UNVERIFIED",
-        "定理非空头 / Lean4": "UNVERIFIED",
+        "定理非平凡界 / Lean 4": "UNVERIFIED",
         "图表像素与色觉体检": "UNVERIFIED",
         "双盲与隐私脱敏": "UNVERIFIED",
     }

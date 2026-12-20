@@ -1,47 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1040 468" width="100%" role="img" aria-label="arsenal top terminal view: completion percentage, P(Accept) trajectory, and clean v0 to v3 version milestones">
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1060 502" width="100%" role="img" aria-label="Exact arsenal top terminal output showing readiness, Est. P(Accept), ETA, and v0-&gt;vk major versions">
   <style>text { white-space: pre; }</style>
-  <rect x="1.5" y="1.5" width="1037" height="465" fill="#1C1F1B" stroke="#383E36" stroke-width="1.5"/>
-  <rect x="2.25" y="2.25" width="1035.5" height="30" fill="#252924"/>
-  <line x1="1.5" y1="32.5" x2="1038.5" y2="32.5" stroke="#2F352E" stroke-width="1"/>
-  <text x="24" y="21.5" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.8" fill="#9BA294">$ ssh cluster-login -t 'arsenal top'</text>
-
-  <g transform="translate(24, 48)" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="12.1">
-    <text x="0" y="16" fill="#ECEAE2" font-weight="700" font-size="13">PaperArsenal v2.1 · Manuscript Readiness, Est. P(Accept) &amp; Version History</text>
-    <text x="820" y="16" fill="#9BA294" font-size="11.5">2026-12-19 23:45 UTC</text>
-    <text x="0" y="36" fill="#9BA294" font-size="11.8">Background: <tspan fill="#6BB384" font-weight="600">● Running (cycle 6/25)</tspan>   ·   Reviewers: <tspan fill="#ECEAE2" font-weight="600">opus, astra, carbon</tspan>   ·   Original Files: <tspan fill="#6BB384" font-weight="600">Untouched (SHA-256)</tspan></text>
-    <line x1="0" y1="47" x2="992" y2="47" stroke="#2F352E" stroke-width="1"/>
-
-    <text x="0" y="67" fill="#9BA294">[1] Progress &amp; Next</text>
-    <rect x="166" y="51" width="178" height="22" fill="#E25345"/>
-    <text x="175" y="67" fill="#FAF9F5" font-weight="700">[2] Versions (v0→v3)</text>
-    <text x="360" y="67" fill="#9BA294">[3] Review Critique     [4] Manuscript Diff     [5] Compute &amp; Slurm</text>
-    <line x1="0" y1="79" x2="992" y2="79" stroke="#2F352E" stroke-width="1"/>
-
-    <text y="99" fill="#9BA294" font-weight="700" font-size="11.5"><tspan x="14">PROJECT</tspan><tspan x="188">VENUE</tspan><tspan x="318">VER</tspan><tspan x="372">READINESS</tspan><tspan x="554">EST. P(ACCEPT)</tspan><tspan x="718">TREND</tspan><tspan x="792">STATUS</tspan></text>
-    <rect x="-6" y="105" width="1004" height="22" fill="#273128"/>
-    <line x1="-6" y1="105" x2="-6" y2="127" stroke="#E25345" stroke-width="3"/>
-    <text y="121" fill="#ECEAE2" font-weight="700"><tspan x="0">&gt;</tspan><tspan x="14">conformal-band-jasa</tspan><tspan x="188">JASA</tspan><tspan x="318">v3</tspan><tspan x="372">█████████████░░░ 82%</tspan><tspan x="554">28.6% (<tspan fill="#6BB384" font-weight="700">+14.2%</tspan>)</tspan><tspan x="718">▁▃▆█</tspan><tspan x="792">New milestone promoted</tspan></text>
-    <text y="141" fill="#ECEAE2"><tspan x="0"> </tspan><tspan x="14">stochastic-opt-ms</tspan><tspan x="188">Management Sci</tspan><tspan x="318">v2</tspan><tspan x="372">███████████░░░░░ 70%</tspan><tspan x="554">21.4% (<tspan fill="#6BB384">+9.8%</tspan>)</tspan><tspan x="718">▂▅█</tspan><tspan x="792">Candidate ready for review</tspan></text>
-    <text y="161" fill="#ECEAE2"><tspan x="0"> </tspan><tspan x="14">multimodal-calib</tspan><tspan x="188">ICML</tspan><tspan x="318">v3</tspan><tspan x="372">██████████████░░ 88%</tspan><tspan x="554">46.2% (<tspan fill="#6BB384">+19.5%</tspan>)</tspan><tspan x="718">▁▄▆█</tspan><tspan x="792">In blind A/B review</tspan></text>
-    <text y="181" fill="#ECEAE2"><tspan x="0"> </tspan><tspan x="14">inverse-pde-juq</tspan><tspan x="188">SIAM/ASA JUQ</tspan><tspan x="318">v1</tspan><tspan x="372">█████████░░░░░░░ 58%</tspan><tspan x="554">26.0% (<tspan fill="#6BB384">+5.1%</tspan>)</tspan><tspan x="718">▃█</tspan><tspan x="792">Waiting on cluster job</tspan></text>
-    <line x1="0" y1="193" x2="992" y2="193" stroke="#2F352E" stroke-width="1"/>
-
-    <text x="0" y="213" fill="#ECEAE2" font-weight="700">Focused: conformal-band-jasa (JASA · v3)   |   Readiness 82%   |   Est. P(Accept): 14.4% → 19.8% → 24.5% → 28.6% (+14.2%)</text>
-    <text x="0" y="233" fill="#9BA294" font-size="11.6">Major Version Milestones (3 promoted upgrades; 2 regressive trials auto-reverted quietly in background):</text>
-
-    <text x="0" y="259" fill="#ECEAE2"><tspan fill="#D6C59A" font-weight="700">[v0]</tspan>  <tspan font-weight="700">Locked initial baseline</tspan>  <tspan fill="#9BA294">(a104f9c)</tspan></text>
-    <text x="0" y="276" fill="#9BA294" font-size="11.5">      Read-only SHA-256 snapshot · 4 blockers detected · initial Est. P(Accept) 14.4% (anchored on JASA 12.0% base rate)</text>
-
-    <text x="0" y="300" fill="#ECEAE2"><tspan fill="#6BB384" font-weight="700">[v1]</tspan>  <tspan font-weight="700">Consolidated fragmented sections &amp; added 5-entry proof roadmap</tspan>  <tspan fill="#9BA294">(b72d18e)</tspan></text>
-    <text x="0" y="317" fill="#9BA294" font-size="11.5">      Merged 9 sections into 6 against 10 JASA exemplars · blockers 4 → 2 · Est. P(Accept) 14.4% → 19.8% (+5.4%)</text>
-
-    <text x="0" y="341" fill="#ECEAE2"><tspan fill="#6BB384" font-weight="700">[v2]</tspan>  <tspan font-weight="700">Reconciled table-to-prose rounding &amp; sharpened 4-sentence abstract</tspan>  <tspan fill="#9BA294">(d38a77b)</tspan></text>
-    <text x="0" y="358" fill="#9BA294" font-size="11.5">      Blind score 7.8/10 · 0 blockers remaining · Est. P(Accept) 19.8% → 24.5% (+4.7%) (1 rounding-drift draft auto-reverted)</text>
-
-    <text x="0" y="382" fill="#ECEAE2"><tspan fill="#6BB384" font-weight="700">[v3]</tspan>  <tspan font-weight="700">Added pre-registered heavy-tail simulation &amp; vector Figure 2</tspan>  <tspan fill="#9BA294">(f89b11d)</tspan></text>
-    <text x="0" y="399" fill="#9BA294" font-size="11.5">      Blind score 8.5/10 · order-shuffled recompute exact · Est. P(Accept) 24.5% → 28.6% (+4.1%)</text>
-
-    <line x1="0" y1="412" x2="992" y2="412" stroke="#2F352E" stroke-width="1"/>
-    <text x="0" y="428" fill="#9BA294" font-size="11.4">Keys: [1-5] Switch Tab   [j/k] Select Project   [l] Language (EN/ZH)   [r] Refresh   [q] Quit   |   Web: arsenal serve</text>
-  </g>
+  <rect x="1.5" y="1.5" width="1057" height="499" fill="#1C1F1B" stroke="#383E36" stroke-width="1.5"/>
+  <rect x="2.25" y="2.25" width="1055.5" height="29" fill="#252924"/>
+  <line x1="1.5" y1="31.5" x2="1058.5" y2="31.5" stroke="#2F352E" stroke-width="1"/>
+  <text x="18" y="20.5" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.5" fill="#9BA294">$ arsenal top --demo --tab 2</text>
+  <text x="18" y="52" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#E25345" font-weight="700">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</tspan></text>
+  <text x="18" y="70" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2" font-weight="700"> PAPERARSENAL v2.1.0 · Progress, P(Accept) &amp; Version History </tspan><tspan fill="#ECEAE2">  </tspan><tspan fill="#9BA294">2026-12-19 23:45:00 UTC</tspan></text>
+  <text x="18" y="88" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2"> Background: </tspan><tspan fill="#6BB384" font-weight="700">● RUNNING (pid=48210, cycle=6/25)</tspan><tspan fill="#ECEAE2">  |  Models: </tspan><tspan fill="#8AC0B8" font-weight="700">opus, astra, carbon</tspan><tspan fill="#ECEAE2">  |  Original Files: </tspan><tspan fill="#6BB384" font-weight="700">UNTOUCHED</tspan></text>
+  <text x="18" y="106" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#9BA294">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text>
+  <text x="18" y="124" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#9BA294"> [1] Progress &amp; Next </tspan><tspan fill="#E25345" font-weight="700" text-decoration="underline"> [2] Versions (v0-&gt;vk) </tspan><tspan fill="#9BA294"> [3] Review Critique </tspan><tspan fill="#9BA294"> [4] Manuscript Diff </tspan><tspan fill="#9BA294"> [5] Compute &amp; Slurm </tspan></text>
+  <text x="18" y="142" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#9BA294">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text>
+  <text x="18" y="160" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2" font-weight="700">  PROJECT             VENUE           VER   READINESS         EST. P(ACCEPT)       ETA       TREND   STATUS</tspan></text>
+  <text x="18" y="178" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#8AC0B8" font-weight="700">&gt; conformal-band-...  JASA            v3    ███████░░ 80%     28.2% (+25.4%)       ~6m       ▁▃▆█    New milestone version </tspan></text>
+  <text x="18" y="196" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  stochastic-opt-ms   Management Sci  v2    ██████░░░ 70%     21.0% (+17.4%)       ~6m       ▁▄█     Candidate revision rea</tspan></text>
+  <text x="18" y="214" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  multimodal-calib    ICML            v2    ████████░ 90%     47.4% (+37.5%)       ~6m       ▁▄█     In order-swapped blind</tspan></text>
+  <text x="18" y="232" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  inverse-pde-juq     SIAM/ASA JUQ    v1    █████░░░░ 60%     22.9% (+10.7%)       ~28m      ▁█      Waiting on cluster exp</tspan></text>
+  <text x="18" y="250" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#9BA294">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</tspan></text>
+  <text x="18" y="268" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2" font-weight="700">Focused: `conformal-band-jasa` (JASA · v3)  |  Readiness: ███████████░░░ 80%  |  Est. P(Accept): 2.8% → 8.6% → 22.7% → 28...</tspan></text>
+  <text x="18" y="286" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  Major Version Milestones (3 promoted upgrade(s); 1 regressive trial(s) auto-reverted):</tspan></text>
+  <text x="18" y="304" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  </tspan><tspan fill="#8AC0B8" font-weight="700">[v0]</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#ECEAE2" font-weight="700">Locked initial baseline (v0) — Locked v0 SHA-256 baseline</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#9BA294">(a104f9c)</tspan></text>
+  <text x="18" y="322" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">       </tspan><tspan fill="#9BA294">Locked v0 SHA-256 baseline · 4 blockers · initial Est. P(Accept) 2.8%</tspan></text>
+  <text x="18" y="340" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  </tspan><tspan fill="#6BB384" font-weight="700">[v1]</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#ECEAE2" font-weight="700">Consolidated fragmented sections &amp; proof roadmap — Merged 9 sections into 6 &amp; added 5-entry Proof N...</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#9BA294">(b72d18e)</tspan></text>
+  <text x="18" y="358" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">       </tspan><tspan fill="#9BA294">blind score 7.0/10 · 2 blockers · P(Accept) 2.8% -&gt; 8.6% (+5.8%)</tspan></text>
+  <text x="18" y="376" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  </tspan><tspan fill="#6BB384" font-weight="700">[v2]</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#ECEAE2" font-weight="700">Reconciled numerical rounding &amp; sharpened opening — Decimal parity verified &amp; 4-beat abstract</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#9BA294">(d38a77b)</tspan></text>
+  <text x="18" y="394" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">       </tspan><tspan fill="#9BA294">blind score 7.8/10 · 0 blockers · P(Accept) 8.6% -&gt; 22.7% (+14.1%) (1 regressive trial(s) auto-reverted)</tspan></text>
+  <text x="18" y="412" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">  </tspan><tspan fill="#6BB384" font-weight="700">[v3]</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#ECEAE2" font-weight="700">Added pre-registered stress experiment — Order-shuffled heavy-tail simulation &amp; vector Figure 2</tspan><tspan fill="#ECEAE2"> </tspan><tspan fill="#9BA294">(f89b11d)</tspan></text>
+  <text x="18" y="430" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#ECEAE2">       </tspan><tspan fill="#9BA294">blind score 8.4/10 · 0 blockers · P(Accept) 22.7% -&gt; 28.2% (+5.5%)</tspan></text>
+  <text x="18" y="448" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#E25345" font-weight="700">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</tspan></text>
+  <text x="18" y="466" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace" font-size="11.6"><tspan fill="#9BA294"> Keys: [1-5] Switch Tab  [j/k] Select Project  [l] Language (EN/ZH)  [r] Refresh  [q] Quit  |  Web: `arsenal serve`</tspan></text>
 </svg>

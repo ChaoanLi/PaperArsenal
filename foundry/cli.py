@@ -71,6 +71,7 @@ from foundry.formal.lean_bridge import (
     audit_anti_mathiness_suite,
     audit_math_hygiene_diagnostics,
     evaluate_bound_non_vacuous,
+    scaffold_lean4_blueprint_from_latex,
     verify_latex_to_lean_statement_alignment,
     verify_lean4_file,
 )
@@ -209,6 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_top.add_argument("--refresh-sec", type=float, default=2.0, help="Refresh interval in seconds in interactive TTY mode")
     p_top.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
     p_top.add_argument("--ascii", action="store_true", help="Use pure ASCII borders and sparklines")
+    p_top.add_argument("--demo", action="store_true", help="Render the built-in 4-project demonstration fixture (try immediately before registering)")
     p_top.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`; press [l] inside TUI to toggle)")
 
     p_watch = sub.add_parser("watch", help="Stream scrollback/tmux-safe progress updates across all registered projects")
@@ -314,6 +316,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pitch.add_argument("--collaborator", default="")
     p_pitch.add_argument("--online", action="store_true")
     p_pitch.add_argument("--check-title", default="", help="Optional candidate title to check against AI-cliche & Oral rules")
+    p_pitch.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Output language (`en` or `zh`)")
 
     # 4. Four Entry Workflows + Canon & 4-View Workspace Linter
     p_new = sub.add_parser("new", help="Create a conflict-free 4-view project (`paper/` Overleaf + `experiments/` + `deliveries/`)")
@@ -457,6 +460,44 @@ def build_parser() -> argparse.ArgumentParser:
     p_fm_al.add_argument("lean_file")
     p_fm_am = fm_sub.add_parser("anti-mathiness", help="Audit full 6-trap Anti-Mathiness suite (theory-exp disconnect, textbook Theorem 1, unindexed E, bare whp)")
     p_fm_am.add_argument("tex_file")
+    p_fm_sc = fm_sub.add_parser("scaffold", help="Extract LaTeX theorems/lemmas/assumptions into a Lean 4 `leanblueprint` + `@[megatheorem]` project")
+    p_fm_sc.add_argument("tex_file", help="Path to main LaTeX `.tex` file")
+    p_fm_sc.add_argument("--out-dir", default="formal", help="Output directory for `PaperProofs.lean`, `lakefile.toml`, and `leanblueprint.json`")
+    p_fm_sc.add_argument("--module-name", default="PaperProofs", help="Lean 4 module name")
+    p_fm_sc.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"])
+
+    # 6b. Unified Git, Overleaf Dual-View Sync, Scratch Backup Audit & Candidate Promotion (`arsenal git`)
+    p_git = sub.add_parser("git", help="Audit Git/Scratch backup safety, configure Overleaf/AI ignore rules, export `<20MB` Overleaf tree & promote verified candidates")
+    git_sub = p_git.add_subparsers(dest="git_cmd", required=True)
+
+    p_g_st = git_sub.add_parser("status", help="Audit Git working tree, unpushed `$SCRATCH` commits, double-blind remote risk & Overleaf `<20MB` footprint")
+    p_g_st.add_argument("project_dir", nargs="?", default=".")
+    p_g_st.add_argument("--single-blind", action="store_true", help="Disable double-blind GitHub remote warning")
+    p_g_st.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"])
+    p_g_st.add_argument("--json", dest="sub_json", action="store_true")
+
+    p_g_au = git_sub.add_parser("audit", help="Alias for `arsenal git status` (supports scanning multiple project folders via `--roots`)")
+    p_g_au.add_argument("project_dir", nargs="?", default=".")
+    p_g_au.add_argument("--roots", nargs="*", default=[], help="Optional root directory(ies) to scan for nested Git repositories")
+    p_g_au.add_argument("--single-blind", action="store_true")
+    p_g_au.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"])
+    p_g_au.add_argument("--json", dest="sub_json", action="store_true")
+
+    p_g_ig = git_sub.add_parser("init-ignore", help="Add idempotent `.arsenal/` + `.foundry/` + LaTeX auxiliary exclusions to `.git/info/exclude` or `.gitignore`")
+    p_g_ig.add_argument("project_dir", nargs="?", default=".")
+    p_g_ig.add_argument("--tracked-gitignore", action="store_true", help="Write to tracked `.gitignore` instead of local `.git/info/exclude`")
+    p_g_ig.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"])
+
+    p_g_ol = git_sub.add_parser("sync-overleaf", help="Export clean `<20MB` human-only Overleaf manuscript bundle (excludes `.foundry/`, `.arsenal/`, `.git/` & scrubs `%%` comments)")
+    p_g_ol.add_argument("project_dir", nargs="?", default=".")
+    p_g_ol.add_argument("--out", required=True, help="Disjoint output directory for Overleaf sync bundle")
+    p_g_ol.add_argument("--keep-comments", action="store_true", help="Preserve LaTeX `%%` comments instead of scrubbing")
+    p_g_ol.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"])
+
+    p_g_pr = git_sub.add_parser("promote", help="Preview (or land with `--apply` after undo-safe `archive` snapshot) verified `autoresearch` candidate changes")
+    p_g_pr.add_argument("project_dir", nargs="?", default=".")
+    p_g_pr.add_argument("--apply", action="store_true", help="Create undo snapshot and copy verified candidate files into working tree")
+    p_g_pr.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"])
 
     # 7. Kaiming-He Table Compiler & Two-Layer Figure/PDF Linter
     p_tb = sub.add_parser("table-compile", help="Compile JSON spec into Kaiming-He `booktabs` benchmark or ablation LaTeX table")
@@ -731,6 +772,7 @@ def main(argv: list[str] | None = None) -> int:
             ascii_only=args.ascii,
             initial_tab=args.tab,
             lang=ui_lang,
+            demo=args.demo,
         )
 
     if args.cmd == "watch":
@@ -777,7 +819,7 @@ def main(argv: list[str] | None = None) -> int:
             reports = rep_c.get("reports") or {}
             mf = int(rep_c.get("must_fix_count") or 0)
             tot_v = max(1, len(ver_map))
-            pass_v = sum(1 for v in ver_map.values() if str(v).upper() == "PASS")
+            pass_v = sum(1 for v in ver_map.values() if str(v).upper() in {"PASS", "EXECUTED"})
             est_ready = min(100 if mf == 0 else max(25, 88 - 10 * mf), int(round((pass_v / tot_v) * 100)))
             est_p = _estimate_single_p_accept(
                 base_rate=lookup_venue_base_rate(str(rep_c["venue"])),
@@ -803,11 +845,12 @@ def main(argv: list[str] | None = None) -> int:
             if rev_fp.is_file():
                 try:
                     rev_obj = json.loads(rev_fp.read_text(encoding="utf-8"))
-                    must_items = [it for it in (rev_obj.get("items") or []) if it.get("severity") == "must_fix"]
+                    raw_props = rev_obj.get("proposals") if isinstance(rev_obj.get("proposals"), list) else (rev_obj.get("items") or [])
+                    must_items = [it for it in raw_props if isinstance(it, dict) and it.get("severity") == "must_fix"]
                     if must_items:
-                        print("  优先待修项 :" if is_zh else "  Top Blockers:")
-                        for it in must_items[:3]:
-                            lbl = str(it.get("title") or it.get("category") or "Issue").strip()
+                        print("  优先待解决 :" if is_zh else "  Top Blockers:")
+                        for it in must_items[:4]:
+                            lbl = str(it.get("title") or it.get("why") or it.get("category") or "Issue").strip()
                             print(f"    - {lbl}")
                 except (OSError, json.JSONDecodeError):
                     pass
@@ -985,8 +1028,14 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.json:
             _print_out([c.to_dict() for c in cards], as_json=True)
-        else:
+        elif ui_lang == "zh":
             print(format_pitch_cards_zh(cards))
+        else:
+            for idx_c, c in enumerate(cards, start=1):
+                d = c.to_dict()
+                print(f"[{idx_c}] {d.get('title', args.topic)} ({', '.join(d.get('target_venues') or venues)})")
+                print(f"    Playbook : {d.get('playbook', '-')}  |  Velocity: {d.get('topic_velocity_score', '-')}")
+                print(f"    Angle    : {d.get('plain_pitch') or d.get('core_question') or d.get('summary', '-')}")
         return 0
 
     if args.cmd == "new":
@@ -1198,6 +1247,62 @@ def main(argv: list[str] | None = None) -> int:
             rep_am = audit_anti_mathiness_suite(Path(args.tex_file).read_text(encoding="utf-8", errors="ignore"))
             _print_out(rep_am, as_json=True)
             return 0 if rep_am["passed"] else 2
+        if args.formal_cmd == "scaffold":
+            tex_src = Path(args.tex_file).read_text(encoding="utf-8", errors="ignore")
+            res_sc = scaffold_lean4_blueprint_from_latex(tex_src, Path(args.out_dir), module_name=args.module_name)
+            _print_out(res_sc, as_json=True)
+            return 0
+
+    if args.cmd == "git":
+        from foundry.submission.git_workflow import (
+            audit_git_and_overleaf_hygiene,
+            export_clean_overleaf_bundle,
+            install_human_ai_git_ignore,
+            promote_verified_incumbent_to_working_tree,
+        )
+
+        if args.git_cmd in {"status", "audit"}:
+            roots = getattr(args, "roots", []) or []
+            if roots:
+                reports_list = []
+                for rt_s in roots:
+                    rt_p = Path(rt_s).resolve()
+                    git_dirs = [rt_p] if (rt_p / ".git").exists() else [g.parent for g in sorted(rt_p.rglob(".git"))[:25]]
+                    for gd in (git_dirs or [rt_p]):
+                        reports_list.append(audit_git_and_overleaf_hygiene(gd, double_blind=not args.single_blind, lang=ui_lang))
+                _print_out({"repositories": reports_list}, as_json=True)
+                return 0
+            rep_g = audit_git_and_overleaf_hygiene(Path(args.project_dir), double_blind=not args.single_blind, lang=ui_lang)
+            if args.json or getattr(args, "sub_json", False):
+                _print_out(rep_g, as_json=True)
+            else:
+                if ui_lang == "zh":
+                    print(f"=== PaperArsenal Git & Overleaf 仓库状态 ({rep_g['project_dir']}) ===")
+                    print(f"  Git 分支与远端 : {rep_g['branch'] or '(未初始化)'} | 远端={len(rep_g['remotes'])} | 未推送 commit={rep_g['unpushed_commits']} | 修改文件={rep_g['modified_files']}")
+                    print(f"  人机隔离与体积 : .arsenal/.foundry 已忽略={'是' if rep_g['ai_dirs_ignored'] else '否'} | Overleaf 手稿体积={rep_g['overleaf_manuscript_mb']} MB")
+                else:
+                    print(f"=== PaperArsenal Git & Overleaf Hygiene ({rep_g['project_dir']}) ===")
+                    print(f"  Git & Backup   : branch={rep_g['branch'] or '(none)'} | remotes={len(rep_g['remotes'])} | unpushed={rep_g['unpushed_commits']} | modified={rep_g['modified_files']}")
+                    print(f"  Overleaf & AI  : .arsenal/.foundry ignored={rep_g['ai_dirs_ignored']} | Overleaf paper size={rep_g['overleaf_manuscript_mb']} MB")
+                for rk in rep_g["risks"]:
+                    print(f"  [{rk['severity']}] {rk['message']}")
+            return 0
+        if args.git_cmd == "init-ignore":
+            res_ig = install_human_ai_git_ignore(Path(args.project_dir), local_only=not args.tracked_gitignore)
+            _print_out(res_ig, as_json=True)
+            return 0
+        if args.git_cmd == "sync-overleaf":
+            res_ol = export_clean_overleaf_bundle(
+                Path(args.project_dir),
+                Path(args.out),
+                scrub_comments=not args.keep_comments,
+            )
+            _print_out(res_ol, as_json=True)
+            return 0 if (res_ol["leak_scan_status"] == "PASS" and res_ol["within_20mb_overleaf_cap"]) else 2
+        if args.git_cmd == "promote":
+            res_pr = promote_verified_incumbent_to_working_tree(Path(args.project_dir), apply=args.apply)
+            _print_out(res_pr, as_json=True)
+            return 0
 
     if args.cmd == "table-compile":
         spec_d = json.loads(Path(args.spec_json).read_text(encoding="utf-8"))

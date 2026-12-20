@@ -457,7 +457,45 @@ def export_clean_room_release(
             return GateResult("clean_room_export", "FAIL", summary=f"Allowlisted artifact missing or is a symlink: {rel_pat}")
         validated_pairs.append((src, exp_resolved / rel_clean, rel_clean.as_posix()))
 
+    import json as _json
+
     if exp_resolved.exists():
+        has_entries = any(exp_resolved.iterdir())
+        marker = exp_resolved / ".arsenal_export_manifest.json"
+        if has_entries:
+            if not marker.is_file() or marker.is_symlink():
+                return GateResult(
+                    "clean_room_export",
+                    "FAIL",
+                    summary=f"Refusing to overwrite non-empty directory `{exp_resolved}` that was not created by PaperArsenal export.",
+                )
+            try:
+                m_obj = _json.loads(marker.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                m_obj = {}
+            owned_files = set(m_obj.get("files") or []) if m_obj.get("exported_by") == "PaperArsenal" else set()
+            if not owned_files and m_obj.get("exported_by") != "PaperArsenal":
+                return GateResult(
+                    "clean_room_export",
+                    "FAIL",
+                    summary=f"Invalid `.arsenal_export_manifest.json` ownership in `{exp_resolved}`; refusing destructive delete.",
+                )
+            unmanaged: list[str] = []
+            for ex_p in exp_resolved.rglob("*"):
+                if ex_p == marker:
+                    continue
+                if ex_p.is_symlink():
+                    unmanaged.append(ex_p.relative_to(exp_resolved).as_posix())
+                elif ex_p.is_file():
+                    rel_ex = ex_p.relative_to(exp_resolved).as_posix()
+                    if rel_ex not in owned_files:
+                        unmanaged.append(rel_ex)
+            if unmanaged:
+                return GateResult(
+                    "clean_room_export",
+                    "FAIL",
+                    summary=f"Refusing to overwrite `{exp_resolved}` because unmanaged file(s) exist: {unmanaged[:5]}",
+                )
         shutil.rmtree(exp_resolved)
     exp_resolved.mkdir(parents=True, exist_ok=True)
 
@@ -480,6 +518,15 @@ def export_clean_room_release(
     if leak_gate.status != "PASS":
         return leak_gate
 
+    all_exported_files = sorted(
+        p.relative_to(exp_resolved).as_posix()
+        for p in exp_resolved.rglob("*")
+        if p.is_file() and p.name != ".arsenal_export_manifest.json"
+    )
+    (exp_resolved / ".arsenal_export_manifest.json").write_text(
+        _json.dumps({"exported_by": "PaperArsenal", "copied": copied, "files": all_exported_files}, indent=2) + "\n",
+        encoding="utf-8",
+    )
     return GateResult(
         gate_name="clean_room_export",
         status="PASS",

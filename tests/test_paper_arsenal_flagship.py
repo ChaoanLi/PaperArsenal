@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import shutil
 import threading
 import urllib.error
 import urllib.request
@@ -480,4 +481,357 @@ def test_progress_p_accept_milestones_and_strict_lang_isolation(
     assert "纯中文" in lang_msg
     _, repl_prog = sess.handle_line("/progress jasa-band")
     assert "投稿完成度" in repl_prog and "[v2]" in repl_prog
+
+
+def test_lean4_scaffold_git_overleaf_workflow_and_tui_svg_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from foundry.progress import _extract_peer_anchor_metrics
+    from foundry.tui import _cell_width, build_demo_dashboard_snapshot, render_tui_frame, render_tui_frame_to_svg
+
+    # 1. All primary English Markdown docs in repo must have ZERO CJK characters (only README.zh-CN.md is Chinese)
+    cjk_re = re.compile(r"[\u4e00-\u9fff]")
+    for md_fp in sorted(REPO_ROOT.rglob("*.md")):
+        if ".git" in md_fp.parts or md_fp.name == "README.zh-CN.md":
+            continue
+        assert not cjk_re.search(md_fp.read_text(encoding="utf-8")), f"Stray Chinese characters in English doc: {md_fp}"
+
+    # 2. Committed README terminal SVGs must match real `render_tui_frame()` output verbatim (zero fake mockup drift!)
+    expected_en_svg = render_tui_frame_to_svg(
+        render_tui_frame(build_demo_dashboard_snapshot("en"), active_tab=2, width=124, height=30, color=True, lang="en"),
+        dark=False,
+        zh=False,
+        top_caption="$ arsenal top --demo --tab 2",
+    )
+    assert (REPO_ROOT / "docs" / "assets" / "arsenal-top-preview.svg").read_text(encoding="utf-8") == expected_en_svg
+
+    expected_zh_svg = render_tui_frame_to_svg(
+        render_tui_frame(build_demo_dashboard_snapshot("zh"), active_tab=2, width=124, height=30, color=True, lang="zh"),
+        dark=False,
+        zh=True,
+        top_caption="$ arsenal top --demo --tab 2 --lang zh",
+    )
+    assert (REPO_ROOT / "docs" / "assets" / "arsenal-top-preview-zh.svg").read_text(encoding="utf-8") == expected_zh_svg
+
+    # 3. 80-column Chinese terminal responsiveness: zero rows exceeding 80 display cells
+    narrow_zh = render_tui_frame(build_demo_dashboard_snapshot("zh"), active_tab=1, width=80, height=26, color=False, lang="zh")
+    for ln in narrow_zh.splitlines():
+        assert _cell_width(ln) <= 80, f"80-col CJK overflow ({_cell_width(ln)} cells): {ln}"
+
+    # 4. Bundled `pa.positioning/1` nested schema extraction
+    cal_p, win_w = _extract_peer_anchor_metrics(
+        {
+            "schema_version": "pa.positioning/1",
+            "standing": {
+                "composite_standing": {"peer_win_fraction": 0.85},
+                "calibrated_conference_probability": {"p_accept": 0.68},
+            },
+        }
+    )
+    assert cal_p == 0.68 and win_w == 0.85
+
+    # 5. Lean 4 scaffolder -> `arsenal check` catches unproved `sorry` -> `arsenal top` & `progress` show unregistered folder live!
+    home = tmp_path / "home"
+    scratch = tmp_path / "scratch"
+    p_dir = tmp_path / "lean_git_paper"
+    (p_dir / "paper").mkdir(parents=True)
+    tex_fp = p_dir / "paper" / "main.tex"
+    tex_fp.write_text(
+        r"""\documentclass{article}
+\begin{document}
+\section{Introduction}
+Journal of the American Statistical Association theoretical framework.
+\begin{assumption}[Sub-Gaussian Noise]\label{ass:subg}
+Errors have variance proxy $\sigma^2$.
+\end{assumption}
+\begin{theorem}[Finite-Sample Concentration]\label{thm:main}
+Under Assumption~\ref{ass:subg}, with probability at least $1 - \delta$, error is at most $2 \sigma \sqrt{\log(2/\delta)/n}$.
+\end{theorem}
+\begin{proof}
+Apply Hoeffding's inequality directly.% private draft comment
+\end{proof}
+\section{Conclusion}
+Summary of findings.
+\end{document}
+""",
+        encoding="utf-8",
+    )
+
+    assert (
+        arsenal_main(
+            [
+                "--home",
+                str(home),
+                "--scratch",
+                str(scratch),
+                "formal",
+                "scaffold",
+                str(tex_fp),
+                "--out-dir",
+                str(p_dir / "formal"),
+            ]
+        )
+        == 0
+    )
+    sc_out = json.loads(capsys.readouterr().out)
+    assert "thm_main" in sc_out["novel_theorems"]
+    assert any("hoeffding" in c for c in sc_out["classical_megatheorems"])
+    assert (p_dir / "formal" / "PaperProofs.lean").is_file()
+    assert (p_dir / "formal" / "leanblueprint.json").is_file()
+
+    # Running `arsenal check` now automatically inspects `formal/PaperProofs.lean` and flags the unproved `sorry`!
+    monkeypatch.chdir(p_dir)
+    rc_chk = arsenal_main(["--home", str(home), "--scratch", str(scratch), "check", "--lang", "en"])
+    assert rc_chk == 2
+    chk_txt = capsys.readouterr().out
+    assert "sorry" in chk_txt.lower()
+
+    # Zero-registration `arsenal top --once` and `arsenal progress` immediately show the current folder & its `sorry` blocker!
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "top", "--once", "--no-color", "--lang", "en"]) == 0
+    top_unreg = capsys.readouterr().out
+    assert "lean_git_paper" in top_unreg and "ETA" in top_unreg and "sorry" in top_unreg.lower()
+
+    # 6. `arsenal git` (`status`, `init-ignore`, `sync-overleaf` with non-destructive target protection)
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "git", "status", str(p_dir), "--lang", "en"]) == 0
+    git_st_txt = capsys.readouterr().out
+    assert "not a Git repository" in git_st_txt
+
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "git", "init-ignore", str(p_dir)]) == 0
+    ig_res = json.loads(capsys.readouterr().out)
+    assert ig_res["updated"] is True and ".foundry/" in (p_dir / ".gitignore").read_text(encoding="utf-8")
+
+    # Non-destructive guard: refuses to wipe a non-empty unrelated folder!
+    unrelated_dir = tmp_path / "important_docs"
+    unrelated_dir.mkdir()
+    (unrelated_dir / "notes.txt").write_text("do not delete", encoding="utf-8")
+    with pytest.raises(ValueError, match="Refusing to overwrite"):
+        arsenal_main(["--home", str(home), "--scratch", str(scratch), "git", "sync-overleaf", str(p_dir), "--out", str(unrelated_dir)])
+    assert (unrelated_dir / "notes.txt").is_file()
+
+    overleaf_dir = tmp_path / "overleaf_clean"
+    assert arsenal_main(["--home", str(home), "--scratch", str(scratch), "git", "sync-overleaf", str(p_dir), "--out", str(overleaf_dir)]) == 0
+    ol_res = json.loads(capsys.readouterr().out)
+    assert ol_res["copied_count"] >= 1 and ol_res["within_20mb_overleaf_cap"] is True
+    exported_tex = (overleaf_dir / "main.tex").read_text(encoding="utf-8")
+    assert "private draft comment" not in exported_tex
+
+    # Inventory guard: adding an unmanaged file after a previous export MUST refuse deletion!
+    (overleaf_dir / "user_manual_note.txt").write_text("keep me safe", encoding="utf-8")
+    with pytest.raises(ValueError, match="unmanaged file"):
+        arsenal_main(["--home", str(home), "--scratch", str(scratch), "git", "sync-overleaf", str(p_dir), "--out", str(overleaf_dir)])
+    assert (overleaf_dir / "user_manual_note.txt").is_file()
+
+    # Git remote URL credential redaction & candidate promote path validation
+    from foundry.submission.git_workflow import _redact_git_remote_url, promote_verified_incumbent_to_working_tree
+
+    redacted = _redact_git_remote_url("HTTPS://alice:ghp_1234567890abcdefghij12345@github.com/alice/secret-paper.git?foo=1&token=my_secret_qp#frag")
+    assert "alice:" not in redacted and "ghp_" not in redacted and "my_secret_qp" not in redacted and "***@github.com" in redacted
+    malformed_red = _redact_git_remote_url("http://[::1/repo.git?a=1&access_token=leak123#sec")
+    assert "leak123" not in malformed_red and "sec" not in malformed_red
+
+    (p_dir / ".foundry").mkdir(parents=True, exist_ok=True)
+    (p_dir / ".foundry" / "current_incumbent.json").write_text(
+        json.dumps({"incumbent_worktree": "", "incumbent_epoch_id": "ep1"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Invalid `current_incumbent.json`"):
+        promote_verified_incumbent_to_working_tree(p_dir, apply=False)
+
+    # Missing content digest on an existing candidate worktree MUST also be rejected!
+    fake_ep_wt = p_dir / ".foundry" / "candidates" / "ep_nodigest" / "worktree"
+    fake_ep_wt.mkdir(parents=True, exist_ok=True)
+    (fake_ep_wt / "paper" / "main.tex").parent.mkdir(parents=True, exist_ok=True)
+    (fake_ep_wt / "paper" / "main.tex").write_text(tex_fp.read_text(encoding="utf-8") + "\n% verified improvement\n", encoding="utf-8")
+    (p_dir / ".foundry" / "current_incumbent.json").write_text(
+        json.dumps({"incumbent_worktree": str(fake_ep_wt), "incumbent_epoch_id": "ep_nodigest"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="digest missing"):
+        promote_verified_incumbent_to_working_tree(p_dir, apply=False)
+
+    # Valid matching-digest candidate promotion preview succeeds cleanly (`changed_files == ['paper/main.tex']`)!
+    from foundry.autopilot.worktree import compute_worktree_content_hash
+
+    valid_sha = compute_worktree_content_hash(fake_ep_wt)
+    (p_dir / ".foundry" / "current_incumbent.json").write_text(
+        json.dumps(
+            {
+                "incumbent_worktree": str(fake_ep_wt),
+                "incumbent_epoch_id": "ep_nodigest",
+                "incumbent_content_sha256": valid_sha,
+            }
+        ),
+        encoding="utf-8",
+    )
+    prev_prom = promote_verified_incumbent_to_working_tree(p_dir, apply=False)
+    assert prev_prom["available"] is True and prev_prom["applied"] is False and "paper/main.tex" in prev_prom["changed_files"]
+    shutil.rmtree(p_dir / ".foundry" / "candidates" / "ep_nodigest")
+    (p_dir / ".foundry" / "current_incumbent.json").unlink()
+
+    # 7. Multi-theorem Lean 4 alignment guard (catches `: True` stub, unrelated 2nd theorem, same-name `k = k` reflexive cheat & `@[simp] theorem`)
+    from foundry.formal.lean_bridge import (
+        extract_lean_megatheorems,
+        extract_lean_theorem_names,
+        verify_latex_to_lean_statement_alignment,
+    )
+
+    assert extract_lean_theorem_names("@[simp] theorem simp_one : 1 = 1 := rfl\n@[aesop] private lemma lem_two : 2 = 2 := rfl") == [
+        "simp_one",
+        "lem_two",
+    ]
+    scaff_lean_txt = (p_dir / "formal" / "PaperProofs.lean").read_text(encoding="utf-8")
+    assert any("hoeffding" in m for m in extract_lean_megatheorems(scaff_lean_txt))
+    assert (p_dir / ".arsenal" / "approved_megatheorems.json").is_file()
+
+    multi_tex = r"""
+    \begin{theorem}\label{thm:one}
+    Uniform convergence holds uniformly over all $x \in \mathcal{X}$.
+    \end{theorem}
+    \begin{theorem}\label{thm:two}
+    Minimax lower bound holds: $\inf_{\hat{\theta}} \sup_{\theta} R_n(\hat{\theta}, \theta) \ge c / n$.
+    \end{theorem}
+    """
+    multi_lean_stub = """
+    theorem thm_one (x : Real) : UniformContinuous f := by exact h
+    theorem thm_two : True := by trivial
+    """
+    gate_multi = verify_latex_to_lean_statement_alignment(multi_tex, multi_lean_stub)
+    assert gate_multi.status == "FAIL"
+    assert any("thm_two" in m or "trivial/vacuous" in m.lower() for m in gate_multi.evidence["issues"])
+
+    multi_lean_unrelated = """
+    theorem thm_one (x : Real) : UniformContinuous f := by exact h
+    theorem unrelated_helper (k : Nat) : k <= k + 1 := by omega
+    """
+    gate_unrelated = verify_latex_to_lean_statement_alignment(multi_tex, multi_lean_unrelated)
+    assert gate_unrelated.status == "FAIL"
+
+    # Correctly named `thm_two` that replaces a minimax lower bound with a trivial reflexive conclusion (even parenthesized or with matching binder names!) MUST FAIL!
+    multi_lean_reflexive_cheat = """
+    theorem thm_one (x : Real) : UniformContinuous f := by exact h
+    theorem thm_two (R_n : Real) (h_minimax : R_n >= 1) : (R_n <= R_n) := le_rfl
+    """
+    gate_refl = verify_latex_to_lean_statement_alignment(multi_tex, multi_lean_reflexive_cheat)
+    assert gate_refl.status == "FAIL"
+
+    binder_bypass_tex = r"\begin{theorem}\label{thm:risk}Risk satisfies $Risk \le Loss$.\end{theorem}"
+    binder_bypass_lean = "theorem thm_risk (Risk Loss noise : Real) : noise <= noise + 1 := by linarith"
+    assert verify_latex_to_lean_statement_alignment(binder_bypass_tex, binder_bypass_lean).status == "FAIL"
+
+    # 7b. Consistent applicable-denominator readiness & total_gates when 3 gates are `SKIPPED_BY_SCOPE`
+    from foundry.progress import compute_project_progress_and_history
+
+    scoped_chk = [
+        {"item_id": f"C{i}", "label_en": f"Gate {i}", "status": ("PASS" if i < 7 else "SKIPPED_BY_SCOPE")}
+        for i in range(10)
+    ]
+    scoped_prog = compute_project_progress_and_history(
+        venue="ICML",
+        workspace_dir=tmp_path / "empty_scoped_ws",
+        checklist=scoped_chk,
+        tsv_rows=[],
+        review_state={},
+        open_backlog=[],
+    )
+    assert scoped_prog["readiness_pct"] == 100
+    assert scoped_prog["passed_gates"] == 7 and scoped_prog["total_gates"] == 7
+
+    all_skipped_prog = compute_project_progress_and_history(
+        venue="ICML",
+        workspace_dir=tmp_path / "empty_scoped_ws",
+        checklist=[{"item_id": "C0", "label_en": "G0", "status": "SKIPPED_BY_SCOPE"}],
+        tsv_rows=[],
+        review_state={},
+        open_backlog=[],
+    )
+    assert all_skipped_prog["passed_gates"] == 0 and all_skipped_prog["total_gates"] == 0
+
+    # 8. Alignment contract `advise` read-only enforcement & Slurm missing-script false-positive block
+    from foundry.autopilot.engine import (
+         execute_single_closed_loop_step,
+        harvest_completed_slurm_experiments,
+        onboard_project_to_foundry,
+    )
+    from foundry.ledger.store import FoundryLedger
+
+    ledger = FoundryLedger(home / ".foundry" / "state" / "ledger.sqlite", scratch / "foundry" / "audit.jsonl")
+    reg = onboard_project_to_foundry(ledger, p_dir, venue="JASA", project_id="lean-git-p0")
+    assert reg["project_id"] == "lean-git-p0"
+
+    # Write `.arsenal/alignment.json` with `autonomy_tier = "advise"` -> must pause cleanly without running edits!
+    (p_dir / ".arsenal").mkdir(parents=True, exist_ok=True)
+    (p_dir / ".arsenal" / "alignment.json").write_text(
+        json.dumps(
+            {
+                "autonomy_tier": "advise",
+                "budget": {"max_agent_calls_per_project": 1, "max_gpu_hours_per_project": 1.5},
+            }
+        ),
+        encoding="utf-8",
+    )
+    step_advise = execute_single_closed_loop_step(
+        ledger,
+        "lean-git-p0",
+        available_roles_override=["astra"],
+    )
+    assert step_advise["work_state"] == "ADVISE_ONLY"
+
+    # Switching tier to `sprint` with `max_agent_calls_per_project = 0` enforces zero-call budget cap!
+    (p_dir / ".arsenal" / "alignment.json").write_text(
+        json.dumps(
+            {
+                "autonomy_tier": "sprint",
+                "budget": {"max_agent_calls_per_project": 0, "max_gpu_hours_per_project": 0.5},
+            }
+        ),
+        encoding="utf-8",
+    )
+    step_budget = execute_single_closed_loop_step(
+        ledger,
+        "lean-git-p0",
+        available_roles_override=["astra", "opus"],
+    )
+    assert step_budget["work_state"] == "BUDGET_EXHAUSTED"
+
+    # Unexpected external modification of locked original baseline MUST halt (`BASELINE_DRIFT_HALTED`) rather than silently rebaselining!
+    tex_fp.write_text(tex_fp.read_text(encoding="utf-8") + "\n% unexpected external edit\n", encoding="utf-8")
+    step_drift = execute_single_closed_loop_step(
+        ledger,
+        "lean-git-p0",
+        available_roles_override=["astra"],
+    )
+    assert step_drift["work_state"] == "BASELINE_DRIFT_HALTED"
+
+    # Completed Slurm job JSON without a verifiable recomputation script or compute receipt must NOT pass!
+    inc_wt = p_dir / ".foundry" / "candidates" / "epoch_000_v0" / "worktree"
+    fake_out = inc_wt / "fake_slurm_out.json"
+    fake_out.parent.mkdir(parents=True, exist_ok=True)
+    fake_out.write_text(json.dumps({"coverage": 0.95}), encoding="utf-8")
+    job_key = "lean-git-p0:exp-missing-script"
+    ledger.upsert_slurm_job(
+        job_key,
+        "lean-git-p0",
+        str(inc_wt / "exp-missing-script.sbatch"),
+        "COMPLETED",
+        slurm_job_id="999991",
+        epoch_id="epoch_000_v0",
+    )
+    ledger.record_preregistered_experiment(
+        exp_id="exp-missing-script",
+        project_id="lean-git-p0",
+        backlog_item_id="item-slurm-test",
+        base_epoch_id="epoch_000_v0",
+        manifest={"output_json_rel": "fake_slurm_out.json", "script_rel": "nonexistent_exp_script.py"},
+        execution_mode="slurm",
+        slurm_job_key=job_key,
+        status="RUNNING",
+    )
+    harv = harvest_completed_slurm_experiments(ledger, "lean-git-p0", inc_wt)
+    assert harv == []
+    proj_after = [pr for pr in ledger.list_projects() if pr["project_id"] == "lean-git-p0"][0]
+    assert any(e["exp_id"] == "exp-missing-script" and e["status"] == "RECOMPUTE_MISMATCH" for e in proj_after["experiments"])
+
+
 

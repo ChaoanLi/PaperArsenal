@@ -50,6 +50,7 @@ _EDITABLE_SEED_SUFFIXES = {
     ".md",
     ".txt",
     ".pdf",
+    ".lean",
 }
 _SEED_EXCLUDE_DIRS = {".foundry", ".arsenal", ".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules", ".mypy_cache"}
 _MAX_SEED_FILE_BYTES = 12 * 1024 * 1024
@@ -101,7 +102,7 @@ def compute_worktree_content_hash(worktree_dir: Path) -> str:
         h.update(rel.as_posix().encode("utf-8"))
         h.update(b"\0")
         raw = fp.read_bytes()
-        if fp.suffix.lower() in {".tex", ".ltx", ".bib", ".py", ".r", ".jl", ".md", ".json", ".csv", ".toml", ".yaml", ".yml", ".txt"}:
+        if fp.suffix.lower() in {".tex", ".ltx", ".bib", ".py", ".r", ".jl", ".md", ".json", ".csv", ".toml", ".yaml", ".yml", ".txt", ".lean"}:
             raw = raw.replace(b"\r\n", b"\n")
         h.update(raw)
         h.update(b"\n")
@@ -379,7 +380,7 @@ def ensure_incumbent_seeded(
                 continue
             if any(part in _SEED_EXCLUDE_DIRS or part.startswith(".foundry_") for part in rel.parts):
                 continue
-            if fp.suffix.lower() not in _EDITABLE_SEED_SUFFIXES and fp.name not in {"LICENSE", "Makefile"}:
+            if fp.suffix.lower() not in _EDITABLE_SEED_SUFFIXES and fp.name not in {"LICENSE", "Makefile", "lean-toolchain"}:
                 continue
             if fp.stat().st_size > _MAX_SEED_FILE_BYTES:
                 continue
@@ -601,6 +602,7 @@ def write_incumbent_provenance_and_v0_diff(
     ptr_payload = {
         "project_id": project_id,
         "incumbent_epoch_id": incumbent_epoch_id,
+        "incumbent_content_sha256": compute_worktree_content_hash(incumbent_worktree),
         "autoresearch_git_commit": git_commit_sha,
         "incumbent_worktree": str(incumbent_worktree),
         "v0_worktree": str(v0_worktree),

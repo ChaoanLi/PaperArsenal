@@ -17,7 +17,7 @@ import ast
 import threading
 import difflib
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
@@ -548,13 +548,39 @@ def onboard_project_to_foundry(
 
     arch_mgr = FoundryArchiveManager(p_dir)
     existing_snaps = arch_mgr.list_snapshots()
-    if not existing_snaps:
+    v0_snaps = [s for s in existing_snaps if s.get("tag") == "v0_baseline"]
+    reuse_snap: dict[str, Any] | None = None
+    if len(v0_snaps) == 1:
+        cand_id = str(v0_snaps[0].get("snapshot_id") or "")
+        try:
+            d_wt = arch_mgr.diff_snapshots(cand_id, "WORKTREE").get("files") or {}
+            if not d_wt.get("added") and not d_wt.get("removed") and not d_wt.get("modified"):
+                reuse_snap = v0_snaps[0]
+        except Exception:
+            reuse_snap = None
+    if reuse_snap is None:
         snap = arch_mgr.create_snapshot(tag="v0_baseline", lifecycle_mode="pre_submit_overhaul", note="Initial Foundry baseline lock")
         snap_id = snap["snapshot_id"]
+        snap_restorable = snap.get("restorable") is True
     else:
-        snap_id = existing_snaps[0]["snapshot_id"]
+        snap_id = reuse_snap["snapshot_id"]
+        snap_restorable = reuse_snap.get("restorable") is True
 
     tree_sha = compute_original_tree_digest(p_dir)
+    v0_lock_fp = p_dir / ".foundry" / "v0_archive_lock.json"
+    v0_lock_fp.parent.mkdir(parents=True, exist_ok=True)
+    v0_lock_fp.write_text(
+        json.dumps(
+            {
+                "v0_snapshot_id": snap_id,
+                "restorable": snap_restorable,
+                "baseline_tree_sha256": tree_sha,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     ledger.register_project(
         project_id=slug,
         title=proj_title,
@@ -571,13 +597,19 @@ def onboard_project_to_foundry(
         empirical_design=design,
         work_state=init_state,
         baseline_tree_sha256=tree_sha,
-        last_summary=f"Registered ({venue}, scope={scope}); v0 snapshot `{snap_id}` locked.",
+        last_summary=f"Registered ({venue}, scope={scope}); v0 snapshot `{snap_id}` (restorable={snap_restorable}).",
+    )
+    c0_status = "PASS" if snap_restorable else "HOLD"
+    c0_summary = (
+        f"Restorable v0 archive `{snap_id}` & original tree SHA-256 `{tree_sha[:12]}` locked."
+        if snap_restorable
+        else f"Archive `{snap_id}` created (`SHA-256={tree_sha[:12]}`), but `restorable=False` (pin oversized external files before major overhaul)."
     )
     ledger.upsert_checklist_item(
         slug,
         "C0_archive_lock",
-        "PASS",
-        f"Restorable v0 archive `{snap_id}` & original tree SHA-256 `{tree_sha[:12]}` locked.",
+        c0_status,
+        c0_summary,
         evidence_sha256=tree_sha,
     )
     for item_id, en_label, _zh in CHECKLIST_SPEC[1:]:
@@ -812,15 +844,96 @@ def execute_project_active_cycle(
     design = str(meta.get("empirical_design", "auto"))
 
     before_sha = compute_original_tree_digest(p_dir)
-    baseline_sha = str(meta.get("baseline_tree_sha256") or before_sha)
-    if before_sha != baseline_sha:
-        baseline_sha = before_sha
+    recorded_baseline = str(meta.get("baseline_tree_sha256") or "").strip()
+    if recorded_baseline and before_sha != recorded_baseline:
+        err_msg = (
+            f"Original project tree SHA-256 changed unexpectedly (`{before_sha[:12]}` != locked `{recorded_baseline[:12]}`). "
+            "Halting cycle to protect baseline integrity; re-register explicitly if intentional."
+        )
+        ledger.upsert_autopilot_meta(project_id, work_state="BASELINE_DRIFT_HALTED", last_summary=err_msg)
+        ledger.upsert_checklist_item(
+            project_id,
+            "C0_archive_lock",
+            "FAIL",
+            err_msg,
+            evidence_sha256=before_sha,
+        )
+        return {
+            "project_id": project_id,
+            "status": "BASELINE_DRIFT_HALTED",
+            "work_state": "BASELINE_DRIFT_HALTED",
+            "summary": err_msg,
+            "original_files_untouched": False,
+        }
+    baseline_sha = recorded_baseline or before_sha
+    arch_mgr_active = FoundryArchiveManager(p_dir)
+    arch_snaps = arch_mgr_active.list_snapshots()
+    v0_lock_fp = p_dir / ".foundry" / "v0_archive_lock.json"
+    locked_v0_id = ""
+    locked_v0_sha = ""
+    if v0_lock_fp.is_file():
+        try:
+            lock_obj = json.loads(v0_lock_fp.read_text(encoding="utf-8", errors="replace"))
+            locked_v0_id = str(lock_obj.get("v0_snapshot_id") or "").strip()
+            locked_v0_sha = str(lock_obj.get("baseline_tree_sha256") or "").strip()
+        except (OSError, ValueError):
+            locked_v0_id = ""
+            locked_v0_sha = ""
+
+    def _snapshot_matches_current_worktree(sid: str) -> bool:
+        try:
+            f_diff = arch_mgr_active.diff_snapshots(sid, "WORKTREE").get("files") or {}
+            return (not f_diff.get("added")) and (not f_diff.get("removed")) and (not f_diff.get("modified"))
+        except Exception:
+            return False
+
+    if locked_v0_id:
+        has_restorable_snap = (
+            (not locked_v0_sha or locked_v0_sha == baseline_sha)
+            and any(s.get("snapshot_id") == locked_v0_id and s.get("restorable") is True for s in arch_snaps)
+            and _snapshot_matches_current_worktree(locked_v0_id)
+        )
+    else:
+        v0_only = [s for s in arch_snaps if s.get("tag") == "v0_baseline"]
+        has_restorable_snap = (
+            len(v0_only) == 1
+            and v0_only[0].get("restorable") is True
+            and _snapshot_matches_current_worktree(str(v0_only[0].get("snapshot_id") or ""))
+        )
+
+    align_active: dict[str, Any] = {}
+    for al_fp in (p_dir / ".arsenal" / "alignment.json", p_dir.parent / ".arsenal" / "alignment.json"):
+        if al_fp.is_file():
+            try:
+                align_active = json.loads(al_fp.read_text(encoding="utf-8", errors="replace"))
+                break
+            except (OSError, json.JSONDecodeError):
+                pass
+    align_active_tier = str(align_active.get("autonomy_tier") or "").strip().lower()
+    align_b = (
+        align_active.get("budget")
+        if isinstance(align_active.get("budget"), dict)
+        else (align_active.get("budgets") if isinstance(align_active.get("budgets"), dict) else align_active)
+    )
+    raw_active_calls = align_b.get("max_agent_calls_per_project", align_b.get("max_agent_calls"))
+    raw_active_gpu = align_b.get("max_gpu_hours_per_project", align_b.get("max_gpu_hours"))
+    eff_active_max_calls = 300
+    eff_active_max_gpu = 48.0
+    if type(raw_active_calls) in {int, float} and int(raw_active_calls) >= 0:
+        eff_active_max_calls = int(raw_active_calls)
+    if type(raw_active_gpu) in {int, float} and float(raw_active_gpu) >= 0:
+        eff_active_max_gpu = float(raw_active_gpu)
+
     ledger.upsert_autopilot_meta(project_id, work_state="ACTIVE_WORK", baseline_tree_sha256=baseline_sha)
     ledger.upsert_checklist_item(
         project_id,
         "C0_archive_lock",
-        "PASS",
-        f"Original project tree SHA-256 `{baseline_sha[:12]}` verified prior to cycle.",
+        "PASS" if has_restorable_snap else "HOLD",
+        (
+            f"Restorable v0 archive `{locked_v0_id or 'v0_baseline'}` & original project tree SHA-256 `{baseline_sha[:12]}` verified prior to cycle."
+            if has_restorable_snap
+            else f"Original tree SHA-256 `{baseline_sha[:12]}` intact, but registered v0 archive `{locked_v0_id or 'v0_baseline'}` is not restorable (`HOLD`)."
+        ),
         evidence_sha256=baseline_sha,
     )
 
@@ -1013,7 +1126,20 @@ def execute_project_active_cycle(
     plan_file.write_text("\n".join(plan_lines) + "\n", encoding="utf-8")
 
     roundtable_summary: dict[str, Any] = {"invoked": False}
-    if invoke_agents:
+    can_invoke_active_agents = invoke_agents and (align_active_tier != "advise") and (eff_active_max_calls > 0)
+    if can_invoke_active_agents:
+        b_rt = ledger.reserve_project_budget(
+            project_id,
+            add_agent_calls=3,
+            max_agent_calls=eff_active_max_calls,
+            max_gpu_hours=eff_active_max_gpu,
+        )
+        if not b_rt["allowed"]:
+            can_invoke_active_agents = False
+            roundtable_summary = {"invoked": False, "budget_blocked": True, "reason": b_rt["reason"]}
+    elif invoke_agents and align_active_tier == "advise":
+        roundtable_summary = {"invoked": False, "advise_blocked": True, "reason": "Blocked external LLM calls under `autonomy_tier=advise`."}
+    if can_invoke_active_agents:
         task_q = (
             f"Target venue: {venue}. Review the manuscript excerpt and deterministic audit findings "
             f"(main_sections={m_sec_n}, math_status={m_stat}, must_fix={harm.get('must_fix_count', 0)}). "
@@ -1631,13 +1757,13 @@ def harvest_completed_slurm_experiments(
             if out_fp.is_file():
                 res_data = json.loads(out_fp.read_text(encoding="utf-8", errors="ignore"))
                 script_fp = out_fp.parent / Path(script_rel).name
-                recomp_ok = True
+                recomp_ok = False
                 if manifest.get("verify_on_compute"):
                     receipt = out_fp.with_name(out_fp.name + ".verified")
                     recomp_ok = receipt.is_file() and receipt.read_text().strip() == hashlib.sha256(out_fp.read_bytes()).hexdigest()
                 elif script_fp.is_file():
                     rc_run = run_sandboxed_python_script(script_fp, out_fp.parent, extra_args=["--shuffle-verify"], timeout_sec=60)
-                    recomp_ok = rc_run["ok"]
+                    recomp_ok = bool(rc_run["ok"])
                 if not recomp_ok:
                     ledger.record_preregistered_experiment(
                         exp_id=exp["exp_id"],
@@ -2123,8 +2249,12 @@ def _build_author_action_prompt(
     worktree_dir: Path,
     ground_truth_metrics: dict[str, float],
     review_state: dict[str, Any],
+    project_dir: Path | None = None,
 ) -> str:
+    from foundry.canon.knowledge_packs import build_writer_canon_brief
+
     action_type = backlog_item["action_type"]
+    canon_brief = build_writer_canon_brief(stage=action_type.lower(), venue=venue, project_dir=project_dir or worktree_dir)
     hold_hist = json.loads(backlog_item.get("hold_history_json") or "[]")
     hold_block = (
         "\nPREVIOUS REVIEWER `HOLD` OBJECTIONS YOU MUST RESOLVE COMPLETELY IN THIS ATTEMPT:\n- "
@@ -2213,6 +2343,7 @@ def _build_author_action_prompt(
         f"You are the Lead Author revising a {venue} research project inside an isolated trial worktree:\n"
         f"ACTION_TYPE: {action_type}\n"
         f"TASK: {prob_stmt}\n"
+        f"\n{canon_brief}\n"
         f"{hold_block}"
         f"{aris_block}\n"
         f"VERIFIED_GROUND_TRUTH_METRICS: {json.dumps(ground_truth_metrics, ensure_ascii=False)[:3000]}\n\n"
@@ -2251,14 +2382,68 @@ def execute_single_closed_loop_step(
     design = str(meta.get("empirical_design", "auto"))
 
     orig_before = compute_original_tree_digest(p_dir)
-    baseline_sha = str(meta.get("baseline_tree_sha256") or orig_before)
-    if orig_before != baseline_sha:
-        baseline_sha = orig_before
+    recorded_baseline = str(meta.get("baseline_tree_sha256") or "").strip()
+    if recorded_baseline and orig_before != recorded_baseline:
+        drift_msg = (
+            f"Original project tree digest changed (`{orig_before[:12]}` != locked `{recorded_baseline[:12]}`); "
+            "halting autonomous step until explicitly re-baselined."
+        )
+        ledger.upsert_autopilot_meta(project_id, work_state="BASELINE_DRIFT_HALTED", last_summary=drift_msg)
+        ledger.upsert_checklist_item(project_id, "C0_archive_lock", "FAIL", drift_msg, evidence_sha256=orig_before)
+        return {
+            "project_id": project_id,
+            "work_state": "BASELINE_DRIFT_HALTED",
+            "action": "NONE",
+            "promoted": False,
+            "summary": drift_msg,
+        }
+    baseline_sha = recorded_baseline or orig_before
+    if not recorded_baseline:
         ledger.upsert_autopilot_meta(project_id, baseline_tree_sha256=baseline_sha)
 
     if scope == "layout_only":
         ledger.upsert_autopilot_meta(project_id, work_state="SCOPE_LOCKED", last_summary="Locked to read-only layout monitoring.")
         return {"project_id": project_id, "work_state": "SCOPE_LOCKED", "action": "NONE", "promoted": False}
+
+    # Enforce saved `.arsenal/alignment.json` contract (`autonomy_tier`, `max_agent_calls`, `max_gpu_hours`)
+    align_contract: dict[str, Any] = {}
+    for al_fp in (p_dir / ".arsenal" / "alignment.json", p_dir.parent / ".arsenal" / "alignment.json"):
+        if al_fp.is_file():
+            try:
+                align_contract = json.loads(al_fp.read_text(encoding="utf-8", errors="replace"))
+                break
+            except (OSError, json.JSONDecodeError):
+                pass
+    align_tier = str(align_contract.get("autonomy_tier") or "").strip().lower()
+    for p_ent in align_contract.get("projects") or []:
+        if isinstance(p_ent, dict) and (
+            p_ent.get("project_id") == project_id
+            or (p_ent.get("project_dir") and Path(str(p_ent["project_dir"])).resolve() == p_dir)
+        ):
+            if str(p_ent.get("scope") or "").strip().lower() == "layout_only":
+                ledger.upsert_autopilot_meta(project_id, work_state="SCOPE_LOCKED", last_summary="Locked to read-only layout monitoring per alignment.json.")
+                return {"project_id": project_id, "work_state": "SCOPE_LOCKED", "action": "NONE", "promoted": False}
+    if align_tier == "advise":
+        msg = "Paused per `.arsenal/alignment.json` (`autonomy_tier=advise` permits read-only diagnostics only)."
+        ledger.upsert_autopilot_meta(project_id, work_state="ADVISE_ONLY", last_summary=msg)
+        return {"project_id": project_id, "work_state": "ADVISE_ONLY", "action": "NONE", "promoted": False, "summary": msg}
+
+    eff_max_calls = b_cfg.max_agent_calls_per_project
+    eff_max_gpu = b_cfg.max_gpu_hours_per_project
+    align_budgets = (
+        align_contract.get("budget")
+        if isinstance(align_contract.get("budget"), dict)
+        else (align_contract.get("budgets") if isinstance(align_contract.get("budgets"), dict) else align_contract)
+    )
+    raw_calls = align_budgets.get("max_agent_calls_per_project", align_budgets.get("max_agent_calls"))
+    raw_gpu = align_budgets.get("max_gpu_hours_per_project", align_budgets.get("max_gpu_hours"))
+    if type(raw_calls) is int and raw_calls >= 0:
+        eff_max_calls = min(eff_max_calls, raw_calls)
+    elif type(raw_calls) is float and raw_calls >= 0:
+        eff_max_calls = min(eff_max_calls, int(raw_calls))
+    if type(raw_gpu) in {int, float} and float(raw_gpu) >= 0:
+        eff_max_gpu = min(eff_max_gpu, float(raw_gpu))
+    b_cfg = replace(b_cfg, max_agent_calls_per_project=eff_max_calls, max_gpu_hours_per_project=eff_max_gpu)
 
     streak = int(meta.get("no_improve_streak", 0))
     if streak >= b_cfg.max_no_improve_streak:
@@ -2378,8 +2563,8 @@ def execute_single_closed_loop_step(
     b_res = ledger.reserve_project_budget(
         project_id,
         add_agent_calls=needed_calls,
-        max_agent_calls=b_cfg.max_agent_calls_per_project,
-        max_gpu_hours=b_cfg.max_gpu_hours_per_project,
+        max_agent_calls=eff_max_calls,
+        max_gpu_hours=eff_max_gpu,
     )
     if not b_res["allowed"]:
         ledger.upsert_autopilot_meta(project_id, work_state="BUDGET_EXHAUSTED", last_summary=b_res["reason"])
@@ -2391,7 +2576,7 @@ def execute_single_closed_loop_step(
     gt_metrics, _ = _load_ground_truth_metrics(inc_wt)
     review_state = load_aris_review_state(p_dir)
     latest_score = float(review_state.get("latest_score", 0.0))
-    author_prompt = _build_author_action_prompt(venue, item, trial_wt, gt_metrics, review_state)
+    author_prompt = _build_author_action_prompt(venue, item, trial_wt, gt_metrics, review_state, project_dir=p_dir)
 
     before_trial_sha = compute_worktree_content_hash(trial_wt)
     # Pass `trial_wt` directly so tool-enabled workspace executors (`codex -s workspace-write`, `claude --allowedTools`) operate inside `trial_wt`!

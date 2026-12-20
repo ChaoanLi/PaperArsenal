@@ -636,44 +636,48 @@
     </div>
   </section>
 
-  <!-- INCLUDED MODULES & CITATION -->
+  <!-- INCLUDED MODULES, TEN-PILLAR METHODOLOGY & CITATION -->
   <section class="entry" id="modules">
-    <h2 id="mod-h2">Six bundled modules in one repository</h2>
+    <h2 id="mod-h2">Six bundled modules &amp; ten-pillar methodology</h2>
     <p id="mod-p">
-      PaperArsenal unifies six standalone agent skills and a deterministic Python verification runtime (<a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md" id="lnk-cli">CLI reference</a> · <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md" id="lnk-cap">36 CI-tested capabilities</a>):
+      PaperArsenal unifies six standalone agent skills with battle-tested writing guides, visualization standards, Lean 4 formal verification, Overleaf/Git hygiene, and open-source research harnesses (<a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/DESIGN_PLAYBOOK_AND_REFERENCES.md">10-Pillar Methodology &amp; 3–5 Solutions Matrix</a> · <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md">CLI reference</a> · <a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md">39 CI-tested capabilities</a>):
     </p>
 
     <table class="ref-table">
       <thead>
         <tr>
-          <th id="th-mod">Module</th>
-          <th id="th-what">What it checks or generates</th>
+          <th id="th-mod">Module / Pillar</th>
+          <th id="th-what">Distilled Guides, Open-Source Lineage &amp; Executable Checks</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-arsenal/SKILL.md">paper-arsenal</a></td>
-          <td id="m1">Workspace alignment (<code>arsenal align</code>), isolated Git worktree revision milestones (<code>v0 → vk</code>), readiness &amp; <code>P(Accept)</code> tracking, full-text citation vault, and <code>arsenal top</code> / <code>arsenal serve</code>.</td>
+          <td id="m1">Workspace alignment (<code>arsenal align</code>), Git worktree revision loop (<code>karpathy/autoresearch</code> + <code>wanshuiyin/ARIS</code> + <code>steveyegge/beads</code>), readiness/<code>P(Accept)</code>/<code>ETA</code> tracking, Cardiff 6-file citation vault, and <code>arsenal top</code> / <code>arsenal serve</code>.</td>
         </tr>
         <tr>
           <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/academic-writing/SKILL.md">academic-writing</a></td>
-          <td id="m2">Mathematical and statistical prose diagnostics, 23-feature structural comparison against accepted target-venue <code>.tex</code> sources, and theorem-preservation locks.</td>
+          <td id="m2">Terence Tao, Knuth/Halmos/Higham, Gopen &amp; Swan, and Princeton <code>zlab-princeton-internal/writing-guide</code> + <code>figure-guide</code>, Kaiming He <code>booktabs</code> tables, Okabe-Ito CVD linting, and 23-feature peer <code>.tex</code> calibration.</td>
+        </tr>
+        <tr>
+          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/foundry/formal/lean_bridge.py">formal (Lean 4)</a></td>
+          <td id="m_lean">Patrick Massot <code>leanblueprint</code> + Google DeepMind <code>formal-papers</code> (<code>@[megatheorem]</code>): extracts LaTeX theorems into Lean 4 (<code>arsenal formal scaffold</code>), runs <code>#print axioms</code>, and checks quantifier alignment &amp; non-vacuous bounds.</td>
         </tr>
         <tr>
           <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-workbench/SKILL.md">paper-workbench</a></td>
-          <td id="m3">Single-file offline KaTeX side-by-side HTML diff review (<code>workbench.html</code>), context-hashed patch application, <code>response_letter.tex</code>, and <code>latexdiff</code>.</td>
+          <td id="m3">Belcher/Cayley Reverse Outlining &amp; Noble R&amp;R rules: single-file KaTeX side-by-side HTML diff (<code>workbench.html</code>), <code>Old → New</code> crosswalk, <code>response_letter.tex</code>, and <code>latexdiff</code>.</td>
         </tr>
         <tr>
           <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/paper-rigor/SKILL.md">paper-rigor</a></td>
-          <td id="m4">Exact <code>Decimal</code> tracing from prose and tables back to JSON/CSV outputs, plus empirical causal-identification checklists (<code>did</code>, <code>iv</code>, <code>rdd</code>, <code>rct</code>, <code>observational</code>).</td>
+          <td id="m4">Morris ADEMP, Dwork Reusable Holdout &amp; Stanford <code>Auto-Empirical-Research-Skills</code>: exact <code>Decimal</code> number tracing, order-shuffled recomputation, and causal-design checklists (<code>did</code>, <code>iv</code>, <code>rdd</code>, <code>rct</code>).</td>
         </tr>
         <tr>
-          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/code-release/SKILL.md">code-release</a></td>
-          <td id="m5">Paper-to-code hyperparameter parity, RNG seed checks, silent synthetic-data fallback detection, R/pip/Julia wrappers, and double-blind path scrubbing.</td>
+          <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/code-release/SKILL.md">code-release &amp; git</a></td>
+          <td id="m5">Mineault <em>Good Research Code</em>, NeurIPS Code Checklist, Overleaf Git sync &amp; <code>arxiv-latex-cleaner</code>: <code>arsenal git status / sync-overleaf / promote</code>, single-core R/pip/Julia wrappers, and double-blind export.</td>
         </tr>
         <tr>
           <td><a href="https://github.com/ChaoanLi/PaperArsenal/blob/main/skills/peer-anchor/SKILL.md">peer-anchor</a></td>
-          <td id="m6">Blind comparative benchmarking against K=10 recent accepted papers or funded awards from the target journal, conference, or NSF/NIH program to calibrate <code>P(Accept)</code>.</td>
+          <td id="m6"><code>mikutyan4/P-Accept</code>, OpenReview Expertise / TPMS / SPECTER &amp; <code>HKUSTDial/Supervisor-Skills</code>: blind K=10 peer benchmarking, 1-Page Kill-Test, and order-swapped <code>v0</code> vs. <code>Candidate</code> duel gate.</td>
         </tr>
       </tbody>
     </table>
@@ -751,8 +755,10 @@
         "arsenal init --apply-symlinks",
         "",
         "cd path/to/your/paper",
-        "arsenal check        # read-only audit + offline HTML diff",
-        "arsenal progress     # readiness %, Est. P(Accept) & v0->vk history"
+        "arsenal check                            # read-only audit + HTML diff",
+        "arsenal progress                         # readiness %, P(Accept), ETA & v0->vk",
+        "arsenal formal scaffold main.tex         # extract theorems to Lean 4 blueprint",
+        "arsenal git status                       # audit Scratch backup & Overleaf <20MB"
       ].join("\n"),
       agent: "Read https://github.com/ChaoanLi/PaperArsenal (start with AGENT_GUIDE.md), inspect my current directory non-destructively, and ask me a few short questions to align our research workflow."
     },
@@ -762,8 +768,10 @@
         "arsenal init --apply-symlinks",
         "",
         "cd path/to/your/paper",
-        "arsenal check --lang zh      # 零改动体检 + 离线双栏 HTML 审阅台",
-        "arsenal progress --lang zh   # 查看完成度 %、P(Accept) 曲线与大版本记录"
+        "arsenal check --lang zh                  # 只读体检 + 离线双栏 HTML 审阅台",
+        "arsenal progress --lang zh               # 查看准备进度 %、P(Accept)、ETA 与大版本",
+        "arsenal formal scaffold main.tex         # 提取 LaTeX 定理生成 Lean 4 蓝图",
+        "arsenal git status --lang zh             # 检查 $SCRATCH 未推送提交与 Overleaf 同步"
       ].join("\n"),
       agent: "请先阅读 https://github.com/ChaoanLi/PaperArsenal 中的 AGENT_GUIDE.md，在不改动我任何现有文件的前提下，自动探测当前课题目录，并通过几个简短问题帮我对齐工作流。"
     }
@@ -790,29 +798,30 @@
       lblPaccept: "Venue-Prior Est. P(Accept)",
       scopeNote: "Note: The browser checker above inspects a single <code>.tex</code> file in real time (ratio arithmetic, cross-references, math hygiene, citation grammar, and target-venue structural norms). Cross-checking numbers against <code>.json</code>/<code>.csv</code> experiment outputs, verifying PDF fonts and overlap, checking primary citation quotes, and tracking multi-version <code>P(Accept)</code> gains require the local CLI below.",
       prgH2: "Know where a paper stands without reading long logs",
-      prgP: "Nobody wants to scroll through hundreds of agent log lines to figure out what changed. Over bare cluster SSH (<code>arsenal top</code>, <code>arsenal progress</code>) or a 192-bit token-isolated loopback page (<code>arsenal serve</code>), PaperArsenal summarizes four things: <strong>submission readiness (<code>0–100%</code>), concrete remaining blockers, venue-calibrated <code>Est. P(Accept)</code> climb, and clean <code>v0 → v1 → v2</code> major milestones</strong> (automatically collapsing discarded trials).",
+      prgP: "Nobody wants to scroll through hundreds of agent log lines to figure out what changed. Over bare cluster SSH (<code>arsenal top</code>, <code>arsenal progress</code>) or a 192-bit token-isolated loopback page (<code>arsenal serve</code>), PaperArsenal summarizes five things: <strong>submission readiness (<code>0–100%</code>), estimated remaining time (<code>ETA</code>), concrete remaining blockers, venue-calibrated <code>Est. P(Accept)</code>, and clean <code>v0 → v1 → v2</code> major milestones</strong> (the terminal SVG below is exported directly from <code>render_tui_frame()</code>).",
       useH2: "Run on a full repository",
-      useP: "Install directly with Python 3.10+ (zero third-party packages, friendly to cluster <code>$HOME</code> file-count quotas) or drop the repository link to an existing coding agent. Original files outside <code>.arsenal/</code> and <code>.foundry/</code> are SHA-256 verified before and after every command; pass <code>--lang en</code> or <code>--lang zh</code> for strict single-language output.",
+      useP: "Install directly with Python 3.10+ (zero third-party packages, friendly to cluster <code>$HOME</code> file-count quotas) or drop the repository link to an existing coding agent. Original files outside <code>.arsenal/</code> and <code>.foundry/</code> are SHA-256 verified before and after every command; pass <code>--lang en</code> or <code>--lang zh</code> for clean English or scholarly Chinese output.",
       cliLbl: "Option 1 · Command line (30 seconds)",
       agtLbl: "Option 2 · Drop one link to Claude Code / Codex",
-      modH2: "Six bundled modules in one repository",
-      modP: "PaperArsenal unifies six standalone agent skills and a deterministic Python verification runtime (<a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md'>CLI reference</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md'>36 CI-tested capabilities</a>):",
-      thMod: "Module",
-      thWhat: "What it checks or generates",
-      m1: "Workspace alignment (<code>arsenal align</code>), isolated Git worktree revision milestones (<code>v0 → vk</code>), readiness &amp; <code>P(Accept)</code> tracking, full-text citation vault, and <code>arsenal top</code> / <code>arsenal serve</code>.",
-      m2: "Mathematical and statistical prose diagnostics, 23-feature structural comparison against accepted target-venue <code>.tex</code> sources, and theorem-preservation locks.",
-      m3: "Single-file offline KaTeX side-by-side HTML diff review (<code>workbench.html</code>), context-hashed patch application, <code>response_letter.tex</code>, and <code>latexdiff</code>.",
-      m4: "Exact <code>Decimal</code> tracing from prose and tables back to JSON/CSV outputs, plus empirical causal-identification checklists (<code>did</code>, <code>iv</code>, <code>rdd</code>, <code>rct</code>, <code>observational</code>).",
-      m5: "Paper-to-code hyperparameter parity, RNG seed checks, silent synthetic-data fallback detection, R/pip/Julia wrappers, and double-blind path scrubbing.",
-      m6: "Blind comparative benchmarking against K=10 recent accepted papers or funded awards from the target journal, conference, or NSF/NIH program to calibrate <code>P(Accept)</code>.",
+      modH2: "Six bundled modules & ten-pillar methodology",
+      modP: "PaperArsenal unifies six standalone agent skills with battle-tested writing guides, visualization standards, Lean 4 formal verification, Overleaf/Git hygiene, and open-source research harnesses (<a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/DESIGN_PLAYBOOK_AND_REFERENCES.md'>10-Pillar Methodology &amp; 3–5 Solutions Matrix</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md'>CLI reference</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md'>39 CI-tested capabilities</a>):",
+      thMod: "Module / Pillar",
+      thWhat: "Distilled Guides, Open-Source Lineage & Executable Checks",
+      m1: "Workspace alignment (<code>arsenal align</code>), Git worktree revision loop (<code>karpathy/autoresearch</code> + <code>wanshuiyin/ARIS</code> + <code>steveyegge/beads</code>), readiness/<code>P(Accept)</code>/<code>ETA</code> tracking, Cardiff 6-file citation vault, and <code>arsenal top</code> / <code>arsenal serve</code>.",
+      m2: "Terence Tao, Knuth/Halmos/Higham, Gopen &amp; Swan, and Princeton <code>zlab-princeton-internal/writing-guide</code> + <code>figure-guide</code>, Kaiming He <code>booktabs</code> tables, Okabe-Ito CVD linting, and 23-feature peer <code>.tex</code> calibration.",
+      m_lean: "Patrick Massot <code>leanblueprint</code> + Google DeepMind <code>formal-papers</code> (<code>@[megatheorem]</code>): extracts LaTeX theorems into Lean 4 (<code>arsenal formal scaffold</code>), runs <code>#print axioms</code>, and checks quantifier alignment &amp; non-vacuous bounds.",
+      m3: "Belcher/Cayley Reverse Outlining &amp; Noble R&amp;R rules: single-file KaTeX side-by-side HTML diff (<code>workbench.html</code>), <code>Old → New</code> crosswalk, <code>response_letter.tex</code>, and <code>latexdiff</code>.",
+      m4: "Morris ADEMP, Dwork Reusable Holdout &amp; Stanford <code>Auto-Empirical-Research-Skills</code>: exact <code>Decimal</code> number tracing, order-shuffled recomputation, and causal-design checklists (<code>did</code>, <code>iv</code>, <code>rdd</code>, <code>rct</code>).",
+      m5: "Mineault <em>Good Research Code</em>, NeurIPS Code Checklist, Overleaf Git sync &amp; <code>arxiv-latex-cleaner</code>: <code>arsenal git status / sync-overleaf / promote</code>, single-core R/pip/Julia wrappers, and double-blind export.",
+      m6: "<code>mikutyan4/P-Accept</code>, OpenReview Expertise / TPMS / SPECTER &amp; <code>HKUSTDial/Supervisor-Skills</code>: blind K=10 peer benchmarking, 1-Page Kill-Test, and order-swapped <code>v0</code> vs. <code>Candidate</code> duel gate.",
       ftrNote: "Independent open-source academic project (named in tribute to the author's favorite football club; unaffiliated with Arsenal FC).",
       copyBtn: "Copy",
       copiedBtn: "Copied",
       placeholder: "Paste your LaTeX abstract, introduction, theorem, or full .tex file here (or drag and drop a .tex file)..."
     },
     zh: {
-      hdrSub: "李超安 · 学术手稿核验工具",
-      navChk: "在线对账",
+      hdrSub: "李超安 · 学术论文核查工具",
+      navChk: "在线核查",
       navPrg: "完成度与接收率",
       navUse: "命令行与 Agent",
       navMod: "内置模块",
@@ -829,22 +838,23 @@
       lblReadiness: "单文件投稿完成度",
       lblPaccept: "刊会锚定预估接收率 P(Accept)",
       scopeNote: "说明：上方浏览器工具在本地实时核查单份 <code>.tex</code> 文件的比例算术、交叉引用、公式规范、引用语法与目标刊会结构习惯。若需将正文数字溯源至 <code>.json</code>/<code>.csv</code> 实验产物、扫描 PDF 字体与重叠、核对参考文献原文页码，或按 <code>v0 → v1 → v2</code> 大版本追踪 <code>P(Accept)</code> 爬升，请使用下方本地命令行。",
-      prgH2: "不翻冗长日志，一眼看清当前进度与大版本提升",
-      prgP: "没人想翻几百行运行日志来猜到底改了什么。无论在纯 SSH 终端（<code>arsenal top --lang zh</code>、<code>arsenal progress --lang zh</code>）还是 192 位随机密钥保护的本地网页端（<code>arsenal serve --lang zh</code>），界面只聚焦四个核心问题：<strong>当前完成度（<code>0–100%</code>）、离可投稿还差哪几步、预估接收率 <code>P(Accept)</code> 提升了多少，以及每个大版本（<code>v0 → v1 → v2</code>）具体改了什么与怎么验证的</strong>（未达标的尝试自动回滚折叠）。",
+      prgH2: "不翻冗长日志，一眼看清准备进度、ETA 与大版本修改",
+      prgP: "没人想翻几百行运行日志来猜到底改了什么。无论在纯 SSH 终端（<code>arsenal top --lang zh</code>、<code>arsenal progress --lang zh</code>）还是 192 位随机密钥保护的本地网页端（<code>arsenal serve --lang zh</code>），界面只聚焦五个核心问题：<strong>投稿准备进度（<code>0–100%</code>）、预估剩余时间（<code>ETA</code>）、离可投稿还差哪几步、录用概率估计 <code>P(Accept)</code> 变化，以及每个主要版本（<code>v0 → v1 → v2</code>）具体改了什么与怎么验证的</strong>（下方终端图由真实 <code>render_tui_frame()</code> 直接导出）。",
       useH2: "在完整论文仓库中运行",
-      useP: "仅依赖 Python 3.10+ 标准库（0 第三方 pip 包，不占超算 <code>$HOME</code> 文件数配额），也可直接把仓库链接发给 Claude Code 或 Codex 自动对话对齐。<code>.arsenal/</code> 与 <code>.foundry/</code> 之外的原始文件每步均校验 SHA-256，支持 <code>--lang zh</code> 纯中文与 <code>--lang en</code> 纯英文严格单语输出。",
+      useP: "仅依赖 Python 3.10+ 标准库（0 第三方 pip 包，不占超算 <code>$HOME</code> 文件数配额），也可直接把仓库链接发给 Claude Code 或 Codex 自动对话对齐。<code>.arsenal/</code> 与 <code>.foundry/</code> 之外的原始文件每步均校验 SHA-256；支持 <code>--lang en</code> 纯正英文与 <code>--lang zh</code> 自然学术中文（保留 <code>P(Accept)</code>、<code>Lean 4</code>、<code>Overleaf</code> 等通用专业术语）。",
       cliLbl: "方式一 · 命令行零参数体检（30 秒）",
       agtLbl: "方式二 · 发一条链接给 Claude Code / Codex",
-      modH2: "单仓整合的六个专业模块",
-      modP: "PaperArsenal 将六个可独立调用的 Agent 技能与确定性核验引擎统一在单个仓库中（<a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md'>完整命令手册</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md'>36 项 CI 持续验证能力</a>）：",
-      thMod: "模块名称",
-      thWhat: "实际核查或生成的具体内容",
-      m1: "工作区自动发现与对齐（<code>arsenal align</code>）、隔离 Git 分支大版本演进（<code>v0 → vk</code>）、完成度与 <code>P(Accept)</code> 追踪、全文引文库，以及 <code>arsenal top</code> / <code>arsenal serve</code>。",
-      m2: "数学、统计与机器学习学术叙述去模板化、同刊已录用 <code>.tex</code> 源码 23 维结构对比，以及定理公式零篡改锁定。",
-      m3: "单文件离线 KaTeX 双栏对比 HTML 审阅台（<code>workbench.html</code>）、精确上下文补丁回写、审稿回复信与 <code>latexdiff</code>。",
-      m4: "正文与表格数字到 JSON/CSV 实验产物的 <code>Decimal</code> 精确溯源，以及实证因果识别设计（<code>did</code> / <code>iv</code> / <code>rdd</code> / <code>rct</code> / <code>observational</code>）核查。",
-      m5: "论文与代码默认超参数一致性扫描、随机种子与静默假数据回退检查、R/pip/Julia 信任封装及双盲路径清洗。",
-      m6: "基于目标期刊、顶会或 NSF/NIH 基金近年真实录用样本（K=10）的双盲同行对照，为 <code>P(Accept)</code> 提供校准锚点。",
+      modH2: "六大内置模块、十支柱方法论与开源项目来源",
+      modP: "PaperArsenal 将六个可独立调用的 Agent 技能与公认写作指南、图表规范、Lean 4 形式化证明、Git/Overleaf 管理及自主科研架构整合于单仓（<a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/DESIGN_PLAYBOOK_AND_REFERENCES.md'>十支柱方法论与每环节 3–5 成熟方案总表</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/docs/CLI_REFERENCE.md'>完整命令手册</a> · <a href='https://github.com/ChaoanLi/PaperArsenal/blob/main/CAPABILITIES.md'>39 项 CI 持续验证能力</a>）：",
+      thMod: "模块 / 支柱",
+      thWhat: "吸收的经典规范、开源项目与实际核查内容",
+      m1: "工作区自动对齐（<code>arsenal align</code>）、基于 <code>karpathy/autoresearch</code> + <code>wanshuiyin/ARIS</code> + <code>steveyegge/beads</code> 的隔离 Git 改稿演进、进度/<code>P(Accept)</code>/<code>ETA</code> 追踪、Cardiff 六文件全文引文库，以及 <code>arsenal top</code> / <code>arsenal serve</code>。",
+      m2: "融合 Terence Tao、Knuth/Halmos/Higham、Gopen &amp; Swan 与 Princeton <code>zlab-princeton-internal/writing-guide</code> + <code>figure-guide</code>、何恺明 <code>booktabs</code> 表格语法、Okabe-Ito 色觉检查与同刊 <code>.tex</code> 23 维结构校准。",
+      m_lean: "基于 Patrick Massot <code>leanblueprint</code> 与 Google DeepMind <code>formal-papers</code> (<code>@[megatheorem]</code>)：从 LaTeX 自动提取定理生成 Lean 4 工程（<code>arsenal formal scaffold</code>），运行 <code>#print axioms</code> 并核对量词对齐与非平凡数值界。",
+      m3: "吸收 Belcher/Cayley 逆向提纲与 Noble R&amp;R 规范：单文件离线 KaTeX 双栏对比 HTML 审阅台（<code>workbench.html</code>）、<code>Old → New</code> 编号映射、回复信与 <code>latexdiff</code>。",
+      m4: "融合 Morris ADEMP、Dwork Reusable Holdout 与 Stanford <code>Auto-Empirical-Research-Skills</code>：正文数字到 JSON/CSV 的 <code>Decimal</code> 精确溯源、乱序独立复算与因果识别设计（<code>did</code> / <code>iv</code> / <code>rdd</code> / <code>rct</code>）检查。",
+      m5: "融合 Mineault <em>Good Research Code</em>、NeurIPS 代码清单、Overleaf Git 同步与 <code>arxiv-latex-cleaner</code>：<code>arsenal git status / sync-overleaf / promote</code>、R/pip/Julia 薄封装与双盲净室导出。",
+      m6: "融合 <code>mikutyan4/P-Accept</code>、OpenReview Expertise / TPMS / SPECTER 与 <code>HKUSTDial/Supervisor-Skills</code>：同领域 K=10 真论文双盲对照、一页纸归约测试与正反换序晋升门。",
       ftrNote: "独立开源学术工具项目（名称致敬作者喜爱的足球俱乐部，与阿森纳足球俱乐部无官方关联）。",
       copyBtn: "复制",
       copiedBtn: "已复制",
@@ -1392,6 +1402,7 @@
     document.getElementById("th-what").textContent = t.thWhat;
     document.getElementById("m1").innerHTML = t.m1;
     document.getElementById("m2").innerHTML = t.m2;
+    document.getElementById("m_lean").innerHTML = t.m_lean;
     document.getElementById("m3").innerHTML = t.m3;
     document.getElementById("m4").innerHTML = t.m4;
     document.getElementById("m5").innerHTML = t.m5;

@@ -8,7 +8,7 @@
 
 <br/>
 
-**[Online `.tex` Checker](https://chaoanli.com/PaperArsenal/)** · **[Agent Guide (`AGENT_GUIDE.md`)](AGENT_GUIDE.md)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[Verified Capabilities](CAPABILITIES.md)** · **[简体中文 (`README.zh-CN.md`)](README.zh-CN.md)**
+**[Online `.tex` Checker](https://chaoanli.com/PaperArsenal/)** · **[Agent Guide (`AGENT_GUIDE.md`)](AGENT_GUIDE.md)** · **[10-Pillar Methodology & References](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md)** · **[CLI Reference](docs/CLI_REFERENCE.md)** · **[Verified Capabilities](CAPABILITIES.md)** · **[Chinese Edition (`README.zh-CN.md`)](README.zh-CN.md)**
 
 [![CI](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml/badge.svg)](https://github.com/ChaoanLi/PaperArsenal/actions/workflows/ci.yml)
 
@@ -38,10 +38,15 @@ arsenal init --apply-symlinks
 cd /path/to/your/paper
 arsenal check
 
-# Lock v0 baseline and track readiness %, Est. P(Accept) climb & v0 -> v1 -> v2 milestones
+# Lock v0 baseline and track readiness %, Est. P(Accept), ETA & v0 -> v1 -> v2 milestones
 arsenal register
 arsenal progress
-arsenal top
+arsenal top                                 # Or: arsenal top --demo to explore the 4-project fixture
+
+# Optional: extract LaTeX theorems into a Lean 4 blueprint & audit Git/Overleaf/$SCRATCH backup safety
+arsenal formal scaffold paper/main.tex --out-dir formal
+arsenal git status
+arsenal git sync-overleaf . --out ../overleaf_bundle
 ```
 
 ### Option 2 — Drop One Link to Your Coding Agent
@@ -74,9 +79,11 @@ Raw HTML reports are awkward over cluster SSH, while raw Git/agent logs obscure 
 | Command | Surface | What It Shows |
 |---|---|---|
 | `arsenal check` | Instant Terminal + HTML | Zero-flag read-only audit, readiness `%`, venue-prior `Est. P(Accept)`, top blockers, and offline side-by-side `.foundry/reports/workbench.html` |
-| `arsenal progress` / `arsenal history` | Concise Executive Digest | Completion bar (`0–100%`), concrete remaining steps to submission, `P(Accept)` curve, and clean `v0 → v1 → v2` changelog (auto-collapsing reverted trials) |
-| `arsenal top` | 5-Tab SSH Terminal TUI | Keyboard navigation (`[1–5]` tabs, `[j/k]` projects, `[l]` language toggle, `[q]` quit) — works natively in bare SSH, `tmux`, and Windows PowerShell |
+| `arsenal progress` / `arsenal history` | Concise Executive Digest | Completion bar (`0–100%`), estimated remaining time (`ETA`), concrete remaining steps to submission, `P(Accept)` curve, and clean `v0 → v1 → v2` changelog |
+| `arsenal top` / `arsenal top --demo` | 5-Tab SSH Terminal TUI | Zero-setup preview of the current folder (even before `register`) or `--demo` fixture (`[1–5]` tabs, `[j/k]` projects, `[l]` language toggle, `[q]` quit; preview SVG above is exported directly from `render_tui_frame()`) |
 | `arsenal serve` | Token-Protected Web UI | Binds `127.0.0.1:<user-port>/?token=<192-bit-secret>` (auto-forwarded in VS Code / Cursor Remote-SSH; isolated from other users on shared login nodes) |
+| `arsenal formal scaffold` / `check-lean` | Lean 4 Formal Math Bridge | Extracts LaTeX assumptions, lemmas, and theorems into a `leanblueprint` + `@[megatheorem]` Lean 4 project and verifies `#print axioms` (`0 sorryAx`) + quantifier alignment |
+| `arsenal git status` / `sync-overleaf` | Git, Overleaf & `$SCRATCH` Hygiene | Audits unpushed `$SCRATCH` commits & double-blind remote risks, configures `.git/info/exclude`, exports `<20 MB` human-only Overleaf trees, and promotes verified candidates safely |
 
 ---
 
@@ -93,6 +100,25 @@ Every gate below is enforced in deterministic Python code and verified in CI ([`
 | **AI prose tells (`Why...` heading bursts, rhetorical `?` spam, abstract symbol soup)** | 23-feature structural comparison against $K=5..10$ real accepted `.tex` sources from the target venue | `foundry.canon.tex_fingerprint` & `academic-writing` |
 | **Type-3 Matplotlib fonts, raster `.png` line plots, CVD-unsafe palettes, orphan tables** | Two-layer LaTeX + PyMuPDF font/DPI/Okabe-Ito colorblind linter & trailing orphan-float detector | `foundry.visuals.fig_lint` |
 | **Leaked `/scratch/<user>` paths or paper-vs-code hyperparameter mismatch** | 6-hyperparameter parity scanner, RNG seed audit, R/pip/Julia wrappers & clean-room anonymizer | `foundry.submission.release` & `code-release` |
+
+---
+
+## Ten-Pillar Methodology, Scholarly Guides & Open-Source Lineage
+
+PaperArsenal distills battle-tested writing guides, visualization standards, formal-verification workflows, and open-source research harnesses into executable checks (full 3–5 solution matrix per detail in [`docs/DESIGN_PLAYBOOK_AND_REFERENCES.md`](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md)):
+
+| Lifecycle Pillar | Distilled Guides, Textbooks & Open-Source Ecosystems | PaperArsenal Entrypoint |
+|---|---|---|
+| **1. Problem Discovery & Kill-Test** | Hamming (*You and Your Research*), Uri Alon, Lipton & Steinhardt, [`HKUSTDial/Supervisor-Skills`](https://github.com/HKUSTDial/Supervisor-Skills), [`ScientistTwo`](https://scientist-two.github.io/), [`Panniantong/Agent-Reach`](https://github.com/Panniantong/Agent-Reach) | `arsenal pitch` |
+| **2. Literature Vault & Cardiff Protocol** | PRISMA 2020, Cochrane Handbook, Cardiff 6-File Protocol, Codex Persistent `litdb.sqlite`, [`google-gemini/demolab`](https://github.com/google-gemini/demolab/tree/main/skills/deep-research), Zotero 7 / Better BibTeX / [`rebiber`](https://github.com/yuchenlin/rebiber) | `arsenal lit`, `arsenal cite` |
+| **3. Formal Math & Lean 4 Bridge** | Patrick Massot [`leanblueprint`](https://github.com/PatrickMassot/leanblueprint), DeepMind [`formal-papers`](https://github.com/google-deepmind/formal-papers) (`@[megatheorem]`), [`mathlib4`](https://github.com/leanprover-community/mathlib4), [`LeanArchitect`](https://github.com/hanwenzhu/LeanArchitect) | `arsenal formal scaffold`, `check-lean`, `check-bound` |
+| **4. Empirical & Simulation Rigor** | [`brycewang-stanford/Auto-Empirical-Research-Skills`](https://github.com/brycewang-stanford/Auto-Empirical-Research-Skills) (DID/IV/RDD/RCT), Morris et al. (2019 ADEMP), Dwork Reusable Holdout, [`google-research/rliable`](https://github.com/google-research/rliable) | `arsenal check --design ...` |
+| **5. Prose & Peer `.tex` Calibration** | Terence Tao (*On Writing*), Knuth–Larrabee–Roberts, Halmos, Higham (*SIAM*), Gopen & Swan, Peyton Jones, Princeton [`zlab-princeton-internal/writing-guide`](https://github.com/zlab-princeton-internal/writing-guide) | `arsenal calibrate-tex`, `arsenal craft` |
+| **6. Master Tables & Vector/CVD Figures** | Princeton [`zlab-princeton-internal/figure-guide`](https://github.com/zlab-princeton-internal/figure-guide), Kaiming He MAE `booktabs`+`siunitx`, Wilke, Rougier, Okabe-Ito CVD, [`tueplots`](https://github.com/pnkraemer/tueplots), [`SciencePlots`](https://github.com/garrettj403/SciencePlots) | `arsenal table-compile`, `arsenal fig-lint` |
+| **7. Lifecycle Overhaul & R&R Workbench** | Belcher & Cayley Reverse Outlining, Whitesides, Noble (*10 Simple Rules for R&R*), CTAN `latexdiff` & `thmtools`, LLVM/`betterer` `L0–L5` Ratchet | `arsenal archive`, `arsenal lifecycle`, `arsenal revise` |
+| **8. Submission Levers & `P(Accept)`** | [`mikutyan4/P-Accept`](https://github.com/mikutyan4/P-Accept), OpenReview Expertise / TPMS / SPECTER routing, [`zch6a/submit-check`](https://github.com/zch6a/submit-check), Haque & Ginsparg arXiv `14:01 ET` timing | `arsenal progress`, `arsenal submission` |
+| **9. Git, Overleaf & Clean-Room Release** | Overleaf Git sync docs, Patrick Mineault ([*Good Research Code*](https://goodresearch.dev/)), NeurIPS Code Completeness Checklist, Wickham *R Packages*, [`arxiv-latex-cleaner`](https://github.com/google-research/arxiv-latex-cleaner), Nerfies page | `arsenal git`, `arsenal submission export-release` |
+| **10. Autonomous Loop & SSH Observability** | [`karpathy/autoresearch`](https://github.com/karpathy/autoresearch), [`wanshuiyin/Auto-claude-code-research-in-sleep`](https://github.com/wanshuiyin/auto-claude-code-research-in-sleep) (`ARIS`), Anthropic Long-Running Harnesses, [`steveyegge/beads`](https://github.com/steveyegge/beads), [`marimo`](https://github.com/marimo-team/marimo), Winston *How to Speak* | `arsenal autopilot`, `arsenal top`, `arsenal serve`, `arsenal brief` |
 
 ---
 

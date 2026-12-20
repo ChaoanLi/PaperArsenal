@@ -9,8 +9,13 @@ PaperArsenal installs three equivalent CLI entrypoints (`arsenal`, `paper-arsena
 ```bash
 # 0. Zero-flag instant read-only audit on the current folder (auto-infers venue & builds workbench.html)
 arsenal check                                        # Pure English scorecard (or: arsenal check --lang zh)
-arsenal progress                                     # Completion %, Est. P(Accept) curve, remaining steps & v0->vk history
+arsenal progress                                     # Completion %, Est. P(Accept) curve, ETA, remaining steps & v0->vk history
 arsenal history --lang zh                            # Clean Chinese major version changelog
+arsenal top --demo                                   # Interactive 4-project demonstration TUI before registering
+arsenal formal scaffold paper/main.tex --out-dir formal  # Extract LaTeX theorems into Lean 4 blueprint
+arsenal git status                                   # Audit Git/Scratch backup, double-blind remote & Overleaf <20MB
+arsenal git init-ignore                              # Exclude .arsenal/ & .foundry/ cleanly via .git/info/exclude
+arsenal git sync-overleaf . --out ../overleaf_tree   # Export <20MB human-only Overleaf manuscript bundle
 
 # 1. Universal OS/HPC discovery + 5-question Socratic alignment contract (ALIGNMENT.md)
 arsenal align --dir <workspace> --discover --json

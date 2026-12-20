@@ -20,7 +20,7 @@ Use `paper-workbench` whenever a manuscript revision involves **multiple coordin
    - Exact context anchors (`anchor.before`, `anchor.target`, `anchor.after` — copied verbatim from the source file; line numbers are navigation hints only),
    - **Why (`why`)**: the concrete logical ambiguity, reviewer concern, or exposition flaw in the original passage,
    - **Evidence Basis (`evidence_basis`)**: the exact CSV row/column, theorem/assumption label, or original scope supporting the edit,
-   - **Downstream Consequences (`consequences`)**: ripple effects on abstracts,定理 assumptions, or response letters (`build_review_html.py` also automatically scans the project and appends deterministic repeat-number and cross-reference sites!),
+   - **Downstream Consequences (`consequences`)**: ripple effects on abstracts, theorem assumptions, or response letters (`build_review_html.py` also automatically scans the project and appends deterministic repeat-number and cross-reference sites!),
    - **Declared Deltas (`declared_deltas`)**: whenever an edit intentionally updates a numeric literal, citation, macro, or mathematical expression, declare the exact `-`/`+` token delta so the post-apply integrity gate verifies that *only* authorized evidence changed.
 
 ### Step 2 — Compile & Validate the Single-File HTML Workbench

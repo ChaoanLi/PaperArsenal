@@ -461,10 +461,21 @@ class EvidenceMatrixManager:
             for r in fam_rows
             if (r.get("doi") or r.get("cite_key"))
         }
-        if len(distinct_queries) >= 3 and len(distinct_dbs) >= 2 and len(distinct_work_ids) >= 2:
+        distinct_families = {
+            (r.get("methodology_family") or r.get("assumption_school") or "").strip().lower()
+            for r in fam_rows
+            if (r.get("methodology_family") or r.get("assumption_school") or "").strip()
+        }
+        gap_tokens = {tok for tok in re.findall(r"[a-zA-Z0-9_]{4,}", gap_statement.lower()) if tok not in {"study", "studied", "paper", "work", "prior", "field", "method", "methods"}}
+        relevant_queries = [
+            q for _, q in distinct_queries
+            if not gap_tokens or any(tok in q for tok in gap_tokens)
+        ]
+        family_diversity_ok = bool(methodology_family) or len(distinct_families) >= 2
+        if len(distinct_queries) >= 3 and len(distinct_dbs) >= 2 and len(distinct_work_ids) >= 2 and family_diversity_ok and len(relevant_queries) >= 1:
             state = "VERIFIED_FIELD_RESEARCH_GAP"
             ok = True
-            advice = "Backed by >=3 distinct logged queries across >=2 databases and >=2 distinct verified papers; state gap qualified by searched scope."
+            advice = "Backed by >=3 distinct logged queries across >=2 databases and >=2 distinct verified papers across methodology families; state gap qualified by searched scope."
         elif len(distinct_work_ids) == 1:
             state = "SINGLE_PAPER_UNSTUDIED_SCOPE"
             ok = False

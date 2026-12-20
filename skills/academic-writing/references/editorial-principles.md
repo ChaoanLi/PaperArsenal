@@ -51,7 +51,7 @@ LLMs are trained on general journalism rules that avoid repeating the same noun 
 
 ## 3. Seven High-Friction AI Prose Patterns and Concrete Fixes
 
-### 1. Subheading, scan-hook, and rhetorical-question over-steering ("用力过猛")
+### 1. Subheading, scan-hook, and rhetorical-question over-steering
 - **Symptom**: Spawning a subheading or `\textbf{Why ...}` pseudo-heading every 80–130 words (or starting line 1 of the Introduction with a heading), stuffing undefined `$...$` formulas and `\Theta(...)` asymptotics into the Abstract, firing 3+ rhetorical questions / `(Q1)/(Q2)` prompts in half a page, or bolding `\textbf{...}` phrases inside the middle of ordinary prose sentences (`AW701`–`AW705`).
 - **Fix**: Under journal profiles (`stats-journal`, `math-journal`), merge 1–2 paragraph fragments into cohesive subsections and carry transitions with causal topic sentences (`We now turn from the sample-label projection to its population target.` / `Next, we bound the bias term.`). Under `ml-conference`, **scope skimmability strictly by section**: spell Abstract rates out in plain English + concrete numbers, write the Introduction as 4–5 continuous linked paragraphs ending in at most one `Contributions` block (with `0` or `1` question mark), never replace deleted `\paragraph` commands with `\textbf{...}` pseudo-headings, and reserve functional `\paragraph{Datasets.}` locators for *Related Work* and *Experiments*. When matched target-venue `.tex` peers are available (`--peer-tex-dir`), follow the empirical peer cohort distribution (`AW710`).
 
