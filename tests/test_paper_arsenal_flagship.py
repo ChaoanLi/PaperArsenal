@@ -263,8 +263,20 @@ def test_flagship_docs_assets_and_relative_links() -> None:
         assert root.tag.endswith("svg")
 
     pages_html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
-    assert "Paper" in pages_html and "Arsenal" in pages_html
+    assert "PaperArsenal" in pages_html
     assert "AGENT_GUIDE.md" in pages_html
+    js_m = re.search(r"<script>([\s\S]*?)</script>", pages_html)
+    assert js_m is not None
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+    node_exe = _sh.which("node")
+    if node_exe:
+        with _tf.TemporaryDirectory() as _td:
+            _js_p = Path(_td) / "index_check.js"
+            _js_p.write_text(js_m.group(1), encoding="utf-8")
+            _pr = _sp.run([node_exe, "--check", str(_js_p)], capture_output=True, text=True, check=False)
+            assert _pr.returncode == 0, _pr.stderr
 
     md_link_re = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
     awkward_tone = re.compile(r"发给导师|老板|\bprofessor\b", re.IGNORECASE)
