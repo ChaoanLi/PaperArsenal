@@ -183,7 +183,6 @@ def _probe_live_squeue() -> list[dict[str, str]]:
 
 def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir: Path) -> dict[str, Any]:
     """Assemble the unified live state snapshot shared by `arsenal top`, `arsenal watch`, and `arsenal serve`."""
-    ledger.ingest_spool_events()
     raw_projects = ledger.list_projects()
     daemon = get_daemon_status(home_dir)
     probed_agents = probe_agent_clis()
@@ -214,16 +213,18 @@ def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir:
             )
 
         tsv_rows = _parse_results_tsv(w_dir / ".foundry" / "results.tsv")
-        scores = [float(r["review_score_num"]) for r in tsv_rows if r.get("review_score") not in {"", None}]
+        scores = [float(r["review_score_num"]) for r in tsv_rows if r["review_score_num"] > 0]
         rev_state = _read_review_state(w_dir / ".foundry" / "REVIEW_STATE.json")
-        if not scores and isinstance(rev_state.get("scores"), list):
-            for s_item in rev_state["scores"]:
+        history = rev_state.get("score_history") or rev_state.get("scores")
+        if isinstance(history, list) and history:
+            scores = []
+            for s_item in history:
                 if isinstance(s_item, (int, float)):
                     scores.append(float(s_item))
                 elif isinstance(s_item, dict) and isinstance(s_item.get("score"), (int, float)):
                     scores.append(float(s_item["score"]))
 
-        keep_cnt = sum(1 for r in tsv_rows if r.get("status") in {"keep", "seed"})
+        keep_cnt = sum(1 for r in tsv_rows if r.get("status") == "keep")
         discard_cnt = sum(1 for r in tsv_rows if r.get("status") in {"discard", "crash"})
         backlog_items = p.get("backlog") or []
         open_backlog = [b for b in backlog_items if b.get("status") in {"OPEN", "OPEN_RETRY", "IN_FLIGHT_SLURM"}]
@@ -249,9 +250,9 @@ def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir:
                 "promotions_count": int(meta.get("promotions_count") or 0),
                 "agent_calls_used": int(meta.get("agent_calls_used") or 0),
                 "gpu_hours_reserved": float(meta.get("gpu_hours_reserved") or 0.0),
-                "latest_epoch_id": str(meta.get("latest_epoch_id") or "-"),
+                "latest_epoch_id": str(meta.get("incumbent_epoch_id") or meta.get("latest_epoch_id") or "-"),
                 "last_summary": str(meta.get("last_summary") or ""),
-                "original_sha256": str(meta.get("original_tree_sha256") or "")[:16],
+                "original_sha256": str(meta.get("baseline_tree_sha256") or meta.get("original_tree_sha256") or "")[:16],
                 "passed_gates": passed_gates,
                 "total_gates": len(CHECKLIST_SPEC),
                 "checklist": checklist_rows,
@@ -263,7 +264,7 @@ def build_dashboard_snapshot(ledger: FoundryLedger, home_dir: Path, scratch_dir:
                 "open_backlog": open_backlog[:12],
                 "open_backlog_count": len(open_backlog),
                 "resolved_backlog_count": len(resolved_backlog),
-                "live_diff": _read_project_diff(w_dir),
+                "live_diff": "" if meta.get("scope") == "layout_only" else _read_project_diff(w_dir),
                 "slurm_jobs": p.get("slurm_jobs") or [],
                 "autonomy_tier": str(align_data.get("autonomy_tier") or "advise"),
             }

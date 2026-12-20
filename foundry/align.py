@@ -12,6 +12,8 @@ Implements PaperArsenal's zero-rigidity "Drop-One-Link-to-Your-Agent" onboarding
 from __future__ import annotations
 
 import json
+import math
+import tempfile
 import os
 from pathlib import Path
 import platform
@@ -366,46 +368,119 @@ def write_alignment_contract(
     ans = answers or {}
     projs = discovery.get("discovered_projects") or []
 
-    selected_ids = set(ans.get("active_projects") or [p["project_id"] for p in projs])
-    venue_overrides: dict[str, str] = dict(ans.get("target_venues") or {})
-    scope_overrides: dict[str, str] = dict(ans.get("project_scopes") or {})
+    ids = [p["project_id"] for p in projs]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Ambiguous discovered project IDs")
+    registered = ledger.list_projects() if ledger is not None else []
+    by_id = {p["project_id"]: p for p in registered}
+    by_path = {Path(p["workspace_dir"]).resolve(): p for p in registered if p.get("workspace_dir")}
+    if len(by_path) != len([p for p in registered if p.get("workspace_dir")]):
+        raise ValueError("Multiple registrations for the same project directory")
+    pending = []
+    seen = set()
+    aliases = {pid: pid for pid in ids}
+    for p in projs:
+        existing = by_path.get((w_dir / p["project_dir"]).resolve())
+        if existing:
+            alias = existing["project_id"]
+            if alias in aliases and aliases[alias] != p["project_id"]:
+                raise ValueError("Ambiguous registry ID")
+            aliases[alias] = p["project_id"]
+    chosen = ans.get("active_projects", ids)
+    if not isinstance(chosen, (list, tuple, set)) or not set(chosen).issubset(aliases):
+        raise ValueError("active_projects must list known project IDs")
+    selected_ids = {aliases[k] for k in chosen}
+
+    def overrides(name: str) -> dict[str, str]:
+        result = {}
+        for key, value in dict(ans.get(name) or {}).items():
+            if key not in aliases or aliases[key] in result:
+                raise ValueError(f"Unknown or conflicting project override: {key}")
+            result[aliases[key]] = value
+        return result
+
+    venue_overrides = overrides("target_venues")
+    scope_overrides = overrides("project_scopes")
+    strict = ans.get("strict_layout_only", False)
+    if type(strict) is not bool or any(v not in ("full", "layout_only") or
+                                      (strict and v != "layout_only") for v in scope_overrides.values()):
+        raise ValueError("Invalid or conflicting project scope")
     autonomy_tier = str(ans.get("autonomy_tier") or "advise").lower()
     if autonomy_tier not in {"advise", "copilot", "overnight"}:
-        autonomy_tier = "advise"
+        raise ValueError("Unknown autonomy tier")
     immediate_goal = str(ans.get("immediate_goal") or "Establish verified baseline audit, peer calibration, and actionable improvement backlog.")
     exemplars = ans.get("style_exemplars") or "auto_fetch_target_venue_peers"
-    max_calls = int(ans.get("max_agent_calls_per_project") or 150)
-    max_gpuh = float(ans.get("max_gpu_hours_per_project") or 24.0)
-
+    max_calls = ans.get("max_agent_calls_per_project", 150)
+    raw_hours = ans.get("max_gpu_hours_per_project", 24.0)
+    if type(max_calls) is not int or max_calls < 0 or type(raw_hours) not in (int, float):
+        raise ValueError("Invalid budget type or negative call count")
+    max_gpuh = float(raw_hours)
+    if max_gpuh < 0 or not math.isfinite(max_gpuh):
+        raise ValueError("GPU budget must be finite and nonnegative")
+    previous_file = w_dir / ".arsenal" / "alignment.json"
+    previous = {}
+    if previous_file.is_file():
+        prior = json.loads(previous_file.read_text(encoding="utf-8"))
+        previous = {Path(x["project_dir"]).resolve(): x for x in prior["projects"]}
     aligned_projects: list[dict[str, Any]] = []
     for p in projs:
         pid = p["project_id"]
-        if selected_ids and pid not in selected_ids:
+        if pid not in selected_ids:
             continue
         ven = venue_overrides.get(pid) or (p["inferred_venue"] if p["inferred_venue"] != "UNDETERMINED" else "ICML")
-        sc = scope_overrides.get(pid) or ("layout_only" if autonomy_tier == "advise" and ans.get("strict_layout_only") else "full")
+        sc = scope_overrides.get(pid) or ("layout_only" if strict else "full")
+        path = (w_dir / p["project_dir"]).resolve()
+        if not path.is_relative_to(w_dir) or path in seen or not path.is_dir():
+            raise ValueError(f"Invalid or duplicate project directory: {path}")
+        seen.add(path)
+        prior_entry = previous.get(path, {})
+        existing = by_path.get(path)
+        if prior_entry.get("scope") == "layout_only":
+            if scope_overrides.get(pid) == "full" or (existing and (existing.get("autopilot") or {}).get("scope") == "full"):
+                raise ValueError("Cannot widen a protected alignment")
+            sc = "layout_only"
+        if pid in by_id and existing != by_id[pid]:
+            raise ValueError(f"Project ID already belongs to another workspace: {pid}")
+        if sc not in {"layout_only", "full"}:
+            raise ValueError(f"Invalid project scope: {sc}")
+        if existing:
+            current = existing.get("autopilot") or {}
+            old_scope = current.get("scope") or "full"
+            if (pid in scope_overrides or ans.get("strict_layout_only")) and old_scope != sc:
+                raise ValueError("Use a separate explicit scope migration for a registered project")
+            if pid in venue_overrides and existing.get("target_venue") != ven:
+                raise ValueError("Use retarget for a registered project")
+            pid = existing["project_id"]
+            ven = existing.get("target_venue") or ven
+            sc = old_scope
+            p = dict(p, title_inferred=existing.get("title") or p["title_inferred"],
+                     inferred_stage=existing.get("stage") or p["inferred_stage"])
         entry = {
             "project_id": pid,
-            "project_dir": p["project_dir"],
+            "project_dir": str(path),
             "title": p["title_inferred"],
             "target_venue": ven,
             "stage": p["inferred_stage"],
             "scope": sc,
-            "protected_boundaries": p["candidate_protected_paths"],
+            "protected_boundaries": list(dict.fromkeys(prior_entry.get("protected_boundaries", []) + p["candidate_protected_paths"])),
         }
         aligned_projects.append(entry)
-        if register_in_ledger and ledger is not None and Path(p["project_dir"]).is_dir():
-            onboard_project_to_foundry(
-                ledger,
-                Path(p["project_dir"]),
-                venue=ven,
-                project_id=pid,
-                title=p["title_inferred"],
-                scope=sc,
-            )
+        if register_in_ledger and ledger is not None and not existing:
+            pending.append(entry)
 
     state_dir = w_dir / ".arsenal"
+    if state_dir.is_symlink():
+        raise ValueError("Alignment directory must be local to the workspace")
     state_dir.mkdir(parents=True, exist_ok=True)
+    for entry in pending:
+        onboard_project_to_foundry(ledger, Path(entry["project_dir"]), venue=entry["target_venue"],
+                                   project_id=entry["project_id"], title=entry["title"], scope=entry["scope"])
+
+    def publish(path: Path, text: str) -> None:
+        with tempfile.NamedTemporaryFile(mode="w", dir=state_dir, encoding="utf-8", delete=False) as tmp:
+            tmp.write(text)
+        Path(tmp.name).replace(path)
+
     contract = {
         "schema_version": "arsenal.alignment/2.1",
         "aligned_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -425,7 +500,7 @@ def write_alignment_contract(
     }
 
     json_path = state_dir / "alignment.json"
-    json_path.write_text(json.dumps(contract, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    publish(json_path, json.dumps(contract, indent=2, ensure_ascii=False) + "\n")
 
     md_lines = [
         "# PaperArsenal — Workspace & Research Alignment Agreement (`ALIGNMENT.md`)",
@@ -477,7 +552,7 @@ def write_alignment_contract(
         ]
     )
     md_path = state_dir / "ALIGNMENT.md"
-    md_path.write_text("\n".join(md_lines), encoding="utf-8", newline="\n")
+    publish(md_path, "\n".join(md_lines))
 
     return {
         "alignment_json": str(json_path),
@@ -493,6 +568,7 @@ def run_interactive_alignment_wizard(
     ledger: FoundryLedger | None = None,
     input_fn: Callable[[str], str] | None = None,
     output_fn: Callable[[str], None] | None = None,
+    register_in_ledger: bool = True,
 ) -> dict[str, Any]:
     """Run an interactive terminal alignment interview when invoked by a human in TTY."""
     inp = input_fn or input
@@ -512,7 +588,7 @@ def run_interactive_alignment_wizard(
 
     q2_def = questions[1]["default_value"]
     q2_raw = inp(f"[2/5] {questions[1]['question_zh']}\n  Default {q2_def} (format: proj=VENUE or single VENUE) > ").strip()
-    venues_map: dict[str, str] = dict(q2_def) if isinstance(q2_def, dict) else {}
+    venues_map: dict[str, str] = {}
     if q2_raw:
         if "=" in q2_raw:
             for pair in q2_raw.split(","):
@@ -534,6 +610,6 @@ def run_interactive_alignment_wizard(
         "autonomy_tier": q4_raw,
         "immediate_goal": q5_raw or "Establish verified baseline audit, peer calibration, and actionable improvement backlog.",
     }
-    res = write_alignment_contract(workspace_dir, disc, answers=answers, ledger=ledger, register_in_ledger=True)
+    res = write_alignment_contract(workspace_dir, disc, answers=answers, ledger=ledger, register_in_ledger=register_in_ledger)
     out(f"\n[OK] Alignment contract saved to: {res['alignment_md']}")
     return res

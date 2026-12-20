@@ -142,12 +142,13 @@ def _resolve_roots(args: argparse.Namespace, profile: ClusterProfile) -> tuple[P
     return home, scratch
 
 
-def _open_default_ledger(home: Path, scratch: Path) -> FoundryLedger:
+def _open_default_ledger(home: Path, scratch: Path, *, ingest: bool = True) -> FoundryLedger:
     db_path = home / ".foundry" / "state" / "ledger.sqlite"
     events_dir = scratch / "foundry" / "events"
     snap_dir = home / ".foundry" / "state" / "snapshots"
     ledger = FoundryLedger(db_path=db_path, events_dir=events_dir, snapshot_dir=snap_dir)
-    ledger.ingest_spool_events()
+    if ingest:
+        ledger.ingest_spool_events()
     return ledger
 
 
@@ -661,12 +662,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.discover:
             _print_out({"discovery": disc, "socratic_questions": questions}, as_json=True)
             return 0
-        ledger = _open_default_ledger(home, scratch)
+        ledger = None if args.no_register and not (home / ".foundry/state/ledger.sqlite").is_file() else _open_default_ledger(home, scratch, ingest=False)
         if args.answers_json or args.defaults or not (sys.stdin.isatty() and sys.stdout.isatty()):
             ans: dict[str, Any] = {}
             if args.answers_json:
                 cand_p = Path(args.answers_json)
-                raw_json = cand_p.read_text(encoding="utf-8") if cand_p.is_file() else args.answers_json
+                raw_json = args.answers_json if args.answers_json.lstrip().startswith("{") else cand_p.read_text(encoding="utf-8")
                 ans = json.loads(raw_json)
             res = write_alignment_contract(
                 w_dir,
@@ -677,13 +678,13 @@ def main(argv: list[str] | None = None) -> int:
             )
             _print_out(res, as_json=True)
             return 0
-        res = run_interactive_alignment_wizard(w_dir, ledger=ledger)
+        res = run_interactive_alignment_wizard(w_dir, ledger=ledger, register_in_ledger=not args.no_register)
         if args.json:
             _print_out(res, as_json=True)
         return 0
 
     if args.cmd == "top":
-        ledger = _open_default_ledger(home, scratch)
+        ledger = _open_default_ledger(home, scratch, ingest=False)
         return run_arsenal_top(
             ledger,
             home_dir=home,
@@ -696,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "watch":
-        ledger = _open_default_ledger(home, scratch)
+        ledger = _open_default_ledger(home, scratch, ingest=False)
         return run_arsenal_watch(
             ledger,
             home_dir=home,
@@ -707,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     if args.cmd == "serve":
-        ledger = _open_default_ledger(home, scratch)
+        ledger = _open_default_ledger(home, scratch, ingest=False)
         return run_arsenal_serve(
             ledger,
             home_dir=home,
@@ -777,7 +778,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "autopilot":
-        ledger = _open_default_ledger(home, scratch)
+        if not (args.stop or args.status) and get_daemon_status(home).get("daemon_running"):
+            _print_out({"error": "Controller already running. Use arsenal watch or autopilot --status."}, as_json=True)
+            return 2
+        ledger = _open_default_ledger(home, scratch, ingest=not args.status)
         if args.stop:
             stop_fp = home / ".foundry" / "state" / "autopilot.stop"
             stop_fp.parent.mkdir(parents=True, exist_ok=True)

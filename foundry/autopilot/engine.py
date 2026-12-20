@@ -14,6 +14,8 @@ Consolidates the three earlier autopilot modules into a single cohesive engine p
 from __future__ import annotations
 
 import ast
+import threading
+import difflib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import hashlib
@@ -119,9 +121,10 @@ _QUALIFYING_ASSUMPTION_CUE_RE = re.compile(
     r"\b(?:under\s+Assumption|compact\s+support|bounded\s+density|regularity\s+conditions?|as\s+\$?n\s*\\to\s*\\infty)\b",
     re.I,
 )
+_COUNT = r"(?:\d{1,3}(?:,\d{3})+|\d+)"
 _RATIO_PCT_PROSE_RE = re.compile(
-    r"\b(?P<num>\d{1,6})\s*(?:out\s+of|of|/)\s*(?P<den>\d{1,7})\b[^.!?\n]{0,65}?\(\s*(?P<pct>\d+(?:\.\d+)?)\s*(?:\\%|%|\s+percent)?\s*\)"
-    r"|\b(?P<pct2>\d+(?:\.\d+)?)\s*(?:\\%|%|\s+percent)\s*\(\s*(?P<num2>\d{1,6})\s*(?:out\s+of|of|/)\s*(?P<den2>\d{1,7})\b",
+    rf"(?<![\d,])(?P<num>{_COUNT})\s*(?:out\s+of|of|/)\s*(?P<den>{_COUNT})(?!\d|,\d)[^.!?\n()]{{0,65}}?\(\s*(?P<pct>\d+(?:\.\d+)?)\s*(?:\\?%|percent)\s*\)"
+    rf"|(?P<pct2>\d+(?:\.\d+)?)\s*(?:\\?%|percent)\s*\(\s*(?P<num2>{_COUNT})\s*(?:out\s+of|of|/)\s*(?P<den2>{_COUNT})(?!\d|,\d)",
     re.I,
 )
 _FORBIDDEN_SANDBOX_MODULES = {
@@ -623,7 +626,7 @@ def discover_and_fetch_peer_tex_cohort(
                 continue
 
     ids_to_fetch: list[str] = [aid.strip() for aid in (arxiv_ids or []) if re.match(r"^\d{4}\.\d{4,5}(?:v\d+)?$", aid.strip())]
-    if len(valid_existing) < target_k and online and probe_network_egress(host="export.arxiv.org", port=443, timeout=2.5):
+    if peers_dir != legacy_dir and len(valid_existing) < target_k and online and probe_network_egress(host="export.arxiv.org", port=443, timeout=2.5):
         if not ids_to_fetch:
             v_key = venue.strip().lower()
             base_q = VENUE_ARXIV_QUERY_MAP.get(v_key, "cat:stat.ML OR cat:cs.LG")
@@ -677,7 +680,7 @@ def discover_and_fetch_peer_tex_cohort(
     if not valid_existing:
         return {"status": "NO_SOURCES", "k_effective": 0, "peers_dir": str(peers_dir)}
 
-    fp = build_peer_tex_fingerprint(peers_dir, venue=venue)
+    fp = build_peer_tex_fingerprint([peers_dir / name for name in sorted(valid_existing)], venue=venue)
     k_eff = int(fp.get("k_effective", 0))
     fp_path = p_dir / ".foundry" / "peers" / "peer_tex_fingerprint.json"
     fp_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1255,6 +1258,8 @@ class ClosedLoopBudget:
     poll_interval_sec: float = 30.0
     allow_sbatch: bool = True
     allow_local_experiments: bool = True
+    parallel_projects: int = 1
+    slurm_adapter: Callable[[SlurmJobSpec, Path, Path, dict[str, Any]], None] | None = None
 
 
 def _load_ground_truth_metrics(worktree_dir: Path) -> tuple[dict[str, float], set[int]]:
@@ -1327,8 +1332,8 @@ def audit_prose_claim_and_numeric_integrity(
         pct_s = m.group("pct") or m.group("pct2")
         if not (num_s and den_s and pct_s):
             continue
-        num_v = int(num_s)
-        den_v = int(den_s)
+        num_v = int(num_s.replace(",", ""))
+        den_v = int(den_s.replace(",", ""))
         pct_v = float(pct_s)
         if den_v <= 0:
             continue
@@ -1352,33 +1357,29 @@ def audit_prose_claim_and_numeric_integrity(
             issues.append({"code": "DENOMINATOR_MANIFEST_MISMATCH", "severity": "must_fix", "message": msg})
 
     # 2. Decimal Rounding Mismatch against Ground-Truth JSON Metrics
-    prose_numbers = re.findall(r"(?<![A-Za-z0-9_\\])(\d+\.\d+)\s*(%|\\?%|\s+percent|\s+percentage\s+points|\s+pp)?", clean, re.I)
-    for raw_num, is_pct_tok in prose_numbers:
-        if "." not in raw_num:
+    # A nearby decimal alone cannot establish the metric, its unit or the sample.
+    # Require an explicit full identifier and a direct numerical attribution.
+    bound_number = re.compile(
+        r"(?<![\w.])([a-zA-Z][\w.]*)\s*(?:(?:of|was|is|remains|equals|at|=|:)\s*)?"
+        r"([-+]?\d+\.\d{1,4})(?!\d)\s*(\\?%|percentage\s+points|percent|pp\b)?", re.I)
+    by_name = {key.lower(): (key, val) for key, val in gt_metrics.items()}
+    for m in bound_number.finditer(clean):
+        identifier, raw_num, unit = m.groups()
+        if identifier.lower() not in by_name or len(identifier) < 4:
             continue
-        decs = len(raw_num.split(".")[1])
-        if decs < 1 or decs > 4:
-            continue
+        m_key, gt = by_name[identifier.lower()]
         val = float(raw_num)
+        decs = len(raw_num.split(".")[1])
         step = 10.0 ** (-decs)
-        for m_key, gt_raw in gt_metrics.items():
-            candidates_gt = [gt_raw]
-            if 0.0 < abs(gt_raw) <= 1.0 and (is_pct_tok or val > 1.0):
-                candidates_gt.append(gt_raw * 100.0)
-            for gt_val in candidates_gt:
-                properly_rounded = round(gt_val, decs)
-                diff_from_gt = abs(val - gt_val)
-                if 0.5001 * step < diff_from_gt <= 1.45 * step and abs(val - properly_rounded) >= 0.9 * step:
-                    key_tokens = [t for t in re.split(r"[^A-Za-z0-9]+", m_key.lower()) if len(t) >= 4]
-                    if key_tokens and any(kt in clean.lower() for kt in key_tokens):
-                        fmt_rnd = f"{properly_rounded:.{decs}f}"
-                        msg = (
-                            f"Decimal rounding mismatch for `{m_key}` (ground truth={gt_val:.5g}): "
-                            f"manuscript states `{raw_num}`, which should round to `{fmt_rnd}`."
-                        )
-                        if msg not in rounding_mismatches:
-                            rounding_mismatches.append(msg)
-                            issues.append({"code": "DECIMAL_ROUNDING_MISMATCH", "severity": "must_fix", "message": msg})
+        if unit and abs(gt) <= 1.0 and abs(val) > 1.0:
+            gt *= 100.0
+        rounded = round(gt, decs)
+        if 0.5001 * step < abs(val - gt) <= 1.45 * step and abs(val - rounded) >= 0.9 * step:
+            msg = (f"Decimal rounding mismatch for `{m_key}` (ground truth={gt:.5g}): "
+                   f"manuscript states {raw_num}, expected {rounded:.{decs}f}.")
+            if msg not in rounding_mismatches:
+                rounding_mismatches.append(msg)
+                issues.append({"code": "DECIMAL_ROUNDING_MISMATCH", "severity": "must_fix", "message": msg})
 
     # 3. Unscoped Universal / Over-Absolute Opening Claim Check
     sec_matches = list(re.finditer(r"\\section\*?\s*\{[^{}]+\}", clean))
@@ -1631,7 +1632,10 @@ def harvest_completed_slurm_experiments(
                 res_data = json.loads(out_fp.read_text(encoding="utf-8", errors="ignore"))
                 script_fp = out_fp.parent / Path(script_rel).name
                 recomp_ok = True
-                if script_fp.is_file():
+                if manifest.get("verify_on_compute"):
+                    receipt = out_fp.with_name(out_fp.name + ".verified")
+                    recomp_ok = receipt.is_file() and receipt.read_text().strip() == hashlib.sha256(out_fp.read_bytes()).hexdigest()
+                elif script_fp.is_file():
                     rc_run = run_sandboxed_python_script(script_fp, out_fp.parent, extra_args=["--shuffle-verify"], timeout_sec=60)
                     recomp_ok = rc_run["ok"]
                 if not recomp_ok:
@@ -1751,7 +1755,7 @@ def refresh_project_backlog_from_incumbent(
     factual = audit_prose_claim_and_numeric_integrity(incumbent_worktree)
     for idx, iss in enumerate(factual["issues"], start=1):
         code = iss["code"]
-        fp_key = _normalize_fingerprint("REVISE_PROSE_CLAIM", rel_main, f"{code}_{idx}")
+        fp_key = _normalize_fingerprint("REVISE_PROSE_CLAIM", rel_main, f"{code}_{hashlib.sha256(iss['message'].encode()).hexdigest()[:12]}")
         active_det_fingerprints.add(fp_key)
         ledger.enqueue_backlog_item(
             project_id=project_id,
@@ -2015,6 +2019,21 @@ def discover_gaps_via_three_models(
     }
 
 
+def _focused_pair(left: str, right: str) -> tuple[str, str]:
+    """Show matching neighborhoods of every edit even in long documents."""
+    if max(len(left), len(right)) <= 7500 or left == right:
+        return left, right
+    a, b = left.splitlines(keepends=True), right.splitlines(keepends=True)
+    for width in (2, 1, 0):
+        matcher = difflib.SequenceMatcher(None, a, b)
+        groups = list(matcher.get_grouped_opcodes(width))
+        x = "\n[...]\n".join("".join(a[g[0][1]:g[-1][2]]) for g in groups)
+        y = "\n[...]\n".join("".join(b[g[0][3]:g[-1][4]]) for g in groups)
+        if max(len(x), len(y)) <= 7500:
+            return x, y
+    return left, right
+
+
 def run_order_swapped_blind_duel(
     *,
     venue: str,
@@ -2038,6 +2057,10 @@ def run_order_swapped_blind_duel(
         pairings.append(("order1_incA_trialB", judge_roles[0], False))
         pairings.append(("order2_trialA_incB", judge_roles[0], True))
 
+    incumbent_excerpt, trial_excerpt = _focused_pair(incumbent_excerpt, trial_excerpt)
+    if max(len(incumbent_excerpt), len(trial_excerpt)) > 7500 or incumbent_excerpt == trial_excerpt:
+        return {"approved": False, "verdict": "HOLD_RETRY", "trial_wins": 0, "total_ballots": 0,
+                "hold_critiques": ["No distinct reviewable text or diff exceeds judge window. Submit a smaller edit."], "votes": []}
     votes: list[dict[str, Any]] = []
     hold_critiques: list[str] = []
     trial_wins = 0
@@ -2118,13 +2141,21 @@ def _build_author_action_prompt(
     )
 
     files_context: list[str] = []
+    target = (worktree_dir / str(backlog_item.get("target_rel_path", ""))).resolve()
+    if target.is_relative_to(worktree_dir.resolve()) and target.is_file() and target.suffix.lower() == ".tex":
+        source = target.read_text(encoding="utf-8", errors="ignore")
+        if len(source) > 30000:
+            outline = "\n".join(re.findall(r"^\\(?:sub)*section\*?\{.*$", source, re.MULTILINE))
+            pos = max(0, source.find(r"\section{Introduction}") - 2000)
+            source = "Heading index (partial):\n" + outline[:3000] + "\nExcerpt:\n" + source[pos:pos+15000]
+        files_context.append(f"=== FILE: {target.relative_to(worktree_dir.resolve()).as_posix()} ===\n{source}")
     for fp in sorted(worktree_dir.rglob("*")):
         if not fp.is_file() or fp.suffix.lower() not in {".tex", ".bib", ".py", ".json", ".csv"}:
             continue
         rel = fp.relative_to(worktree_dir).as_posix()
         if any(p in {".git", ".foundry", "__pycache__"} for p in Path(rel).parts):
             continue
-        if fp.stat().st_size <= 32_000 and len(files_context) < 8:
+        if fp.resolve() != target and fp.stat().st_size <= 32_000 and len(files_context) < 8:
             snippet = fp.read_text(encoding="utf-8", errors="ignore")[:8000]
             files_context.append(f"=== FILE: {rel} ===\n{snippet}")
 
@@ -2292,6 +2323,10 @@ def execute_single_closed_loop_step(
             refreshed_proj = [p for p in ledger.list_projects() if p["project_id"] == project_id][0]
             escalated = [b for b in (refreshed_proj.get("backlog") or []) if b.get("status") == "ESCALATED_TO_PI"]
             mf_cnt = audit_snap["must_fix_count"]
+            if avail_roles and not sweep.get("all_voted_converged") and not escalated and not audit_snap["must_fix_count"]:
+                msg = "Gap review incomplete or repeated proposals. Do not infer convergence."
+                ledger.upsert_autopilot_meta(project_id, work_state="WAITING_AGENTS", last_summary=msg)
+                return {"project_id": project_id, "work_state": "WAITING_AGENTS", "action": "GAP_SWEEP", "promoted": False}
             if escalated or mf_cnt > 0 or not avail_roles:
                 term_state = "BLOCKED_NEEDS_PI" if (escalated or mf_cnt > 0) else "WAITING_AGENTS"
                 msg = (
@@ -2381,6 +2416,15 @@ def execute_single_closed_loop_step(
     spec = _extract_json_object(raw_out) or {}
     after_exec_sha = compute_worktree_content_hash(trial_wt)
     direct_workspace_edited = after_exec_sha != before_trial_sha
+
+    if not b_cfg.allow_local_experiments and (
+        (item["action_type"] == "DESIGN_RUN_EXPERIMENT" and (
+            str(spec.get("execution_mode", "")).lower() != "slurm" or not b_cfg.allow_sbatch or not shutil.which("sbatch")))
+        or (item["action_type"] == "REDRAW_FIGURE_TABLE" and str(spec.get("redraw_kind", "")).lower() == "python_plot")
+    ):
+        reason = "Local execution disabled. Use reviewed Slurm mode for experiments or a TeX patch for visuals."
+        upd = ledger.record_backlog_attempt(item["item_id"], resolved=False, hold_critique=reason)
+        return {"project_id": project_id, "work_state": "ACTIVE_ITERATING", "backlog_status": upd["status"], "reason": reason}
 
     if act_str == "DESIGN_RUN_EXPERIMENT":
         if not spec:
@@ -2507,6 +2551,16 @@ def execute_single_closed_loop_step(
     if trial_mf > inc_hmf and inc_tex.strip():
         return _reject_and_discard(f"Harmonize non-regression gate failed: must_fix increased ({inc_hmf} -> {trial_mf}).")
 
+    if patches:
+        paths = sorted({str(p["file"]).replace(chr(92), "/") for p in patches})
+        def collect(tree: Path) -> str:
+            parts = []
+            for rel in paths:
+                fp = (tree / rel).resolve()
+                if fp.is_relative_to(tree.resolve()) and fp.is_file():
+                    parts.append(rel + "\n" + fp.read_text(encoding="utf-8", errors="replace"))
+            return "\n".join(parts)
+        inc_tex, trial_tex = collect(inc_wt), collect(trial_wt)
     duel = run_order_swapped_blind_duel(
         venue=venue,
         backlog_item=item,
@@ -2711,6 +2765,10 @@ def _handle_experiment_execution(
     )
     for j_role in judge_roles[:2]:
         jr = invoke_fn(j_role, rev_prompt, trial_dir / f"exp_audit_{j_role}")
+        if jr.status != "PASS":
+            crit = f"Methodology judge {j_role} unavailable. Dispatch withheld."
+            upd = ledger.record_backlog_attempt(item["item_id"], resolved=False, hold_critique=crit)
+            return {"project_id": project_id, "work_state": "ACTIVE_ITERATING", "reason": crit, "backlog_status": upd["status"]}
         if jr.status == "PASS":
             jp = _extract_json_object(str((jr.evidence or {}).get("output", "")))
             if not jp or jp.get("approved") is not True:
@@ -2739,6 +2797,8 @@ def _handle_experiment_execution(
     exp_id = f"exp-{exp_digest}"
     full_manifest = {
         **prereg,
+        "script_sha256": hashlib.sha256(script_fp.read_bytes()).hexdigest(),
+        "verify_on_compute": budget.slurm_adapter is not None,
         "script_rel": script_rel,
         "output_json_rel": out_rel,
         "gpus": gpus,
@@ -2769,7 +2829,7 @@ def _handle_experiment_execution(
 
         slurm_spec = SlurmJobSpec(
             job_name=f"fdry-{project_id[:16]}-{exp_id[-6:]}",
-            command=f"{sys.executable} -X utf8 -s {script_fp.as_posix()}",
+            command=shlex.join([sys.executable,"-X","utf8","-s",str(script_fp)]),
             work_dir=trial_wt,
             log_dir=trial_dir / "slurm_logs",
             event_dir=p_dir / ".foundry" / "events",
@@ -2777,6 +2837,9 @@ def _handle_experiment_execution(
             gpus=gpus,
             mode="exploratory",
         )
+        slurm_spec.log_dir.mkdir(parents=True, exist_ok=True)
+        if budget.slurm_adapter is not None:
+            budget.slurm_adapter(slurm_spec, script_fp, out_fp, full_manifest)
         check_gpu_budget(slurm_spec, profile)
         sbatch_txt = render_sbatch_script(slurm_spec, profile)
         sbatch_fp = trial_dir / f"{exp_id}.sbatch"
@@ -2957,6 +3020,22 @@ def _handle_experiment_execution(
     }
 
 
+class _SerializedLedger:
+    """One ledger access at a time across project workers, including readers on NFS."""
+    def __init__(self, ledger: FoundryLedger):
+        self._ledger = ledger
+        self._lock = threading.RLock()
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._ledger, name)
+        if not callable(attr):
+            return attr
+        def locked(*args: Any, **kwargs: Any) -> Any:
+            with self._lock:
+                return attr(*args, **kwargs)
+        return locked
+
+
 def run_continuous_autonomous_team(
     ledger: FoundryLedger,
     home_dir: Path,
@@ -2972,6 +3051,8 @@ def run_continuous_autonomous_team(
 ) -> dict[str, Any]:
     """Fair multi-project continuous `autoresearch` + `ARIS` scheduler: advances unblocked projects until converged."""
     b_cfg = budget or ClosedLoopBudget()
+    if b_cfg.parallel_projects > 1:
+        ledger = _SerializedLedger(ledger)
     state_dir = home_dir / ".foundry" / "state"
     state_dir.mkdir(parents=True, exist_ok=True)
     state_fp = state_dir / "autopilot_daemon.json"
@@ -3024,25 +3105,32 @@ def run_continuous_autonomous_team(
         active_progressed = 0
         waiting_slurm = 0
 
-        for proj in projects:
+        def advance(pid: str) -> dict[str, Any]:
             if stop_fp.is_file():
-                stop_reason = "STOP_SIGNAL_RECEIVED"
-                break
-            pid = str(proj["project_id"])
-            cur_st = str((proj.get("autopilot") or {}).get("work_state", "IDLE"))
-            if cur_st in terminal_states and cycle > 1:
-                continue
+                return {"project_id": pid, "work_state": "STOPPING"}
+            try:
+                return execute_single_closed_loop_step(
+                    ledger, pid, budget=b_cfg, profile=profile, agent_cfg=agent_cfg,
+                    agent_invoke_fn=agent_invoke_fn, executor_invoke_fn=executor_invoke_fn, available_roles_override=available_roles_override,
+                )
+            except Exception as exc:
+                if b_cfg.parallel_projects <= 1:
+                    raise
+                reason = f"{type(exc).__name__}: {exc}"[:500]
+                ledger.upsert_autopilot_meta(pid, work_state="FAILED", last_summary=reason)
+                return {"project_id": pid, "work_state": "FAILED", "reason": reason}
 
-            step_res = execute_single_closed_loop_step(
-                ledger,
-                pid,
-                budget=b_cfg,
-                profile=profile,
-                agent_cfg=agent_cfg,
-                agent_invoke_fn=agent_invoke_fn,
-                executor_invoke_fn=executor_invoke_fn,
-                available_roles_override=available_roles_override,
-            )
+        ready = [str(p["project_id"]) for p in projects if cycle == 1 or
+                 (p.get("autopilot") or {}).get("work_state") not in terminal_states | {"FAILED"}]
+        if b_cfg.parallel_projects > 1:
+            with ThreadPoolExecutor(max_workers=b_cfg.parallel_projects) as pool:
+                results = list(pool.map(advance, ready))
+        else:
+            results = [advance(pid) for pid in ready]
+        if stop_fp.is_file():
+            stop_reason = "STOP_SIGNAL_RECEIVED"
+            break
+        for step_res in results:
             history.append({"cycle": cycle, **step_res})
             new_st = step_res.get("work_state", "")
             if new_st == "ACTIVE_ITERATING":
