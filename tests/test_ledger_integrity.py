@@ -1237,8 +1237,14 @@ def test_g7_02_controller_waits_and_continues_after_config_block(cluster, tmp_pa
             return c.step()
         return c.step(slurm_adapter=lambda job, *_: setattr(job, "partition", "bad partition"))
 
+    def _record_wait(_seconds):
+        # Other code paths (e.g. SQLite busy retries on slower runners) may also sleep; only controller waits carry a summary.
+        summary = c.project()["autopilot"]["last_summary"]
+        if summary:
+            waits.append(summary)
+
     monkeypatch.setattr("foundry.autopilot.engine.execute_single_closed_loop_step", advance)
-    monkeypatch.setattr(time, "sleep", lambda _: waits.append(c.project()["autopilot"]["last_summary"]))
+    monkeypatch.setattr(time, "sleep", _record_wait)
     result = run_continuous_autonomous_team(
         c.db, tmp_path, tmp_path, budget=ClosedLoopBudget(max_cycles=3, poll_interval_sec=0.05),
     )
