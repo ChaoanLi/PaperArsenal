@@ -810,6 +810,10 @@ Summary of findings.
     fake_out.parent.mkdir(parents=True, exist_ok=True)
     fake_out.write_text(json.dumps({"coverage": 0.95}), encoding="utf-8")
     job_key = "lean-git-p0:exp-missing-script"
+    missing_script_item = ledger.enqueue_backlog_item(
+        project_id="lean-git-p0", fingerprint="missing-script", tier=1,
+        action_type="DESIGN_RUN_EXPERIMENT", problem_statement="Verify recomputation script.",
+    )
     ledger.upsert_slurm_job(
         job_key,
         "lean-git-p0",
@@ -821,7 +825,7 @@ Summary of findings.
     ledger.record_preregistered_experiment(
         exp_id="exp-missing-script",
         project_id="lean-git-p0",
-        backlog_item_id="item-slurm-test",
+        backlog_item_id=missing_script_item["item_id"],
         base_epoch_id="epoch_000_v0",
         manifest={"output_json_rel": "fake_slurm_out.json", "script_rel": "nonexistent_exp_script.py"},
         execution_mode="slurm",
@@ -1656,7 +1660,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         meta_after_to2 = ([p for p in ledger.list_projects() if p["project_id"] == "slurm-idem"][0].get("autopilot") or {})
         assert float(meta_after_to2.get("gpu_hours_reserved", 0.0)) == 2.0
 
-    # (b) When `squeue` comes back online and reports the accepted job ID `77441`, restart adopts `77441` without extra sbatch or extra GPU charge!
+    # (b) When `squeue` comes back online and reports the accepted job ID `77440`, restart adopts `77440` without extra sbatch or extra GPU charge!
     def _which_sbatch_and_squeue(c: str):
         if c in {"sbatch", "squeue"}:
             return f"/usr/bin/{c}"
@@ -1667,14 +1671,14 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     def _mock_squeue_adopt(cmd, *a, **kw):
         exe0 = str(cmd[0]) if isinstance(cmd, (list, tuple)) and cmd else ""
         if "squeue" in exe0:
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441\n", stderr="")
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout=time.strftime("77440|%Y-%m-%dT%H:%M:%S\n"), stderr="")
         if "sbatch" in exe0:
             raise AssertionError("Should not re-invoke sbatch when squeue adopts existing job!")
         return _real_sp_run(cmd, *a, **kw)
 
     with patch("shutil.which", side_effect=_which_sbatch_and_squeue), patch("subprocess.run", side_effect=_mock_squeue_adopt):
         r_adopt = execute_single_closed_loop_step(ledger, "slurm-idem", agent_invoke_fn=ok_exp_judge, executor_invoke_fn=ok_exp_exec, available_roles_override=["astra", "carbon"])
-        assert r_adopt["work_state"] == "WAITING_SLURM" and r_adopt["slurm_job_id"] == "77441"
+        assert r_adopt["work_state"] == "WAITING_SLURM" and r_adopt["slurm_job_id"] == "77440"
         p_adopted = [p for p in ledger.list_projects() if p["project_id"] == "slurm-idem"][0]
         assert float((p_adopted.get("autopilot") or {}).get("gpu_hours_reserved", 0.0)) == 2.0
         assert not any(j["state"] in {"INTENT_RECORDED", "SUBMISSION_UNCERTAIN"} for j in p_adopted["slurm_jobs"])
@@ -1715,7 +1719,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     assert exec_invocations["n"] == 0
 
     # R6-01: Genuine orphan Slurm intent adoption, partial-probe (`empty squeue` + missing `sacct`) deferral, and transactional idempotent GPU release!
-    # (1) Genuine orphan `slurm_jobs` row (`INTENT_RECORDED`, NO `preregistered_experiments` row) adopts `77441` with 0 `sbatch` calls and 0 duplicate GPU reservation!
+    # (1) Genuine orphan `slurm_jobs` row (`INTENT_RECORDED`, NO `preregistered_experiments` row) adopts `77442` with 0 `sbatch` calls and 0 duplicate GPU reservation!
     p_orphan = tmp_path / "slurm_orphan_proj"
     (p_orphan / "paper").mkdir(parents=True)
     (p_orphan / "paper" / "main.tex").write_text(five_sec_tex, encoding="utf-8")
@@ -1745,7 +1749,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         exe0 = str(cmd[0]) if isinstance(cmd, (list, tuple)) and cmd else ""
         if "squeue" in exe0:
             assert "--name" in cmd and "fdry-slurm-orphan-orph01" in cmd
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441\n", stderr="")
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout=time.strftime("77442|%Y-%m-%dT%H:%M:%S\n"), stderr="")
         if "sbatch" in exe0:
             raise AssertionError("Duplicate sbatch MUST NEVER fire after adopting an orphaned Slurm submission!")
         return _real_sp_run(cmd, *a, **kw)
@@ -1758,12 +1762,12 @@ Statistical post-processing calibrates prediction sets under distribution shift.
             executor_invoke_fn=ok_exp_exec,
             available_roles_override=["astra", "carbon"],
         )
-    assert r_orph["work_state"] == "WAITING_SLURM" and r_orph["slurm_job_id"] == "77441" and r_orph["exp_id"] == "exp-orph01"
+    assert r_orph["work_state"] == "WAITING_SLURM" and r_orph["slurm_job_id"] == "77442" and r_orph["exp_id"] == "exp-orph01"
     p_orph_after = [p for p in ledger.list_projects() if p["project_id"] == "slurm-orphan"][0]
     assert float((p_orph_after.get("autopilot") or {}).get("gpu_hours_reserved", 0.0)) == 2.0
     assert len(p_orph_after["experiments"]) == 1 and p_orph_after["experiments"][0]["status"] == "RUNNING"
     assert p_orph_after["experiments"][0]["slurm_job_key"] == "slurm-orphan:exp-orph01"
-    assert p_orph_after["slurm_jobs"][0]["state"] == "WAITING_SLURM" and p_orph_after["slurm_jobs"][0]["slurm_job_id"] == "77441"
+    assert p_orph_after["slurm_jobs"][0]["state"] == "WAITING_SLURM" and p_orph_after["slurm_jobs"][0]["slurm_job_id"] == "77442"
 
     # (2) Partial probe: empty `squeue` WITHOUT `sacct` accounting MUST return `UNCERTAIN` (defer without calling `sbatch` or releasing GPU)!
     p_partial = tmp_path / "slurm_partial_proj"
@@ -1816,7 +1820,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     assert float((p_part_mid.get("autopilot") or {}).get("gpu_hours_reserved", 0.0)) == 2.0
     assert p_part_mid["slurm_jobs"][0]["state"] == "SUBMISSION_UNCERTAIN"
 
-    # (3) When BOTH `squeue` AND `sacct` confirm empty (`CONFIRMED_ABSENT`), old reservation is released ONCE and fresh `sbatch` succeeds cleanly!
+    # (3) Two empty probes across the accounting grace period release the reservation exactly once.
     def _which_all_slurm(c: str):
         if c in {"sbatch", "squeue", "sacct"}:
             return f"/usr/bin/{c}"
@@ -1834,13 +1838,15 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         return _real_sp_run(cmd, *a, **kw)
 
     with patch("shutil.which", side_effect=_which_all_slurm), patch("subprocess.run", side_effect=_mock_confirmed_absent_then_submit):
-        r_fresh = execute_single_closed_loop_step(
-            ledger,
-            "slurm-partial",
-            agent_invoke_fn=ok_exp_judge,
-            executor_invoke_fn=ok_exp_exec,
-            available_roles_override=["astra", "carbon"],
-        )
+        def partial_step():
+            return execute_single_closed_loop_step(
+                ledger, "slurm-partial", agent_invoke_fn=ok_exp_judge, executor_invoke_fn=ok_exp_exec,
+                available_roles_override=["astra", "carbon"],
+            )
+
+        assert partial_step()["infra_deferred"] and fresh_sbatch_count["n"] == 0
+        with patch("time.time", return_value=time.time() + ClosedLoopBudget.slurm_accounting_grace_sec):
+            r_fresh = partial_step()
     assert fresh_sbatch_count["n"] == 1
     assert r_fresh["work_state"] == "WAITING_SLURM" and r_fresh["slurm_job_id"] == "88552"
     p_part_final = [p for p in ledger.list_projects() if p["project_id"] == "slurm-partial"][0]
@@ -2043,15 +2049,16 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         status="INTENT_RECORDED",
     )
 
-    def _mock_unlinked_squeue_77441(cmd, *a, **kw):
+    def _mock_unlinked_squeue(cmd, *a, **kw):
         exe0 = str(cmd[0]) if isinstance(cmd, (list, tuple)) and cmd else ""
         if "squeue" in exe0:
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441\n", stderr="")
+            jid = "77447" if "fdry-slurm-r8-amb-amb001" in cmd else "77443"
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout=time.strftime(f"{jid}|%Y-%m-%dT%H:%M:%S\n"), stderr="")
         if "sbatch" in exe0:
             raise AssertionError("Unlinked experiment recovery MUST NEVER invoke sbatch!")
         return _real_sp_run(cmd, *a, **kw)
 
-    with patch("shutil.which", side_effect=_which_sbatch_and_squeue), patch("subprocess.run", side_effect=_mock_unlinked_squeue_77441):
+    with patch("shutil.which", side_effect=_which_sbatch_and_squeue), patch("subprocess.run", side_effect=_mock_unlinked_squeue):
         r_unlk = execute_single_closed_loop_step(
             ledger,
             "slurm-r7-unlink",
@@ -2059,10 +2066,10 @@ Statistical post-processing calibrates prediction sets under distribution shift.
             executor_invoke_fn=ok_exp_exec,
             available_roles_override=["astra", "carbon"],
         )
-    assert r_unlk["work_state"] == "WAITING_SLURM" and r_unlk["slurm_job_id"] == "77441" and r_unlk["exp_id"] == "exp-unlk01"
+    assert r_unlk["work_state"] == "WAITING_SLURM" and r_unlk["slurm_job_id"] == "77443" and r_unlk["exp_id"] == "exp-unlk01"
     p_unlk_after = [p for p in ledger.list_projects() if p["project_id"] == "slurm-r7-unlink"][0]
     assert float((p_unlk_after.get("autopilot") or {}).get("gpu_hours_reserved", 0.0)) == 2.0
-    assert p_unlk_after["slurm_jobs"][0]["state"] == "WAITING_SLURM" and p_unlk_after["slurm_jobs"][0]["slurm_job_id"] == "77441"
+    assert p_unlk_after["slurm_jobs"][0]["state"] == "WAITING_SLURM" and p_unlk_after["slurm_jobs"][0]["slurm_job_id"] == "77443"
     assert p_unlk_after["experiments"][0]["status"] == "RUNNING"
     assert p_unlk_after["experiments"][0]["slurm_job_key"] == "slurm-r7-unlink:exp-unlk01"
     assert p_unlk_after["backlog"][0]["status"] == "IN_FLIGHT_SLURM"
@@ -2103,19 +2110,19 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         if "squeue" in exe0:
             return _sp.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
         if "sacct" in exe0:
-            # Simulate concurrent worker accepting `77441` right as this worker receives `CONFIRMED_ABSENT`!
+            # Simulate concurrent worker accepting `77448` right as this worker receives `CONFIRMED_ABSENT`!
             ledger.transition_slurm_intent_and_release_gpu(
                 "slurm-r8-race",
                 job_key="slurm-r8-race:exp-race01",
                 exp_id="exp-race01",
                 new_job_state="WAITING_SLURM",
                 new_exp_status="RUNNING",
-                slurm_job_id="77441",
+                slurm_job_id="77448",
                 in_flight_backlog_item_id=bl_race["item_id"],
             )
             return _sp.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
         if "sbatch" in exe0:
-            raise AssertionError("R8-01 violation: dispatcher called sbatch after concurrent worker accepted 77441!")
+            raise AssertionError("R8-01 violation: dispatcher called sbatch after concurrent worker accepted 77448!")
         return _real_sp_run(cmd, *a, **kw)
 
     with patch("shutil.which", side_effect=_which_all_slurm), patch("subprocess.run", side_effect=_interleaved_concurrent_accept):
@@ -2126,7 +2133,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
             executor_invoke_fn=ok_exp_exec,
             available_roles_override=["astra", "carbon"],
         )
-    assert r_race["work_state"] == "WAITING_SLURM" and r_race["slurm_job_id"] == "77441"
+    assert r_race["work_state"] == "WAITING_SLURM" and r_race["slurm_job_id"] == "77448"
     p_race_after = [p for p in ledger.list_projects() if p["project_id"] == "slurm-r8-race"][0]
     assert float((p_race_after.get("autopilot") or {}).get("gpu_hours_reserved", 0.0)) == 2.0
     assert len([e for e in p_race_after["experiments"] if e["status"] == "RUNNING"]) == 1
@@ -2238,8 +2245,8 @@ Statistical post-processing calibrates prediction sets under distribution shift.
             squeue_probe_count["n"] += 1
             if "--name" in cmd:
                 assert "fdry-slurm-r8-miss-miss01" in cmd
-                return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441\n", stderr="")
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441 RUNNING\n", stderr="")
+                return _sp.CompletedProcess(args=cmd, returncode=0, stdout=time.strftime("77444|%Y-%m-%dT%H:%M:%S\n"), stderr="")
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77444 RUNNING\n", stderr="")
         if "sbatch" in exe0:
             raise AssertionError("Missing-job recovery MUST NEVER call sbatch!")
         return _real_sp_run(cmd, *a, **kw)
@@ -2255,7 +2262,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     assert squeue_probe_count["n"] >= 1
     assert r_miss["work_state"] == "WAITING_SLURM"
     p_miss_after = [p for p in ledger.list_projects() if p["project_id"] == "slurm-r8-miss"][0]
-    assert p_miss_after["slurm_jobs"][0]["slurm_job_id"] == "77441"
+    assert p_miss_after["slurm_jobs"][0]["slurm_job_id"] == "77444"
 
     # R8-04 (a): Unowned orphan across >= 2 experiment backlog items defers (`ambiguous_orphan=True`) without cross-item attribution!
     p_r8_amb = tmp_path / "slurm_r8_amb"
@@ -2285,7 +2292,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     assert bl_amb_low["item_id"] != bl_amb_high["item_id"]
     ledger.upsert_slurm_job("slurm-r8-amb:exp-amb001", "slurm-r8-amb", str(tmp_path / "amb.sbatch"), "INTENT_RECORDED", reserved_gpu_hours=2.0)
 
-    with patch("shutil.which", side_effect=_which_sbatch_and_squeue), patch("subprocess.run", side_effect=_mock_unlinked_squeue_77441):
+    with patch("shutil.which", side_effect=_which_sbatch_and_squeue), patch("subprocess.run", side_effect=_mock_unlinked_squeue):
         r_amb = execute_single_closed_loop_step(
             ledger,
             "slurm-r8-amb",
@@ -2399,7 +2406,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
                     available_roles_override=["astra", "carbon"],
                 )
                 worker_b_out.update(res_b)
-                return _sp.CompletedProcess(args=cmd, returncode=0, stdout="101\n", stderr="")
+                return _sp.CompletedProcess(args=cmd, returncode=0, stdout="102\n", stderr="")
             raise AssertionError("Worker B MUST NEVER revoke Worker A's live dispatch lease or submit duplicate job 102!")
         return _real_sp_run(cmd, *a, **kw)
 
@@ -2413,10 +2420,10 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         )
     assert r9_sbatch_total["n"] == 1
     assert worker_b_out["work_state"] == "WAITING_QUOTA_RECOVERY" and worker_b_out.get("lease_active") is True
-    assert res_a["work_state"] == "WAITING_SLURM" and res_a["slurm_job_id"] == "101"
+    assert res_a["work_state"] == "WAITING_SLURM" and res_a["slurm_job_id"] == "102"
     p_r9_lease_after = [p for p in ledger.list_projects() if p["project_id"] == "slurm-r9-lease"][0]
     assert float((p_r9_lease_after.get("autopilot") or {}).get("gpu_hours_reserved", 0.0)) == 2.0
-    assert len(p_r9_lease_after["slurm_jobs"]) == 1 and p_r9_lease_after["slurm_jobs"][0]["slurm_job_id"] == "101"
+    assert len(p_r9_lease_after["slurm_jobs"]) == 1 and p_r9_lease_after["slurm_jobs"][0]["slurm_job_id"] == "102"
 
     # R9-02: Fresh reservation AND genuine existing-intent replay on `RESOLVED` backlog item are rejected (`allowed=False`), and stale `upsert_slurm_job` cannot overwrite `COMPLETED`!
     bl_res_test = ledger.enqueue_backlog_item(
@@ -2540,9 +2547,9 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     def _mock_custom_name_squeue(cmd, *a, **kw):
         exe0 = str(cmd[0]) if isinstance(cmd, (list, tuple)) and cmd else ""
         if "squeue" in exe0:
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441\n" if "custom-name" in cmd else "", stderr="")
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout=time.strftime("77445|%Y-%m-%dT%H:%M:%S\n") if "custom-name" in cmd else "", stderr="")
         if "sacct" in exe0:
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441\n" if "custom-name" in cmd else "", stderr="")
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout=time.strftime("77445|%Y-%m-%dT%H:%M:%S\n") if "custom-name" in cmd else "", stderr="")
         return _real_sp_run(cmd, *a, **kw)
 
     with patch("shutil.which", side_effect=_which_only_squeue_and_sacct_no_sbatch), patch("subprocess.run", side_effect=_mock_custom_name_squeue):
@@ -2554,7 +2561,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
             executor_invoke_fn=ok_exp_exec,
             available_roles_override=["astra", "carbon"],
         )
-    assert r_cust["work_state"] == "WAITING_SLURM" and r_cust["slurm_job_id"] == "77441" and r_cust["exp_id"] == "exp-cust01"
+    assert r_cust["work_state"] == "WAITING_SLURM" and r_cust["slurm_job_id"] == "77445" and r_cust["exp_id"] == "exp-cust01"
     p_cust_after = [p for p in ledger.list_projects() if p["project_id"] == "slurm-r9-cust"][0]
     assert p_cust_after["backlog"][0]["attempt_count"] == 0 and p_cust_after["backlog"][0]["status"] == "IN_FLIGHT_SLURM"
     assert float((p_cust_after.get("autopilot") or {}).get("gpu_hours_reserved", 0.0)) == 2.0
@@ -2789,13 +2796,13 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         if "sbatch" in exe0:
             if not probed_names:
                 raise _sp.TimeoutExpired(cmd=cmd, timeout=15)
-            raise AssertionError("Restart MUST adopt custom-adapter job 77441 without second sbatch!")
+            raise AssertionError("Restart MUST adopt custom-adapter job 77446 without second sbatch!")
         if "squeue" in exe0 and "--name" in cmd:
             jn_arg = str(cmd[cmd.index("--name") + 1])
             probed_names.append(jn_arg)
             if len(probed_names) == 1:
                 raise _sp.TimeoutExpired(cmd=cmd, timeout=6)
-            return _sp.CompletedProcess(args=cmd, returncode=0, stdout="77441\n" if jn_arg == "custom-adapter" else "", stderr="")
+            return _sp.CompletedProcess(args=cmd, returncode=0, stdout=time.strftime("77446|%Y-%m-%dT%H:%M:%S\n") if jn_arg == "custom-adapter" else "", stderr="")
         return _real_sp_run(cmd, *a, **kw)
 
     with patch("shutil.which", side_effect=_which_sbatch_and_squeue), patch("subprocess.run", side_effect=_mock_adapter_timeout_then_recover):
@@ -2817,7 +2824,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
             available_roles_override=["astra", "carbon"],
         )
     assert probed_names == ["custom-adapter", "custom-adapter"]
-    assert r_ad_rec["work_state"] == "WAITING_SLURM" and r_ad_rec["slurm_job_id"] == "77441"
+    assert r_ad_rec["work_state"] == "WAITING_SLURM" and r_ad_rec["slurm_job_id"] == "77446"
 
     # R11-01 & R11-02: Finalized backlog immutability across ALL overrides/states, owned `IN_FLIGHT_SLURM` recovery, competing live-job cleanup protection, and concurrent active missing-ID recovery!
     p_r11 = tmp_path / "slurm_r11_proj"
@@ -3015,11 +3022,11 @@ Statistical post-processing calibrates prediction sets under distribution shift.
                 manifest_json=json.dumps({"gpus": 0, "hours": 1.0, "slurm_job_name": f"j-{br_kind}"}),
             )
 
-        def _resolve_mid_probe(_jn: str, _bid: str = bl_rc["item_id"]):
+        def _resolve_mid_probe(_jn: str, *_, _bid: str = bl_rc["item_id"]):
             ledger.record_backlog_attempt(_bid, resolved=True, epoch_id="ep_conc_done")
             return "FOUND", "88991"
 
-        with patch("foundry.autopilot.engine.reconcile_slurm_job_by_name", side_effect=_resolve_mid_probe):
+        with patch("foundry.autopilot.engine._lookup_slurm_job", side_effect=_resolve_mid_probe):
             rc_out = _reconcile_outstanding_slurm_intents(
                 ledger=ledger,
                 project_id=pid_rc,
@@ -3177,11 +3184,11 @@ Statistical post-processing calibrates prediction sets under distribution shift.
                 )
             return GateResult("exec_" + r, "PASS", summary="ok", evidence={"output": local_cpu_exp_json})
 
-        def _resolve_on_absent_probe(_jn: str, _bid: str = bl_abs["item_id"]):
+        def _resolve_on_absent_probe(_jn: str, *_, _bid: str = bl_abs["item_id"]):
             ledger.record_backlog_attempt(_bid, resolved=True, epoch_id="ep_abs_conc_done")
             return "CONFIRMED_ABSENT", ""
 
-        with patch("foundry.autopilot.engine.reconcile_slurm_job_by_name", side_effect=_resolve_on_absent_probe), patch(
+        with patch("foundry.autopilot.engine._lookup_slurm_job", side_effect=_resolve_on_absent_probe), patch(
             "foundry.autopilot.engine.run_sandboxed_python_script",
             side_effect=AssertionError("local_cpu script MUST NOT execute when backlog item resolved during CONFIRMED_ABSENT cleanup!"),
         ):
@@ -3636,8 +3643,8 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         manifest_json=json.dumps({"gpus": 0, "hours": 1.0, "slurm_job_name": "j-direct-abs"}),
     )
     with patch(
-        "foundry.autopilot.engine.reconcile_slurm_job_by_name",
-        side_effect=lambda _jn: (ledger.record_backlog_attempt(bl_dabs["item_id"], resolved=True, epoch_id="ep_dabs") and False) or ("CONFIRMED_ABSENT", ""),
+        "foundry.autopilot.engine._lookup_slurm_job",
+        side_effect=lambda _jn, *_: (ledger.record_backlog_attempt(bl_dabs["item_id"], resolved=True, epoch_id="ep_dabs") and False) or ("CONFIRMED_ABSENT", ""),
     ):
         direct_rec_abs = _reconcile_outstanding_slurm_intents(
             ledger=ledger,
@@ -4041,7 +4048,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         status="PREREGISTERED",
     )
     ledger.upsert_slurm_job("slurm-r15-02:exp-r15-f", "slurm-r15-02", str(tmp_path / "r15f.sbatch"), "WAITING_SLURM", slurm_job_id="", reserved_gpu_hours=2.0)
-    with patch("foundry.autopilot.engine.reconcile_slurm_job_by_name", return_value=("FOUND", "17441")):
+    with patch("foundry.autopilot.engine._lookup_slurm_job", return_value=("FOUND", "17441")):
         rec_r15_f = _reconcile_outstanding_slurm_intents(
             ledger=ledger,
             project_id="slurm-r15-02",
@@ -4360,14 +4367,17 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         max_gpu_hours=20.0,
     )
     assert res_from_pre["allowed"] is True and res_from_pre["exclusive_claim"] is True and res_from_pre["gpu_hours_reserved"] == 4.0
-    with patch("foundry.autopilot.engine.reconcile_slurm_job_by_name", return_value=("CONFIRMED_ABSENT", "")):
-        _reconcile_outstanding_slurm_intents(
-            ledger=ledger,
-            project_id="slurm-r16-04",
-            item_id_str=bl_r16_pre["item_id"],
-            inc_epoch_id="epoch_000_v0",
-            trial_dir=tmp_path / "trial_r16_04",
-        )
+    def confirm_absence(trial_dir):
+        start = time.time()
+        with patch("foundry.autopilot.engine._lookup_slurm_job", return_value=("CONFIRMED_ABSENT", "")):
+            for elapsed in (0, ClosedLoopBudget.slurm_accounting_grace_sec):
+                with patch("time.time", return_value=start + elapsed):
+                    _reconcile_outstanding_slurm_intents(
+                        ledger=ledger, project_id="slurm-r16-04", item_id_str=bl_r16_pre["item_id"],
+                        inc_epoch_id="epoch_000_v0", trial_dir=trial_dir,
+                    )
+
+    confirm_absence(tmp_path / "trial_r16_04")
     gpu_after_pre_ab = float(([p for p in ledger.list_projects() if p["project_id"] == "slurm-r16-04"][0].get("autopilot") or {}).get("gpu_hours_reserved", 0.0))
     assert gpu_after_pre_ab == 2.0
     # Orphaned 0-charge `INTENT_RECORDED` replay + confirmed-absence reconciliation ALSO preserves J1's 2.0 GPU-hours!
@@ -4394,14 +4404,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
         max_gpu_hours=20.0,
     )
     assert rep_orphan_zero["idempotent_replay"] is True and rep_orphan_zero["gpu_hours_reserved"] == 2.0
-    with patch("foundry.autopilot.engine.reconcile_slurm_job_by_name", return_value=("CONFIRMED_ABSENT", "")):
-        _reconcile_outstanding_slurm_intents(
-            ledger=ledger,
-            project_id="slurm-r16-04",
-            item_id_str=bl_r16_pre["item_id"],
-            inc_epoch_id="epoch_000_v0",
-            trial_dir=tmp_path / "trial_r16_04_b",
-        )
+    confirm_absence(tmp_path / "trial_r16_04_b")
     gpu_after_orp_ab = float(([p for p in ledger.list_projects() if p["project_id"] == "slurm-r16-04"][0].get("autopilot") or {}).get("gpu_hours_reserved", 0.0))
     assert gpu_after_orp_ab == 2.0
 
@@ -5375,8 +5378,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     )
     assert alt_jkey_res_18["allowed"] is False and alt_jkey_res_18.get("ownership_conflict") is True
 
-    # === R18-01 (COMPETING THREAD) & R19-01..R19-04 DETERMINISTIC REGRESSIONS ===
-    import threading
+    from foundry.autopilot.worktree import _get_process_promotion_lock
 
     # (R19-01) Engine `_reconcile_outstanding_slurm_intents` rejects invalid/boolean/negative/null/string legacy manifests with 0 TypeError & 0 GPU refund!
     p_r19_01 = tmp_path / "slurm_r19_01"
@@ -5413,7 +5415,7 @@ Statistical post-processing calibrates prediction sets under distribution shift.
             execution_mode="slurm",
             status="INTENT_RECORDED",
         )
-        with patch("foundry.autopilot.engine.reconcile_slurm_job_by_name", return_value=("CONFIRMED_ABSENT", "")):
+        with patch("foundry.autopilot.engine._lookup_slurm_job", return_value=("CONFIRMED_ABSENT", "")):
             _reconcile_outstanding_slurm_intents(
                 ledger=ledger,
                 project_id="slurm-r19-01",
@@ -5528,34 +5530,34 @@ Statistical post-processing calibrates prediction sets under distribution shift.
     assert len(seed_results) == 2 and seed_results[0]["incumbent_content_sha256"] == seed_results[1]["incumbent_content_sha256"]
     assert (p_r19_03 / ".foundry" / "candidates" / "epoch_000_v0" / "worktree" / "paper" / "extra_module.py").is_file()
 
-    # Competing promotion during `ensure_incumbent_seeded`: Thread B holds `promotion_lock`, Thread A enters `ensure_incumbent_seeded` and blocks,
-    # Thread B promotes `ep_thread_win_B` in Git + SQLite and releases lock -> Thread A MUST read `ep_thread_win_B` and keep Git HEAD at `sha_thread_b`!
+    # Verify actual contention before promoting, then check the waiting worker sees the winner.
     git_19_03 = AutoresearchGitRepo(p_r19_03)
     wt_thread_b = tmp_path / "wt_thread_win_b"
     shutil.copytree(p_r19_03 / ".foundry" / "candidates" / "epoch_000_v0" / "worktree", wt_thread_b)
     (wt_thread_b / "paper" / "thread_b.txt").write_text("promoted by thread B\n", encoding="utf-8")
     bl_19_03 = ledger.enqueue_backlog_item(
-        project_id="slurm-r19-03",
-        fingerprint="REVISE_PROSE_CLAIM::paper/main.tex::r19_03_race",
-        tier=1,
-        action_type="REVISE_PROSE_CLAIM",
-        ev_score=99.0,
-        target_rel_path="paper/main.tex",
-        anchor_locator="r19_03_race",
+        project_id="slurm-r19-03", fingerprint="REVISE_PROSE_CLAIM::paper/main.tex::r19_03_race",
+        tier=1, action_type="REVISE_PROSE_CLAIM", ev_score=99.0,
+        target_rel_path="paper/main.tex", anchor_locator="r19_03_race",
         problem_statement="Thread B promotion race.",
     )
-    thread_a_started = threading.Event()
+    contended = threading.Event()
     race_out: dict[str, Any] = {}
 
+    def _observe_lock(key: str):
+        lock, depth = _get_process_promotion_lock(key)
+        assert not lock.acquire(blocking=False)
+        contended.set()
+        return lock, depth
+
     def _reconcile_thread_a() -> None:
-        thread_a_started.set()
         race_out["a_ptr"] = ensure_incumbent_seeded(ledger, "slurm-r19-03", p_r19_03)
 
     with git_19_03.promotion_lock():
         th_a = threading.Thread(target=_reconcile_thread_a)
-        th_a.start()
-        thread_a_started.wait(timeout=5.0)
-        time.sleep(0.05)
+        with patch("foundry.autopilot.worktree._get_process_promotion_lock", _observe_lock):
+            th_a.start()
+            assert contended.wait(timeout=5.0) and th_a.is_alive()
         git_19_03.keep_commit(wt_thread_b, "ep_thread_win_B", "Thread B winner")
         sha_thread_b = git_19_03.head_full_sha()
         ledger.cas_promote_or_rollback_trial(
@@ -5700,7 +5702,7 @@ def test_r20_meta_seeding_job_key_canonicalization_and_refund_guards(tmp_path: P
     )
     assert res_alt["allowed"] is False and res_alt.get("ownership_conflict") is True
 
-    # R20-02 (b): a legacy whitespace-padded experiment ID is canonicalized in place (no duplicate row).
+    # R20-02 (b): a whitespace-padded experiment ID is canonicalized on write (no duplicate row).
     bl3 = ledger.enqueue_backlog_item(
         project_id="r20",
         fingerprint="DESIGN_RUN_EXPERIMENT::paper/main.tex::pad",
@@ -5709,19 +5711,13 @@ def test_r20_meta_seeding_job_key_canonicalization_and_refund_guards(tmp_path: P
         problem_statement="Run padded.",
     )
     ledger.record_preregistered_experiment(
-        exp_id="exp-pad",
+        exp_id="  exp-pad  ",
         project_id="r20",
         backlog_item_id=bl3["item_id"],
         base_epoch_id="ep_win",
         manifest=man,
         execution_mode="slurm",
     )
-    conn = ledger._connect()
-    try:
-        conn.execute("UPDATE preregistered_experiments SET exp_id = '  exp-pad  ' WHERE exp_id = 'exp-pad'")
-        conn.commit()
-    finally:
-        conn.close()
     res_pad = ledger.reserve_and_record_slurm_intent(
         project_id="r20",
         job_key="r20:exp-pad",
@@ -5738,7 +5734,7 @@ def test_r20_meta_seeding_job_key_canonicalization_and_refund_guards(tmp_path: P
     assert res_pad["allowed"] is True
     conn = ledger._connect()
     try:
-        ids = [r[0] for r in conn.execute("SELECT exp_id FROM preregistered_experiments WHERE TRIM(exp_id) = 'exp-pad'").fetchall()]
+        ids = [r[0] for r in conn.execute("SELECT exp_id FROM preregistered_experiments WHERE backlog_item_id = ?", (bl3["item_id"],)).fetchall()]
     finally:
         conn.close()
     assert ids == ["exp-pad"]

@@ -18,6 +18,7 @@ import threading
 import difflib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from datetime import datetime
 import hashlib
 import json
 import math
@@ -69,7 +70,7 @@ from foundry.craft.structure_and_math import (
     verify_theorem_math_preservation,
 )
 from foundry.gates import GateResult, summarize_release_readiness
-from foundry.hpc.slurm import SlurmJobSpec, check_gpu_budget, render_sbatch_script
+from foundry.hpc.slurm import SlurmJobSpec, _walltime_seconds, check_gpu_budget, render_sbatch_script
 from foundry.integrations import locate_active_manuscript_tex, run_harmonized_cross_repo_check
 from foundry.ledger.store import (
     FINALIZED_BACKLOG_STATES,
@@ -77,6 +78,7 @@ from foundry.ledger.store import (
     SLURM_ACTIVE_STATES,
     SLURM_HOLD_STATES,
     FoundryLedger,
+    _default_job_key,
     is_slurm_terminal_state,
     slurm_job_has_scheduler_acceptance,
 )
@@ -551,7 +553,7 @@ def onboard_project_to_foundry(
     if scope not in {"full", "layout_only"}:
         raise ValueError(f"Invalid scope {scope!r}; expected 'full' or 'layout_only'.")
 
-    slug = project_id.strip() or re.sub(r"[^A-Za-z0-9._-]+", "-", p_dir.name).strip("-").lower() or "project"
+    slug = ledger._project_ref(project_id) or re.sub(r"[^A-Za-z0-9._-]+", "-", p_dir.name).strip("-").lower() or "project"
     proj_title = title.strip() or p_dir.name
 
     arch_mgr = FoundryArchiveManager(p_dir)
@@ -765,48 +767,108 @@ def _resolve_persisted_slurm_job_name(
                         return hm.group(1).strip()
                 except OSError:
                     pass
-    return f"fdry-{project_id[:16]}-{exp_id_hint[-6:]}"
+    # The scheduler name has a narrower alphabet than the ledger's project:exp key.
+    prefix = re.sub(r"[^A-Za-z0-9._]+", "-", project_id).strip("-")[:16].rstrip("-")
+    suffix = exp_id_hint[-6:]
+    if prefix != project_id or not re.fullmatch(r"[A-Za-z0-9._-]+", suffix):
+        suffix = hashlib.sha256(f"{project_id}|{exp_id_hint}".encode()).hexdigest()[:10]
+    return f"fdry-{prefix or 'job'}-{suffix}"
+
+
+# A submission failure prefix alone also appears on ambiguous controller errors.
+_SBATCH_REJECTION = re.compile(
+    r"(?:sbatch: error: )?(?:Batch job submission failed: )?(?:"
+    r"Invalid (?:partition(?: name)?|account|QOS|time limit|node count|generic resource specification)"
+    r"(?: specified| or account/partition combination specified)?|"
+    r"QOS limit|Job violates accounting/QOS policy(?: \([^\n]*\))?|"
+    r"Requested node configuration is not available|"
+    r"This does not look like a batch script\..*|Batch script (?:is empty!|contains DOS line breaks.*)|"
+    r"Batch script contains only whitespace!|Script arguments not permitted with --wrap option|"
+    r"Unable to open file .+|unrecognized option .+)",
+    re.IGNORECASE,
+)
+_SLURM_CLOCK_SKEW = 3600
+
+
+def _accounting_window(submitted_at: float) -> list[str]:
+    start = datetime.fromtimestamp(submitted_at - _SLURM_CLOCK_SKEW)
+    return ["--starttime", start.isoformat(timespec="seconds"), "--endtime", "now"]
 
 
 def reconcile_slurm_job_by_name(j_name: str) -> tuple[str, str]:
-    """Probe `squeue` / `sacct` by unique job name after an uncertain `sbatch` timeout or mid-intent/missing-ID crash.
+    """Probe a standalone name without a persisted intent."""
+    return _lookup_slurm_job(j_name, time.time() - ClosedLoopBudget.slurm_outcome_window_sec)
 
-    An empty `squeue` alone never proves absence (a short job may have already exited); `"CONFIRMED_ABSENT"`
-    requires BOTH active-queue (`squeue`) and accounting (`sacct`) probes to succeed with zero matching records.
-    """
+
+def _lookup_slurm_job(
+    j_name: str, submitted_at: float, ledger: FoundryLedger | None = None, job_key: str = "",
+) -> tuple[str, str]:
+    """Distinguish two empty probes from probes containing only unrelated jobs."""
     if not j_name:
         return "UNCERTAIN", ""
-    sq_bin = shutil.which("squeue")
-    sa_bin = shutil.which("sacct")
-    if not sq_bin and not sa_bin:
-        return "UNCERTAIN", ""
-    sq_confirmed_empty = False
-    if sq_bin:
+    empty = 0
+    excluded = False
+    for tool, options in (
+        ("squeue", ["-h", "-o", "%i|%V"]),
+        ("sacct", ["--format=JobID,Submit", "-n", "-P", *_accounting_window(submitted_at)]),
+    ):
+        binary = shutil.which(tool)
+        if not binary:
+            continue
         try:
-            sq_p = subprocess.run([sq_bin, "--name", j_name, "-h", "-o", "%i"], capture_output=True, text=True, timeout=6, check=False)
-            if sq_p.returncode == 0:
-                j_tok = (sq_p.stdout.strip().splitlines() or [""])[0].strip()
-                if j_tok:
-                    return "FOUND", j_tok
-                sq_confirmed_empty = True
-                if not sa_bin:
-                    return "UNCERTAIN", ""
-            else:
-                return "UNCERTAIN", ""
+            probe = subprocess.run([binary, "--name", j_name, *options], capture_output=True, text=True,
+                                   timeout=6, check=False, env={**os.environ, "SLURM_TIME_FORMAT": "standard"})
         except (subprocess.TimeoutExpired, OSError):
+            continue
+        if probe.returncode:
+            continue
+        if not probe.stdout.strip():
+            empty += 1
+            continue
+        matches = set()
+        parsed = True
+        for line in probe.stdout.splitlines():
+            if not line.strip():
+                continue
+            fields = line.strip().split("|")
+            jid = fields[0].split(".")[0].strip()
+            if not jid:
+                parsed = False
+                continue
+            if ledger is not None and ledger._slurm_id_bound(jid, job_key, submitted_at):
+                continue
+            try:
+                stamp = datetime.fromisoformat(fields[1].strip()).timestamp()
+            except (IndexError, ValueError, OSError, OverflowError):
+                parsed = False
+                continue
+            if stamp >= submitted_at - _SLURM_CLOCK_SKEW:
+                matches.add(jid)
+        if len(matches) == 1:
+            return "FOUND", matches.pop()
+        if matches:
             return "UNCERTAIN", ""
-    if sa_bin:
-        try:
-            sa_p = subprocess.run([sa_bin, "--name", j_name, "--format=JobID", "-n", "-P"], capture_output=True, text=True, timeout=6, check=False)
-            if sa_p.returncode == 0:
-                j_tok = (sa_p.stdout.strip().splitlines() or [""])[0].split("|")[0].split(".")[0].strip()
-                if j_tok:
-                    return "FOUND", j_tok
-                return ("CONFIRMED_ABSENT", "") if sq_confirmed_empty else ("UNCERTAIN", "")
+        if parsed:
+            empty += 1
+            excluded = True
+    if empty == 2 and excluded:
+        return ("EXCLUDED", "") if ledger is not None else ("UNCERTAIN", "")
+    return ("CONFIRMED_ABSENT", "") if empty == 2 else ("UNCERTAIN", "")
+
+
+_SLURM_ACCOUNTING_GRACE_SEC = 600.0
+
+
+def _probe_slurm_submission(
+    ledger: FoundryLedger, project_id: str, job_key: str, name: str, grace_sec: float, submitted_at: float,
+) -> tuple[str, str]:
+    state, jid = _lookup_slurm_job(name, submitted_at, ledger, job_key)
+    if state in {"CONFIRMED_ABSENT", "EXCLUDED"}:
+        confirmed = ledger._confirm_slurm_absence(project_id, job_key, grace_sec)
+        # Unrelated records count as misses, but cannot justify a short-grace refund.
+        if not confirmed or state == "EXCLUDED":
             return "UNCERTAIN", ""
-        except (subprocess.TimeoutExpired, OSError):
-            return "UNCERTAIN", ""
-    return "UNCERTAIN", ""
+    return state, jid
 
 
 def _finalize_if_stale_backlog(project_id: str, item_id_str: str, upd_row: dict[str, Any]) -> dict[str, Any] | None:
@@ -824,20 +886,30 @@ def _finalize_if_stale_backlog(project_id: str, item_id_str: str, upd_row: dict[
     return None
 
 
+def _ownership_conflict(project_id: str, reason: str) -> dict[str, Any]:
+    # Reloading by experiment ID alone can mistake a foreign job for an acceptance.
+    return {
+        "project_id": project_id, "work_state": "ACTIVE_ITERATING", "promoted": False,
+        "stale_ignored": True, "ownership_conflict": True, "reason": reason,
+    }
+
+
 def _find_active_slurm_for_item(fresh_proj: dict[str, Any], project_id: str, item_id_str: str, conflict_exp_id: str = "") -> tuple[str, str] | None:
     """Return `(exp_id, slurm_job_id)` if `fresh_proj` contains any active/unharvested Slurm experiment or owned active Slurm job for `item_id_str`."""
     fresh_jobs = {j["job_key"]: j for j in (fresh_proj.get("slurm_jobs") or [])}
+    linked_keys = set()
     for f_exp in fresh_proj.get("experiments") or []:
         if str(f_exp.get("execution_mode") or "").strip().lower() != "slurm":
             continue
-        if conflict_exp_id and str(f_exp.get("exp_id")) != conflict_exp_id and str(f_exp.get("backlog_item_id")) != item_id_str:
-            continue
-        if not conflict_exp_id and str(f_exp.get("backlog_item_id")) != item_id_str:
-            continue
+        exp_owner = str(f_exp.get("backlog_item_id") or "").strip()
         f_eid = str(f_exp["exp_id"])
         f_st = str(f_exp.get("status") or "").strip().upper()
-        f_jk = str(f_exp.get("slurm_job_key") or "").strip() or f"{project_id}:{f_eid}"
+        f_jk = str(f_exp.get("slurm_job_key") or "").strip() or _default_job_key(project_id, f_eid)
         f_jr = fresh_jobs.get(f_jk) or {}
+        linked_keys.add(f_jk)
+        job_owner = str(f_jr.get("backlog_item_id") or "").strip()
+        if {exp_owner, job_owner} - {""} != {item_id_str}:
+            continue
         f_jst = str(f_jr.get("state") or "").strip().upper()
         if f_jr and ((f_jst in SLURM_ABORT_STATES) or int(f_jr.get("gpu_released") or 0) != 0):
             continue
@@ -857,8 +929,8 @@ def _find_active_slurm_for_item(fresh_proj: dict[str, Any], project_id: str, ite
         if f_jst not in SLURM_ACTIVE_STATES or int(f_jr.get("gpu_released") or 0) != 0:
             continue
         f_owner = str(f_jr.get("backlog_item_id") or "").strip()
-        f_eid = f_jk.split(":", 1)[1] if ":" in f_jk else f_jk
-        if f_owner == item_id_str or (conflict_exp_id and f_eid == conflict_exp_id):
+        f_eid = f_jk.removeprefix(f"{project_id}:")
+        if f_jk not in linked_keys and f_owner == item_id_str:
             return f_eid, str(f_jr.get("slurm_job_id") or "")
     return None
 
@@ -875,10 +947,8 @@ def _authoritative_reload_after_concurrent(
     """Reload authoritative project state across BOTH initial and secondary concurrent races (`R12-02` & `R13-02`)."""
     if discard_fn is not None:
         discard_fn()
-    fresh_proj = ([pr for pr in ledger.list_projects() if pr["project_id"] == project_id] or [{}])[0]
-    fresh_bls = {str(b["item_id"]): b for b in (fresh_proj.get("backlog") or [])}
-    fresh_bl_obj = fresh_bls.get(item_id_str)
-    if fresh_bl_obj is None:
+
+    def _missing() -> dict[str, Any]:
         return {
             "project_id": project_id,
             "work_state": "ACTIVE_ITERATING",
@@ -887,6 +957,12 @@ def _authoritative_reload_after_concurrent(
             "backlog_status": "MISSING",
             "reason": f"Backlog item `{item_id_str}` no longer exists in authoritative ledger.",
         }
+
+    fresh_proj = ([pr for pr in ledger.list_projects() if pr["project_id"] == project_id] or [{}])[0]
+    fresh_bls = {str(b["item_id"]): b for b in (fresh_proj.get("backlog") or [])}
+    fresh_bl_obj = fresh_bls.get(item_id_str)
+    if fresh_bl_obj is None:
+        return _missing()
     cur_bl_st = str(fresh_bl_obj.get("status") or "").strip().upper()
     if cur_bl_st in FINALIZED_BACKLOG_STATES:
         return {
@@ -910,14 +986,7 @@ def _authoritative_reload_after_concurrent(
     try:
         upd_c = ledger.record_backlog_attempt(item_id_str, resolved=False, hold_critique=c_msg, count_attempt=False)
     except KeyError:
-        return {
-            "project_id": project_id,
-            "work_state": "ACTIVE_ITERATING",
-            "stale_ignored": True,
-            "promoted": False,
-            "backlog_status": "MISSING",
-            "reason": f"Backlog item `{item_id_str}` no longer exists in authoritative ledger.",
-        }
+        return _missing()
     fin_c = _finalize_if_stale_backlog(project_id, item_id_str, upd_c)
     if fin_c is not None:
         return fin_c
@@ -925,7 +994,9 @@ def _authoritative_reload_after_concurrent(
     if upd_c.get("stale_ignored"):
         fresh_proj2 = ([pr for pr in ledger.list_projects() if pr["project_id"] == project_id] or [{}])[0]
         fresh_bls2 = {str(b["item_id"]): b for b in (fresh_proj2.get("backlog") or [])}
-        cur_bl_st2 = str((fresh_bls2.get(item_id_str) or {}).get("status") or "").strip().upper()
+        if item_id_str not in fresh_bls2:
+            return _missing()
+        cur_bl_st2 = str(fresh_bls2[item_id_str].get("status") or "").strip().upper()
         if cur_bl_st2 in FINALIZED_BACKLOG_STATES:
             return {
                 "project_id": project_id,
@@ -965,6 +1036,7 @@ def _reconcile_outstanding_slurm_intents(
     trial_dir: Path,
     fallback_manifest: dict[str, Any] | None = None,
     git_mgr: Any = None,
+    accounting_grace_sec: float = _SLURM_ACCOUNTING_GRACE_SEC,
 ) -> dict[str, Any] | None:
     """Reconcile all active/holding/orphaned Slurm intents before policy checks, backend selection, or new reservations."""
     fb_man = dict(fallback_manifest or {})
@@ -1002,7 +1074,7 @@ def _reconcile_outstanding_slurm_intents(
         if str(run_exp.get("execution_mode") or "").strip().lower() != "slurm":
             continue
         run_eid = str(run_exp["exp_id"])
-        run_jk = str(run_exp.get("slurm_job_key") or "").strip() or f"{project_id}:{run_eid}"
+        run_jk = str(run_exp.get("slurm_job_key") or "").strip() or _default_job_key(project_id, run_eid)
         run_jrow = jobs_map.get(run_jk)
         run_est = str(run_exp.get("status") or "").strip().upper()
         run_legacy_acc = (
@@ -1019,6 +1091,9 @@ def _reconcile_outstanding_slurm_intents(
         run_bid = str(run_exp.get("backlog_item_id") or "")
         if run_bid != item_id_str:
             continue
+        if (run_jrow or {}).get("backlog_item_id") not in (None, "", item_id_str):
+            _discard()
+            return _ownership_conflict(project_id, f"Conflicting ownership of Slurm job {run_jk!r}.")
         run_jst = str((run_jrow or {}).get("state") or "WAITING_SLURM").strip().upper()
         if run_jrow is not None and is_slurm_terminal_state(run_jst) and run_jst not in SLURM_ABORT_STATES and int(run_jrow.get("gpu_released") or 0) == 0:
             # R13-03: Finished scheduler job awaiting `harvest_completed_slurm_experiments` retains single-inflight exclusivity!
@@ -1034,7 +1109,8 @@ def _reconcile_outstanding_slurm_intents(
             run_jid = str((run_jrow or {}).get("slurm_job_id") or "").strip()
             if not run_jid:
                 run_jname = _resolve_persisted_slurm_job_name(project_id, run_eid, jrow=run_jrow, erow=run_exp)
-                rec_st, rec_jid = reconcile_slurm_job_by_name(run_jname)
+                submitted_at = run_jrow["submitted_at"] if run_jrow else run_exp["created_at"]
+                rec_st, rec_jid = _lookup_slurm_job(run_jname, submitted_at, ledger, run_jk)
                 if rec_st == "FOUND" and rec_jid:
                     run_jid = rec_jid
                 elif rec_st == "CONFIRMED_ABSENT":
@@ -1046,6 +1122,9 @@ def _reconcile_outstanding_slurm_intents(
                         epoch_id=str((run_jrow or {}).get("epoch_id") or inc_epoch_id),
                         hold_critique=f"Reconciled missing-ID Slurm experiment `{run_eid}` as absent on cluster.",
                     )
+                    if cl_res.get("ownership_conflict"):
+                        _discard()
+                        return _ownership_conflict(project_id, cl_res["reason"])
                     if cl_res.get("recovered_slurm_job_id"):
                         run_jid = str(cl_res["recovered_slurm_job_id"])
                     else:
@@ -1074,6 +1153,8 @@ def _reconcile_outstanding_slurm_intents(
                 autopilot_work_state="WAITING_SLURM",
                 autopilot_summary=f"Recovered active in-flight Slurm experiment `{run_eid}` (job `{run_jid}`).",
             )
+            if tr_r0.get("ownership_conflict"):
+                return _ownership_conflict(project_id, tr_r0["reason"])
             if tr_r0.get("stale_ignored"):
                 return _reload_after_concurrent(run_eid)
             return {"project_id": project_id, "work_state": "WAITING_SLURM", "exp_id": run_eid, "slurm_job_id": run_jid, "promoted": False}
@@ -1083,13 +1164,17 @@ def _reconcile_outstanding_slurm_intents(
             continue
         act_jst = str(act_jrow.get("state") or "").strip().upper()
         if act_jst in SLURM_ACTIVE_STATES and act_jkey not in exps_by_jkey:
-            act_eid = act_jkey.split(":", 1)[1] if ":" in act_jkey else act_jkey
+            act_eid = act_jkey.removeprefix(f"{project_id}:")
             act_unlinked = exps_by_id.get(act_eid)
             act_owner = str(act_jrow.get("backlog_item_id") or "").strip()
             if act_unlinked is not None:
                 e_owner = str(act_unlinked.get("backlog_item_id") or "").strip()
                 if e_owner and e_owner != item_id_str:
                     continue
+                bound = str(act_unlinked.get("slurm_job_key") or "").strip()
+                if (bound and bound != act_jkey) or (act_owner and act_owner != item_id_str):
+                    _discard()
+                    return _ownership_conflict(project_id, f"Conflicting ownership of active Slurm job `{act_jkey}`.")
             elif act_owner and act_owner != item_id_str:
                 continue
             elif not act_owner and len(cand_exp_items) != 1:
@@ -1103,7 +1188,7 @@ def _reconcile_outstanding_slurm_intents(
             act_jid = str(act_jrow.get("slurm_job_id") or "").strip()
             act_jname = _resolve_persisted_slurm_job_name(project_id, act_eid, jrow=act_jrow, erow=act_unlinked)
             if not act_jid:
-                rec_st, rec_jid = reconcile_slurm_job_by_name(act_jname)
+                rec_st, rec_jid = _lookup_slurm_job(act_jname, act_jrow["submitted_at"], ledger, act_jkey)
                 if rec_st == "FOUND" and rec_jid:
                     act_jid = rec_jid
                 elif rec_st == "CONFIRMED_ABSENT":
@@ -1114,6 +1199,9 @@ def _reconcile_outstanding_slurm_intents(
                         script_path=str(act_jrow.get("script_path") or ""),
                         epoch_id=str(act_jrow.get("epoch_id") or inc_epoch_id),
                     )
+                    if cl_act.get("ownership_conflict"):
+                        _discard()
+                        return _ownership_conflict(project_id, cl_act["reason"])
                     if cl_act.get("recovered_slurm_job_id"):
                         act_jid = str(cl_act["recovered_slurm_job_id"])
                     else:
@@ -1146,6 +1234,8 @@ def _reconcile_outstanding_slurm_intents(
                 autopilot_work_state="WAITING_SLURM",
                 autopilot_summary=f"Recovered orphaned active Slurm job `{act_jid}` (`{act_jkey}`).",
             )
+            if tr_a0.get("ownership_conflict"):
+                return _ownership_conflict(project_id, tr_a0["reason"])
             if tr_a0.get("stale_ignored"):
                 return _reload_after_concurrent(act_eid)
             return {"project_id": project_id, "work_state": "WAITING_SLURM", "exp_id": act_eid, "slurm_job_id": act_jid, "promoted": False}
@@ -1159,7 +1249,7 @@ def _reconcile_outstanding_slurm_intents(
         old_st = str(old_exp.get("status") or "").strip().upper()
         old_exp_id = str(old_exp["exp_id"])
         raw_old_jkey = str(old_exp.get("slurm_job_key") or "").strip()
-        eff_old_jkey = raw_old_jkey or f"{project_id}:{old_exp_id}"
+        eff_old_jkey = raw_old_jkey or _default_job_key(project_id, old_exp_id)
         if eff_old_jkey in reconciled_jkeys:
             continue
         old_jrow = jobs_map.get(eff_old_jkey) or {}
@@ -1177,7 +1267,10 @@ def _reconcile_outstanding_slurm_intents(
         except json.JSONDecodeError:
             old_m = {}
         old_jname = _resolve_persisted_slurm_job_name(project_id, old_exp_id, jrow=old_jrow, erow=old_exp)
-        r_state, r_jid = reconcile_slurm_job_by_name(old_jname)
+        r_state, r_jid = _probe_slurm_submission(
+            ledger, project_id, eff_old_jkey, old_jname, accounting_grace_sec,
+            old_jrow.get("submitted_at", old_exp["created_at"]),
+        )
         if r_state == "FOUND" and r_jid:
             is_cur_item = old_bid == item_id_str
             if is_cur_item:
@@ -1196,6 +1289,8 @@ def _reconcile_outstanding_slurm_intents(
                 autopilot_work_state="WAITING_SLURM" if is_cur_item else "",
                 autopilot_summary=f"Reconciled Slurm experiment `{old_exp_id}` (job `{r_jid}`).",
             )
+            if tr_f.get("ownership_conflict") and is_cur_item:
+                return _ownership_conflict(project_id, tr_f["reason"])
             if tr_f.get("stale_ignored") and is_cur_item:
                 return _reload_after_concurrent(old_exp_id)
             if is_cur_item:
@@ -1206,15 +1301,19 @@ def _reconcile_outstanding_slurm_intents(
                 project_id,
                 job_key=eff_old_jkey,
                 exp_id=old_exp_id,
+                ensure_job_script_path=str(old_jrow.get("script_path") or (trial_dir / f"{old_exp_id}.sbatch")),
                 new_job_state="SUBMISSION_UNCERTAIN",
                 new_exp_status="SUBMISSION_UNCERTAIN",
                 release_gpu_hours=0.0,
             )
+            if tr_u.get("ownership_conflict") and old_bid == item_id_str:
+                _discard()
+                return _ownership_conflict(project_id, tr_u["reason"])
             if tr_u.get("stale_ignored") and old_bid == item_id_str:
                 return _reload_after_concurrent(old_exp_id, lease_active=bool(tr_u.get("lease_active")))
             if old_bid == item_id_str:
                 _discard()
-                u_msg = f"Prior Slurm submission `{old_exp_id}` remains unconfirmed while scheduler probes are unavailable; holding without duplicate GPU charge or local fallback."
+                u_msg = f"Prior Slurm submission `{old_exp_id}` remains unconfirmed by the scheduler; holding without duplicate GPU charge or local fallback."
                 upd_u = ledger.record_backlog_attempt(item_id_str, resolved=False, hold_critique=u_msg, count_attempt=False)
                 if upd_u.get("stale_ignored"):
                     return _reload_after_concurrent(old_exp_id)
@@ -1228,6 +1327,9 @@ def _reconcile_outstanding_slurm_intents(
             new_job_state="SUBMISSION_ABORTED",
             new_exp_status="SUBMISSION_ABORTED",
         )
+        if ab_res.get("ownership_conflict") and old_bid == item_id_str:
+            _discard()
+            return _ownership_conflict(project_id, ab_res["reason"])
         if ab_res.get("stale_ignored") and old_bid == item_id_str:
             return _reload_after_concurrent(old_exp_id, lease_active=bool(ab_res.get("lease_active")))
 
@@ -1237,7 +1339,7 @@ def _reconcile_outstanding_slurm_intents(
             continue
         o_cur_st = str(orphan_jrow.get("state") or "").strip().upper()
         if o_cur_st in SLURM_HOLD_STATES and orphan_jkey not in exps_by_jkey:
-            orphan_exp_id = orphan_jkey.split(":", 1)[1] if ":" in orphan_jkey else orphan_jkey
+            orphan_exp_id = orphan_jkey.removeprefix(f"{project_id}:")
             unlinked_exp = exps_by_id.get(orphan_exp_id)
             recorded_owner_bid = str(orphan_jrow.get("backlog_item_id") or "").strip()
             recorded_m_raw = str(orphan_jrow.get("manifest_json") or "").strip()
@@ -1246,7 +1348,7 @@ def _reconcile_outstanding_slurm_intents(
                     return _reload_after_concurrent(orphan_exp_id, lease_active=True)
                 continue
             o_jname = _resolve_persisted_slurm_job_name(project_id, orphan_exp_id, jrow=orphan_jrow, erow=unlinked_exp)
-            o_st, o_jid = reconcile_slurm_job_by_name(o_jname)
+            o_st, o_jid = _probe_slurm_submission(ledger, project_id, orphan_jkey, o_jname, accounting_grace_sec, orphan_jrow["submitted_at"])
             if o_st == "FOUND" and o_jid:
                 if unlinked_exp is not None:
                     try:
@@ -1319,6 +1421,8 @@ def _reconcile_outstanding_slurm_intents(
                     autopilot_work_state="WAITING_SLURM" if is_cur_orphan else "",
                     autopilot_summary=f"Adopted orphaned Slurm job `{o_jid}` (`{orphan_jkey}`).",
                 )
+                if tr_of.get("ownership_conflict") and is_cur_orphan:
+                    return _ownership_conflict(project_id, tr_of["reason"])
                 if tr_of.get("stale_ignored") and is_cur_orphan:
                     return _reload_after_concurrent(orphan_exp_id)
                 if is_cur_orphan:
@@ -1332,6 +1436,9 @@ def _reconcile_outstanding_slurm_intents(
                     new_job_state="SUBMISSION_ABORTED",
                     new_exp_status="SUBMISSION_ABORTED" if unlinked_exp is not None else "",
                 )
+                if ab_orph.get("ownership_conflict") and (not recorded_owner_bid or recorded_owner_bid == item_id_str):
+                    _discard()
+                    return _ownership_conflict(project_id, ab_orph["reason"])
                 if ab_orph.get("stale_ignored") and (not recorded_owner_bid or recorded_owner_bid == item_id_str):
                     return _reload_after_concurrent(orphan_exp_id, lease_active=bool(ab_orph.get("lease_active")))
             else:
@@ -1345,6 +1452,9 @@ def _reconcile_outstanding_slurm_intents(
                 )
                 if recorded_owner_bid and recorded_owner_bid != item_id_str:
                     continue
+                if tr_ou.get("ownership_conflict"):
+                    _discard()
+                    return _ownership_conflict(project_id, tr_ou["reason"])
                 if tr_ou.get("stale_ignored"):
                     return _reload_after_concurrent(orphan_exp_id, lease_active=bool(tr_ou.get("lease_active")))
                 _discard()
@@ -1376,6 +1486,10 @@ def _reconcile_outstanding_slurm_intents(
 
 def poll_project_slurm_jobs(ledger: FoundryLedger, project_id: str) -> dict[str, Any]:
     """Reconcile recorded Slurm jobs via `squeue`/`sacct` without re-submitting active or uncertain jobs."""
+    return _poll_slurm_jobs(ledger, project_id, ClosedLoopBudget())
+
+
+def _poll_slurm_jobs(ledger: FoundryLedger, project_id: str, budget: ClosedLoopBudget) -> dict[str, Any]:
     projects = {p["project_id"]: p for p in ledger.list_projects()}
     proj = projects.get(project_id)
     if not proj:
@@ -1389,6 +1503,7 @@ def poll_project_slurm_jobs(ledger: FoundryLedger, project_id: str) -> dict[str,
     active_cnt = 0
     failed_cnt = 0
     done_cnt = 0
+    unknown = []
     for jb in jobs:
         jkey = str(jb["job_key"])
         jid = str(jb.get("slurm_job_id", "")).strip()
@@ -1396,19 +1511,37 @@ def poll_project_slurm_jobs(ledger: FoundryLedger, project_id: str) -> dict[str,
         if st == "COMPLETED":
             done_cnt += 1
             continue
-        if st in SLURM_ABORT_STATES:
+        if st in SLURM_ABORT_STATES or st == "OUTCOME_UNKNOWN":
             continue
         if is_slurm_terminal_state(st):
             failed_cnt += 1
             continue
-        if not jid and st in SLURM_ACTIVE_STATES:
-            j_eid = jkey.split(":", 1)[1] if ":" in jkey else jkey
+        expired_intent = st in SLURM_HOLD_STATES and time.time() - jb["submitted_at"] >= budget.slurm_outcome_window_sec
+        if not jid and (st in SLURM_ACTIVE_STATES or expired_intent):
+            j_eid = jkey.removeprefix(f"{project_id}:")
             linked_e = exps_by_jk.get(jkey) or exps_by_id.get(j_eid)
+            if linked_e:
+                j_eid = linked_e["exp_id"]
             j_name = _resolve_persisted_slurm_job_name(project_id, j_eid, jrow=jb, erow=linked_e)
-            rec_st, rec_jid = reconcile_slurm_job_by_name(j_name)
+            rec_st, rec_jid = _lookup_slurm_job(j_name, jb["submitted_at"], ledger, jkey)
+            if expired_intent:
+                if rec_st in {"CONFIRMED_ABSENT", "EXCLUDED"}:
+                    result = ledger.transition_slurm_intent_and_release_gpu(
+                        project_id, job_key=jkey, new_job_state="OUTCOME_UNKNOWN", new_exp_status="OUTCOME_UNKNOWN",
+                    )
+                    if not result.get("stale_ignored"):
+                        unknown.append(jkey)
+                # Leave adoption to the intent reconciler, which also binds the backlog item.
+                continue
             if rec_st == "FOUND" and rec_jid:
                 jid = rec_jid
-                ledger.upsert_slurm_job(jkey, project_id, jb["script_path"], "WAITING_SLURM", slurm_job_id=jid)
+                result = ledger.transition_slurm_intent_and_release_gpu(
+                    project_id, job_key=jkey, new_job_state="WAITING_SLURM", new_exp_status="RUNNING",
+                    slurm_job_id=jid, release_gpu_hours=0.0,
+                )
+                if result.get("stale_ignored"):
+                    active_cnt += 1
+                    continue
             elif rec_st == "CONFIRMED_ABSENT":
                 cl_poll = ledger.cleanup_confirmed_absent_missing_id_slurm(
                     project_id,
@@ -1418,20 +1551,25 @@ def poll_project_slurm_jobs(ledger: FoundryLedger, project_id: str) -> dict[str,
                     epoch_id=str(jb.get("epoch_id") or ""),
                     hold_critique=f"Reconciled missing-ID Slurm job `{jkey}` as absent during polling.",
                 )
+                if cl_poll.get("ownership_conflict"):
+                    active_cnt += 1
+                    continue
                 if cl_poll.get("recovered_slurm_job_id"):
                     jid = str(cl_poll["recovered_slurm_job_id"])
                 else:
                     continue
+        accounting_available = False
         if jid and sacct_bin:
             try:
                 pr = subprocess.run(
-                    [sacct_bin, "-j", jid, "--format=JobID,State,ExitCode", "-n", "-P"],
+                    [sacct_bin, "-j", jid, "--format=JobID,State,ExitCode", "-n", "-P", *_accounting_window(jb["submitted_at"])],
                     capture_output=True,
                     text=True,
                     timeout=8,
                     check=False,
                 )
-                if pr.returncode == 0 and pr.stdout.strip():
+                accounting_available = pr.returncode == 0
+                if accounting_available and pr.stdout.strip():
                     first = pr.stdout.strip().splitlines()[0].split("|")
                     raw_state = first[1].split()[0].upper() if len(first) > 1 else ""
                     exit_c = first[2] if len(first) > 2 else ""
@@ -1450,17 +1588,23 @@ def poll_project_slurm_jobs(ledger: FoundryLedger, project_id: str) -> dict[str,
                         continue
             except (OSError, subprocess.SubprocessError):
                 pass
-        elif jid and squeue_bin:
-            try:
-                sq = subprocess.run([squeue_bin, "-j", jid, "-h"], capture_output=True, text=True, timeout=6, check=False)
-                if sq.returncode == 0 and sq.stdout.strip():
-                    active_cnt += 1
-                    continue
-            except (OSError, subprocess.SubprocessError):
-                pass
+        if jid and st in SLURM_ACTIVE_STATES:
+            empty = False
+            if squeue_bin:
+                try:
+                    sq = subprocess.run([squeue_bin, "-j", jid, "-h"], capture_output=True, text=True, timeout=6, check=False)
+                    empty = not sq.stdout.strip() and (sq.returncode == 0 or "invalid job id" in sq.stderr.lower())
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            if ledger._record_slurm_poll_gap(
+                project_id, jkey, jid, queue_empty=empty, accounting_available=accounting_available,
+                window_sec=budget.slurm_outcome_window_sec, min_polls=budget.slurm_missing_queue_polls,
+            ):
+                unknown.append(jid)
+                continue
         if st in SLURM_ACTIVE_STATES:
             active_cnt += 1
-    return {"active_jobs": active_cnt, "failed_jobs": failed_cnt, "completed_jobs": done_cnt}
+    return {"active_jobs": active_cnt, "failed_jobs": failed_cnt, "completed_jobs": done_cnt, "unknown_jobs": unknown}
 
 
 def run_three_vendor_roundtable(
@@ -2063,6 +2207,9 @@ class ClosedLoopBudget:
     parallel_projects: int = 1
     quota_cooldown_sec: float = 120.0
     slurm_adapter: Callable[[SlurmJobSpec, Path, Path, dict[str, Any]], None] | None = None
+    slurm_accounting_grace_sec: float = _SLURM_ACCOUNTING_GRACE_SEC
+    slurm_outcome_window_sec: float = 7 * 86400
+    slurm_missing_queue_polls: int = 3
 
 
 _QUOTA_EXHAUSTION_RE = re.compile(
@@ -2550,6 +2697,12 @@ def harvest_completed_slurm_experiments(
     jobs_by_key = {j["job_key"]: j for j in (proj.get("slurm_jobs") or [])}
     cur_tex = read_combined_worktree_tex(incumbent_worktree)
     harvested: list[dict[str, Any]] = []
+    groups: dict[str, list[dict[str, Any]]] = {}
+
+    def _queue(exp: dict[str, Any], **outcome: Any) -> None:
+        key = exp["slurm_job_key"].strip() or _default_job_key(project_id, exp["exp_id"])
+        bid = exp["backlog_item_id"] or jobs_by_key[key]["backlog_item_id"]
+        groups.setdefault(bid or exp["exp_id"], []).append({"exp_id": exp["exp_id"], **outcome})
 
     def _fail_harvested_exp(
         exp_obj: dict[str, Any],
@@ -2559,11 +2712,9 @@ def harvest_completed_slurm_experiments(
         *,
         infra_only: bool = False,
     ) -> None:
-        src_eid = str(exp_obj.get("exp_id", ""))
         if infra_only:
-            ledger.atomic_harvest_slurm_experiment(
-                exp_id=src_eid,
-                project_id=project_id,
+            _queue(
+                exp_obj,
                 new_exp_status=status_code,
                 result=res_payload,
                 resolved=False,
@@ -2572,9 +2723,8 @@ def harvest_completed_slurm_experiments(
                 override_status="OPEN_RETRY",
             )
         else:
-            ledger.atomic_harvest_slurm_experiment(
-                exp_id=src_eid,
-                project_id=project_id,
+            _queue(
+                exp_obj,
                 new_exp_status=status_code,
                 result=res_payload,
                 resolved=False,
@@ -2598,9 +2748,8 @@ def harvest_completed_slurm_experiments(
             else f"Experiment `{exp_id_str}` completed & passed shuffled recomputation: {res_json_preview}. "
             "Integrate verified metrics into candidate results JSON/tables and prose accurately."
         )
-        harv_res = ledger.atomic_harvest_slurm_experiment(
-            exp_id=exp_id_str,
-            project_id=project_id,
+        _queue(
+            exp_obj,
             new_exp_status=new_st_code,
             result=res_data_obj,
             resolved=True,
@@ -2615,15 +2764,13 @@ def harvest_completed_slurm_experiments(
                 "problem_statement": integ_stmt,
             },
         )
-        if harv_res.get("claimed") and harv_res.get("backlog_applied"):
-            harvested.append({"exp_id": exp_id_str, "status": new_st_code})
 
     for exp in proj.get("experiments") or []:
         if str(exp.get("execution_mode") or "").strip().lower() != "slurm":
             continue
         if int(exp.get("harvested_by_backlog") or 0) != 0:
             continue
-        jkey = str(exp.get("slurm_job_key") or "").strip() or f"{project_id}:{exp['exp_id']}"
+        jkey = str(exp.get("slurm_job_key") or "").strip() or _default_job_key(project_id, exp['exp_id'])
         jb = jobs_by_key.get(jkey)
         if not jb:
             continue
@@ -2639,6 +2786,13 @@ def harvest_completed_slurm_experiments(
             manifest = {}
         out_rel = str(manifest.get("output_json_rel", ""))
         script_rel = str(manifest.get("script_rel", ""))
+
+        if j_state == "OUTCOME_UNKNOWN":
+            _fail_harvested_exp(
+                exp, j_state, f"Slurm job {jb['slurm_job_id']} OUTCOME_UNKNOWN. No queue or accounting record. "
+                "GPU reservation retained.", {"slurm_state": j_state}, infra_only=True,
+            )
+            continue
 
         # Durable replay of an already-finalized experiment whose backlog consumption was interrupted (`R13-04`):
         if is_unconsumed_terminal:
@@ -2750,6 +2904,13 @@ def harvest_completed_slurm_experiments(
                 f"Slurm job failed with `{j_state}` (`exit={ex_c}`); revise resource/script spec.",
                 {"slurm_state": j_state, "exit_code": ex_c},
             )
+    for outcomes in groups.values():
+        # Verified results take precedence. Break ties independently of poll order.
+        outcomes.sort(key=lambda o: (not o["resolved"], not o.get("count_attempt", True), o["exp_id"]))
+        winner = outcomes[0]
+        applied = ledger._harvest_slurm_group(project_id, outcomes[1:], **winner)
+        if applied["backlog_applied"] and winner["resolved"]:
+            harvested.append({"exp_id": winner["exp_id"], "status": winner["new_exp_status"]})
     return harvested
 
 
@@ -4022,7 +4183,7 @@ def execute_single_closed_loop_step(
             continue
         _ex_id = str(_ex["exp_id"])
         _raw_jk = str(_ex.get("slurm_job_key") or "").strip()
-        _eff_jk = _raw_jk or f"{project_id}:{_ex_id}"
+        _eff_jk = _raw_jk or _default_job_key(project_id, _ex_id)
         _jr = _jobs_cur.get(_eff_jk)
         _ex_st = str(_ex.get("status") or "").strip().upper()
         _is_leg_prereg = (
@@ -4038,7 +4199,7 @@ def execute_single_closed_loop_step(
             _rec_jid = str((_jr or {}).get("slurm_job_id") or "").strip()
             if not _rec_jid:
                 _jname = _resolve_persisted_slurm_job_name(project_id, _ex_id, jrow=_jr, erow=_ex)
-                _p_st, _p_jid = reconcile_slurm_job_by_name(_jname)
+                _p_st, _p_jid = _lookup_slurm_job(_jname, _jr["submitted_at"] if _jr else _ex["created_at"], ledger, _eff_jk)
                 if _p_st == "FOUND" and _p_jid:
                     _rec_jid = _p_jid
                 elif _p_st == "CONFIRMED_ABSENT":
@@ -4050,6 +4211,8 @@ def execute_single_closed_loop_step(
                         epoch_id=str((_jr or {}).get("epoch_id") or inc_epoch_id),
                         hold_critique=f"Reconciled missing-ID Slurm experiment `{_ex_id}` as absent on cluster; reset cleanly.",
                     )
+                    if _cl.get("ownership_conflict"):
+                        return _ownership_conflict(project_id, _cl["reason"])
                     if _cl.get("recovered_slurm_job_id"):
                         _rec_jid = str(_cl["recovered_slurm_job_id"])
                     else:
@@ -4070,8 +4233,13 @@ def execute_single_closed_loop_step(
                     in_flight_backlog_item_id=_bid if _bid in _bl_cur else "",
                 )
 
-    slurm_poll = poll_project_slurm_jobs(ledger, project_id)
+    slurm_poll = _poll_slurm_jobs(ledger, project_id, b_cfg)
     harvested = harvest_completed_slurm_experiments(ledger, project_id, inc_wt)
+    if slurm_poll.get("unknown_jobs"):
+        msg = f"Slurm OUTCOME_UNKNOWN for {', '.join(slurm_poll['unknown_jobs'])}. GPU reservation retained."
+        ledger.upsert_autopilot_meta(project_id, work_state="ACTIVE_ITERATING", last_summary=msg)
+        return {"project_id": project_id, "work_state": "ACTIVE_ITERATING", "action": "POLL_SLURM",
+                "promoted": False, "summary": msg}
 
     peers_dir = p_dir / "reviews" / "peers" / "tex_src"
     if not peers_dir.is_dir():
@@ -4088,7 +4256,8 @@ def execute_single_closed_loop_step(
         peers_dir=peers_dir if peers_dir.is_dir() else None,
     )
 
-    # Stall fairness: never halt the entire project while untouched `OPEN` tasks OR pending `[STRATEGY_SWITCH:...]` retries remain!
+    # A configuration failure is not a scientific attempt.
+    revalidate = None
     streak = int(meta.get("no_improve_streak", 0))
     if streak >= b_cfg.max_no_improve_streak:
         cur_proj_bl = ([p for p in ledger.list_projects() if p["project_id"] == project_id][0].get("backlog") or [])
@@ -4103,9 +4272,11 @@ def execute_single_closed_loop_step(
             )
         ]
         if not active_fresh_or_switched:
-            msg = f"Halted after {streak} consecutive non-improving scientific trials with 0 untried or strategy-switched tasks remaining."
-            ledger.upsert_autopilot_meta(project_id, work_state="STALLED_NO_IMPROVEMENT", last_summary=msg)
-            return {"project_id": project_id, "work_state": "STALLED_NO_IMPROVEMENT", "action": "NONE", "promoted": False, "summary": msg}
+            revalidate = next((b for b in cur_proj_bl if b["status"] == "BLOCKED_CONFIG" and not b["attempt_count"]), None)
+            if revalidate is None:
+                msg = f"Halted after {streak} consecutive non-improving scientific trials with 0 untried or strategy-switched tasks remaining."
+                ledger.upsert_autopilot_meta(project_id, work_state="STALLED_NO_IMPROVEMENT", last_summary=msg)
+                return {"project_id": project_id, "work_state": "STALLED_NO_IMPROVEMENT", "action": "NONE", "promoted": False, "summary": msg}
 
     if available_roles_override is not None:
         raw_roles = [str(r).strip().lower() for r in available_roles_override if str(r).strip()]
@@ -4147,7 +4318,10 @@ def execute_single_closed_loop_step(
         ledger.upsert_autopilot_meta(project_id, work_state="BLOCKED_AGENT_CONFIG", last_summary=cfg_msg)
         return {"project_id": project_id, "work_state": "BLOCKED_AGENT_CONFIG", "config_blocked": True, "promoted": False, "summary": cfg_msg}
 
-    item = ledger.next_open_backlog_item(project_id)
+    item = revalidate or ledger.next_open_backlog_item(project_id)
+    if item is None:
+        # Retry validation after a configuration fix without starving other open work.
+        item = next((b for b in _bl_cur.values() if b["status"] == "BLOCKED_CONFIG"), None)
     if item is None:
         if slurm_poll["active_jobs"] > 0:
             act_j = slurm_poll["active_jobs"]
@@ -4239,6 +4413,7 @@ def execute_single_closed_loop_step(
                 trial_dir=inc_wt.parent,
                 fallback_manifest={},
                 git_mgr=None,
+                accounting_grace_sec=b_cfg.slurm_accounting_grace_sec,
             )
             if _pre_rec is not None:
                 return _pre_rec
@@ -5098,6 +5273,8 @@ def _handle_experiment_execution(
             autopilot_work_state="WAITING_SLURM",
             autopilot_summary=summary_text,
         )
+        if acc_res.get("ownership_conflict"):
+            return _ownership_conflict(project_id, acc_res["reason"])
         if acc_res.get("stale_ignored"):
             scancel_bin = shutil.which("scancel")
             if scancel_bin and accepted_jid:
@@ -5133,6 +5310,7 @@ def _handle_experiment_execution(
         trial_dir=trial_dir,
         fallback_manifest=full_manifest,
         git_mgr=git_mgr,
+        accounting_grace_sec=budget.slurm_accounting_grace_sec,
     )
     if rec_early is not None:
         return rec_early
@@ -5159,8 +5337,8 @@ def _handle_experiment_execution(
         return {"project_id": project_id, "work_state": "WAITING_QUOTA_RECOVERY", "infra_deferred": True, "promoted": False, "reason": nsb_msg, "backlog_status": upd_nsb["status"]}
 
     if exec_mode == "slurm" and gpus >= 0 and sbatch_bin and budget.allow_sbatch:
-        job_key = f"{project_id}:{exp_id}"
-        slurm_job_name = f"fdry-{project_id[:16]}-{exp_id[-6:]}"
+        job_key = _default_job_key(project_id, exp_id)
+        slurm_job_name = _resolve_persisted_slurm_job_name(project_id, exp_id)
         full_manifest = {**full_manifest, "slurm_job_name": slurm_job_name}
         slurm_spec = SlurmJobSpec(
             job_name=slurm_job_name,
@@ -5173,16 +5351,31 @@ def _handle_experiment_execution(
             mode="exploratory",
         )
         slurm_spec.log_dir.mkdir(parents=True, exist_ok=True)
-        if budget.slurm_adapter is not None:
-            budget.slurm_adapter(slurm_spec, script_fp, out_fp, full_manifest)
-        slurm_job_name = str(slurm_spec.job_name).strip() or slurm_job_name
-        full_manifest = {**full_manifest, "slurm_job_name": slurm_job_name}
-        check_gpu_budget(slurm_spec, profile)
-        sbatch_txt = render_sbatch_script(slurm_spec, profile)
+        try:
+            if budget.slurm_adapter is not None:
+                budget.slurm_adapter(slurm_spec, script_fp, out_fp, full_manifest)
+            check_gpu_budget(slurm_spec, profile)
+            sbatch_txt = render_sbatch_script(slurm_spec, profile)
+        except ValueError as exc:
+            git_mgr.discard_reset()
+            reason = f"Slurm configuration error: {exc}"
+            upd = ledger.record_backlog_attempt(
+                item_id_str, resolved=False, hold_critique=reason, count_attempt=False, override_status="BLOCKED_CONFIG",
+            )
+            if upd.get("stale_ignored"):
+                return _return_after_concurrent_transition()
+            ledger.upsert_autopilot_meta(project_id, work_state="BLOCKED_SLURM_CONFIG", last_summary=reason)
+            return {"project_id": project_id, "work_state": "BLOCKED_SLURM_CONFIG", "config_blocked": True,
+                    "promoted": False, "reason": reason, "backlog_status": upd["status"]}
         sbatch_fp = trial_dir / f"{exp_id}.sbatch"
         sbatch_fp.write_text(sbatch_txt, encoding="utf-8", newline="\n")
 
-        proj_gpu_hrs = float(gpus) * hours
+        slurm_job_name = slurm_spec.job_name
+        effective_hours = _walltime_seconds(
+            min(slurm_spec.hours, profile.slurm.default_job_hours), profile.slurm.max_walltime_hours,
+        ) / 3600
+        full_manifest = {**full_manifest, "slurm_job_name": slurm_job_name, "gpus": slurm_spec.gpus, "hours": effective_hours}
+        proj_gpu_hrs = float(slurm_spec.gpus) * effective_hours
         try:
             b_gpu = ledger.reserve_and_record_slurm_intent(
                 project_id=project_id,
@@ -5202,6 +5395,9 @@ def _handle_experiment_execution(
         except Exception:
             git_mgr.discard_reset()
             raise
+        if b_gpu.get("ownership_conflict"):
+            git_mgr.discard_reset()
+            return _ownership_conflict(project_id, b_gpu["reason"])
         if b_gpu.get("concurrent_inflight"):
             return _return_after_concurrent_transition(str(b_gpu.get("existing_exp_id") or ""))
         if not b_gpu["allowed"]:
@@ -5224,44 +5420,30 @@ def _handle_experiment_execution(
         try:
             sub_p = subprocess.run([sbatch_bin, "--parsable", str(sbatch_fp)], capture_output=True, text=True, timeout=15, check=False)
         except (subprocess.TimeoutExpired, OSError) as exc:
+            failure = str(exc)
+        else:
+            if sub_p.returncode == 0 and sub_p.stdout.strip():
+                jid = sub_p.stdout.strip().split(";")[0].strip()
+                return _finalize_accepted_slurm_job(jid, claim_tok, f"Submitted Slurm experiment `{exp_id}` (job `{jid}`).")
+            rejected = sub_p.returncode > 0 and _SBATCH_REJECTION.fullmatch(sub_p.stderr.strip())
+            failure = None if rejected else (sub_p.stderr[:300] or f"exit {sub_p.returncode} without a job ID")
+        if failure is not None:
             git_mgr.discard_reset()
-            if isinstance(exc, subprocess.TimeoutExpired):
-                r_st, r_jid = reconcile_slurm_job_by_name(slurm_spec.job_name)
-                if r_st == "FOUND" and r_jid:
-                    return _finalize_accepted_slurm_job(r_jid, claim_tok, f"Reconciled Slurm experiment `{exp_id}` (job `{r_jid}`).")
-                if r_st == "UNCERTAIN":
-                    tr_exc = ledger.transition_slurm_intent_and_release_gpu(
-                        project_id,
-                        job_key=job_key,
-                        exp_id=exp_id,
-                        new_job_state="SUBMISSION_UNCERTAIN",
-                        new_exp_status="SUBMISSION_UNCERTAIN",
-                        release_gpu_hours=0.0,
-                        claim_token=claim_tok,
-                    )
-                else:
-                    tr_exc = ledger.transition_slurm_intent_and_release_gpu(
-                        project_id,
-                        job_key=job_key,
-                        exp_id=exp_id,
-                        new_job_state="SUBMISSION_ABORTED",
-                        new_exp_status="SUBMISSION_ABORTED",
-                        release_gpu_hours=proj_gpu_hrs,
-                        claim_token=claim_tok,
-                    )
-            else:
-                tr_exc = ledger.transition_slurm_intent_and_release_gpu(
-                    project_id,
-                    job_key=job_key,
-                    exp_id=exp_id,
-                    new_job_state="SUBMISSION_ABORTED",
-                    new_exp_status="SUBMISSION_ABORTED",
-                    release_gpu_hours=proj_gpu_hrs,
-                    claim_token=claim_tok,
-                )
+            r_st, r_jid = _probe_slurm_submission(
+                ledger, project_id, job_key, slurm_job_name, budget.slurm_accounting_grace_sec, b_gpu["submitted_at"],
+            )
+            if r_st == "FOUND" and r_jid:
+                return _finalize_accepted_slurm_job(r_jid, claim_tok, f"Reconciled Slurm experiment `{exp_id}` (job `{r_jid}`).")
+            state = "SUBMISSION_UNCERTAIN"
+            tr_exc = ledger.transition_slurm_intent_and_release_gpu(
+                project_id, job_key=job_key, exp_id=exp_id, new_job_state=state, new_exp_status=state,
+                release_gpu_hours=0.0, claim_token=claim_tok,
+            )
+            if tr_exc.get("ownership_conflict"):
+                return _ownership_conflict(project_id, tr_exc["reason"])
             if tr_exc.get("stale_ignored"):
                 return _return_after_concurrent_transition(exp_id)
-            defer_s = f"`sbatch` controller unreachable/timed out ({exc}); deferred with 0 scientific attempts charged."
+            defer_s = f"`sbatch` outcome uncertain ({failure}). Deferred with 0 scientific attempts charged."
             upd = ledger.record_backlog_attempt(item_id_str, resolved=False, hold_critique=defer_s, count_attempt=False)
             if upd.get("stale_ignored"):
                 return _return_after_concurrent_transition(exp_id)
@@ -5274,32 +5456,6 @@ def _handle_experiment_execution(
                 "reason": defer_s,
                 "backlog_status": upd["status"],
             }
-        if sub_p.returncode == 0 and sub_p.stdout.strip():
-            jid = sub_p.stdout.strip().split(";")[0].strip()
-            return _finalize_accepted_slurm_job(jid, claim_tok, f"Submitted Slurm experiment `{exp_id}` (job `{jid}`).")
-        if sub_p.returncode == 0 and not sub_p.stdout.strip():
-            git_mgr.discard_reset()
-            r_st0, r_jid0 = reconcile_slurm_job_by_name(slurm_spec.job_name)
-            if r_st0 == "FOUND" and r_jid0:
-                return _finalize_accepted_slurm_job(r_jid0, claim_tok, f"Reconciled Slurm experiment `{exp_id}` (job `{r_jid0}`).")
-            if r_st0 == "UNCERTAIN":
-                tr_s0 = ledger.transition_slurm_intent_and_release_gpu(
-                    project_id,
-                    job_key=job_key,
-                    exp_id=exp_id,
-                    new_job_state="SUBMISSION_UNCERTAIN",
-                    new_exp_status="SUBMISSION_UNCERTAIN",
-                    release_gpu_hours=0.0,
-                    claim_token=claim_tok,
-                )
-                if tr_s0.get("stale_ignored"):
-                    return _return_after_concurrent_transition(exp_id)
-                defer_s0 = "`sbatch` exited 0 with empty stdout and scheduler confirmation is unavailable; holding without duplicate submission."
-                upd0 = ledger.record_backlog_attempt(item_id_str, resolved=False, hold_critique=defer_s0, count_attempt=False)
-                if upd0.get("stale_ignored"):
-                    return _return_after_concurrent_transition(exp_id)
-                ledger.upsert_autopilot_meta(project_id, work_state="WAITING_QUOTA_RECOVERY", last_summary=defer_s0)
-                return {"project_id": project_id, "work_state": "WAITING_QUOTA_RECOVERY", "infra_deferred": True, "promoted": False, "reason": defer_s0, "backlog_status": upd0["status"]}
         tr_sf = ledger.transition_slurm_intent_and_release_gpu(
             project_id,
             job_key=job_key,
@@ -5310,6 +5466,8 @@ def _handle_experiment_execution(
             claim_token=claim_tok,
         )
         git_mgr.discard_reset()
+        if tr_sf.get("ownership_conflict"):
+            return _ownership_conflict(project_id, tr_sf["reason"])
         if tr_sf.get("stale_ignored"):
             return _return_after_concurrent_transition(exp_id)
         upd = _record_scientific_failure_with_autonomous_recovery(
@@ -5676,7 +5834,9 @@ def run_continuous_autonomous_team(
             new_st = step_res.get("work_state", "")
             if new_st == "ACTIVE_ITERATING":
                 active_progressed += 1
-            elif new_st == "WAITING_SLURM":
+            elif new_st == "BLOCKED_SLURM_CONFIG" and ledger.next_open_backlog_item(step_res["project_id"]):
+                active_progressed += 1
+            elif new_st in {"WAITING_SLURM", "BLOCKED_SLURM_CONFIG"}:
                 waiting_slurm += 1
             elif new_st == "WAITING_QUOTA_RECOVERY":
                 waiting_quota += 1

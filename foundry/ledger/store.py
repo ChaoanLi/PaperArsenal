@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import json
 import math
@@ -52,15 +53,34 @@ SLURM_FAILURE_RECOVERY_EXP_STATES: frozenset[str] = frozenset(
 )
 
 
+def _canon_id(value: str | None) -> str:
+    return str(value).strip() if value is not None else ""
+
+
+def _default_job_key(project_id: str, exp_id: str) -> str:
+    return f"{project_id}:{exp_id}" if exp_id else ""
+
+
+def _budget_addition(amount: float) -> float:
+    if not math.isfinite(amount) or amount < 0:
+        raise ValueError("Budget additions must be finite and non-negative.")
+    return amount
+
+
+def _canon_enum(value: str | None, *, lower: bool = False) -> str:
+    token = _canon_id(value)
+    return token.lower() if lower else token.upper()
+
+
 def is_slurm_terminal_state(state: str) -> bool:
     """Any non-empty job state outside `SLURM_HOLD_STATES` and `SLURM_ACTIVE_STATES` is finalized/terminal."""
-    st = str(state or "").strip().upper()
+    st = _canon_enum(state)
     return bool(st) and (st not in SLURM_HOLD_STATES) and (st not in SLURM_ACTIVE_STATES)
 
 
 def is_slurm_experiment_terminal_state(status: str) -> bool:
     """Return True iff a Slurm `preregistered_experiments.status` is terminal (excluding pre-run `'PREREGISTERED'`, `R15-02`)."""
-    st = str(status or "").strip().upper()
+    st = _canon_enum(status)
     if not st or st == "PREREGISTERED":
         return False
     return (st not in SLURM_HOLD_STATES) and (st not in SLURM_ACTIVE_STATES)
@@ -141,9 +161,9 @@ def slurm_job_has_scheduler_acceptance(jrow: Any) -> bool:
     d = dict(jrow) if not isinstance(jrow, dict) else jrow
     if int(d.get("gpu_released") or 0) != 0:
         return False
-    if str(d.get("slurm_job_id") or "").strip():
+    if _canon_id(d.get("slurm_job_id")):
         return True
-    jst = str(d.get("state") or "").strip().upper()
+    jst = _canon_enum(d.get("state"))
     return bool(jst) and (jst not in SLURM_HOLD_STATES) and (jst not in SLURM_ABORT_STATES)
 
 
@@ -168,17 +188,22 @@ class FoundryLedger:
         conn.execute("PRAGMA foreign_keys=ON;")
         return conn
 
+    def _project_ref(self, project_id: str) -> str:
+        """An exact legacy registration takes precedence over a stripped input."""
+        clean = _canon_id(project_id)
+        if clean != project_id:
+            with closing(self._connect()) as conn:
+                if conn.execute("SELECT 1 FROM projects WHERE project_id = ?", (project_id,)).fetchone():
+                    return project_id
+        return clean
+
     def _init_schema(self) -> None:
         conn = self._connect()
         try:
-            had_existing_pe = (
-                conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='preregistered_experiments'"
-                ).fetchone()
-                is not None
-            )
             conn.executescript(
                 """
+                BEGIN IMMEDIATE;
+
                 CREATE TABLE IF NOT EXISTS schema_meta (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -314,6 +339,15 @@ class FoundryLedger:
                     FOREIGN KEY(project_id) REFERENCES projects(project_id)
                 );
 
+                CREATE TABLE IF NOT EXISTS promotion_receipts (
+                    project_id TEXT NOT NULL,
+                    epoch_id TEXT NOT NULL,
+                    request_sha256 TEXT NOT NULL,
+                    outcome_json TEXT NOT NULL,
+                    PRIMARY KEY(project_id, epoch_id),
+                    FOREIGN KEY(project_id, epoch_id) REFERENCES candidate_epochs(project_id, epoch_id)
+                );
+
                 CREATE TABLE IF NOT EXISTS seen_content_hashes (
                     project_id TEXT NOT NULL,
                     content_sha256 TEXT NOT NULL,
@@ -366,9 +400,6 @@ class FoundryLedger:
                 );
                 """
             )
-            # R15-01: Execute ALL `ALTER TABLE` additions, historical backfills, and `schema_version='5'` advancement
-            # inside ONE single atomic `BEGIN IMMEDIATE ... COMMIT` transaction so an interrupted migration rolls back completely!
-            conn.execute("BEGIN IMMEDIATE")
             try:
                 ver_row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
                 prev_schema_ver = str(ver_row["value"] or "").strip() if ver_row is not None else ""
@@ -399,6 +430,10 @@ class FoundryLedger:
                     conn.execute("ALTER TABLE slurm_jobs ADD COLUMN dispatch_token TEXT NOT NULL DEFAULT '';")
                 if "dispatch_lease_until" not in sj_cols:
                     conn.execute("ALTER TABLE slurm_jobs ADD COLUMN dispatch_lease_until REAL NOT NULL DEFAULT 0.0;")
+                if "first_absent_at" not in sj_cols:
+                    conn.execute("ALTER TABLE slurm_jobs ADD COLUMN first_absent_at REAL")
+                if "queue_misses" not in sj_cols:
+                    conn.execute("ALTER TABLE slurm_jobs ADD COLUMN queue_misses INTEGER NOT NULL DEFAULT 0")
                 if "gpu_provenance_recorded" not in sj_cols:
                     conn.execute("ALTER TABLE slurm_jobs ADD COLUMN gpu_provenance_recorded INTEGER NOT NULL DEFAULT 0;")
                 pe_cols = {r["name"] for r in conn.execute("PRAGMA table_info(preregistered_experiments)").fetchall()}
@@ -413,9 +448,24 @@ class FoundryLedger:
                     conn.execute("ALTER TABLE preregistered_experiments ADD COLUMN local_lease_until REAL NOT NULL DEFAULT 0.0;")
                 if "local_owner_pid" not in pe_cols:
                     conn.execute("ALTER TABLE preregistered_experiments ADD COLUMN local_owner_pid INTEGER NOT NULL DEFAULT 0;")
-                needs_v5_backfill = bool(added_harvested_col or (had_existing_pe and prev_schema_ver != "5"))
+                version = int(prev_schema_ver or 0)
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS experiments_by_job "
+                    "ON preregistered_experiments(slurm_job_key, execution_mode, project_id)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS experiments_by_item "
+                    "ON preregistered_experiments(project_id, backlog_item_id, execution_mode, status)"
+                )
+                conn.execute("CREATE INDEX IF NOT EXISTS jobs_by_scheduler_id ON slurm_jobs(slurm_job_id)")
+                conn.execute("CREATE INDEX IF NOT EXISTS jobs_by_item ON slurm_jobs(project_id, backlog_item_id)")
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS experiments_by_state ON preregistered_experiments(execution_mode, status)"
+                )
+                needs_v5_backfill = added_harvested_col or version < 5
                 self._heal_and_migrate_legacy_experiments(conn, backfill_legacy_consumed=needs_v5_backfill)
-                conn.execute("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '5');")
+                if version < 6:
+                    conn.execute("INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '6')")
                 conn.execute("COMMIT")
             except Exception:
                 try:
@@ -441,9 +491,9 @@ class FoundryLedger:
         attempt_count: int,
     ) -> bool:
         """Verify strict persisted resolution ownership before restoring an `INTEGRATE_EXPERIMENT_RESULTS` follow-up (`R15-03`/`R16-03`)."""
-        p_ep = str(persisted_job_ep or "").strip()
-        c_ep = str(caller_ep or "").strip()
-        r_ep = str(cur_res_ep or "").strip()
+        p_ep = _canon_id(persisted_job_ep)
+        c_ep = _canon_id(caller_ep)
+        r_ep = _canon_id(cur_res_ep)
         if c_ep and c_ep != p_ep:
             # R16-03: Caller-supplied epoch can never substitute for or contradict a missing/different persisted scheduler epoch!
             return False
@@ -470,8 +520,7 @@ class FoundryLedger:
         )
         return other_j_cnt == 0
 
-    @classmethod
-    def _heal_and_migrate_legacy_experiments(cls, conn: sqlite3.Connection, *, backfill_legacy_consumed: bool) -> None:
+    def _heal_and_migrate_legacy_experiments(self, conn: sqlite3.Connection, *, backfill_legacy_consumed: bool) -> None:
         """Heal legacy `PREREGISTERED` Slurm rows (`R14-02`), recover abandoned `RUNNING_LOCAL` claims (`R15-05`), & backfill `v4` history (`R14-01`/`R15-01`)."""
         now = time.time()
         # 0. R15-05: Recover any abandoned `RUNNING_LOCAL` claims (expired lease or dead PID) on ledger initialization!
@@ -479,7 +528,7 @@ class FoundryLedger:
             """
             SELECT exp_id, project_id, local_lease_until, local_owner_pid
             FROM preregistered_experiments
-            WHERE LOWER(TRIM(execution_mode)) = 'local_cpu' AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'
+            WHERE execution_mode = 'local_cpu' AND status = 'RUNNING_LOCAL'
             """
         ).fetchall()
         for lr in loc_rows:
@@ -488,7 +537,7 @@ class FoundryLedger:
                     """
                     UPDATE preregistered_experiments
                     SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ?
-                    WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'
+                    WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'
                     """,
                     (now, str(lr["exp_id"]), str(lr["project_id"])),
                 )
@@ -496,26 +545,23 @@ class FoundryLedger:
         # 1. R14-02: Heal any Slurm `PREREGISTERED` row whose matching `slurm_jobs` row proves scheduler acceptance!
         prereg_rows = conn.execute(
             """
-            SELECT exp_id, project_id, backlog_item_id, slurm_job_key
+            SELECT exp_id, project_id
             FROM preregistered_experiments
-            WHERE LOWER(TRIM(execution_mode)) = 'slurm' AND UPPER(TRIM(status)) = 'PREREGISTERED' AND harvested_by_backlog = 0
+            WHERE execution_mode = 'slurm' AND status = 'PREREGISTERED' AND harvested_by_backlog = 0
             """
         ).fetchall()
         for pr_r in prereg_rows:
             pid = str(pr_r["project_id"])
             eid = str(pr_r["exp_id"])
-            bid = str(pr_r["backlog_item_id"] or "").strip()
-            eff_jk = str(pr_r["slurm_job_key"] or "").strip() or f"{pid}:{eid}"
-            jr = conn.execute(
-                "SELECT job_key, state, slurm_job_id, gpu_released, backlog_item_id FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
-                (eff_jk, pid),
-            ).fetchone()
-            if slurm_job_has_scheduler_acceptance(jr):
+            _, jr, bid, _, conflict = self._validate_slurm_owners(conn, pid, eid, "")
+            if not conflict and slurm_job_has_scheduler_acceptance(jr):
+                eff_jk = jr["job_key"]
                 conn.execute(
-                    "UPDATE preregistered_experiments SET status = 'RUNNING', slurm_job_key = ?, updated_at = ? WHERE exp_id = ? AND project_id = ?",
-                    (eff_jk, now, eid, pid),
+                    """UPDATE preregistered_experiments SET status = 'RUNNING', slurm_job_key = ?,
+                       backlog_item_id = ?, updated_at = ? WHERE exp_id = ? AND project_id = ?""",
+                    (eff_jk, bid, now, eid, pid),
                 )
-                if bid and not str(jr["backlog_item_id"] or "").strip():
+                if bid and not jr["backlog_item_id"]:
                     conn.execute(
                         "UPDATE slurm_jobs SET backlog_item_id = ?, updated_at = ? WHERE job_key = ? AND project_id = ?",
                         (bid, now, eff_jk, pid),
@@ -525,7 +571,7 @@ class FoundryLedger:
                         """
                         UPDATE research_backlog
                         SET status = 'IN_FLIGHT_SLURM', updated_at = ?
-                        WHERE item_id = ? AND project_id = ? AND UPPER(TRIM(status)) IN ('OPEN', 'OPEN_RETRY')
+                        WHERE item_id = ? AND project_id = ? AND status IN ('OPEN', 'OPEN_RETRY')
                         """,
                         (now, bid, pid),
                     )
@@ -539,19 +585,19 @@ class FoundryLedger:
             latest_by_item: dict[tuple[str, str], str] = {}
             has_live_by_item: set[tuple[str, str]] = set()
             for r in sorted(all_pe, key=lambda x: (float(x["updated_at"] or 0.0), float(x["created_at"] or 0.0), int(x["rowid"]))):
-                k_item = (str(r["project_id"]), str(r["backlog_item_id"] or "").strip())
-                if str(r["execution_mode"] or "").strip().lower() == "slurm":
+                k_item = (str(r["project_id"]), r["backlog_item_id"])
+                if r["execution_mode"] == "slurm":
                     latest_by_item[k_item] = str(r["exp_id"])
-                    st_u = str(r["status"] or "").strip().upper()
+                    st_u = r["status"]
                     if st_u in (SLURM_HOLD_STATES | SLURM_ACTIVE_STATES):
                         has_live_by_item.add(k_item)
 
             for r in all_pe:
                 eid = str(r["exp_id"])
                 pid = str(r["project_id"])
-                bid = str(r["backlog_item_id"] or "").strip()
-                emode = str(r["execution_mode"] or "").strip().lower()
-                est = str(r["status"] or "").strip().upper()
+                bid = r["backlog_item_id"]
+                emode = r["execution_mode"]
+                est = r["status"]
                 if emode != "slurm":
                     if est not in ("", "PREREGISTERED", "RUNNING_LOCAL"):
                         conn.execute("UPDATE preregistered_experiments SET harvested_by_backlog = 1 WHERE exp_id = ?", (eid,))
@@ -561,19 +607,11 @@ class FoundryLedger:
                 if est in SLURM_ABORT_STATES:
                     conn.execute("UPDATE preregistered_experiments SET harvested_by_backlog = 1 WHERE exp_id = ?", (eid,))
                     continue
-                bl_r = (
-                    conn.execute(
-                        "SELECT status, resolution_epoch_id, attempt_count, updated_at FROM research_backlog WHERE item_id = ? AND project_id = ?",
-                        (bid, pid),
-                    ).fetchone()
-                    if bid
-                    else None
-                )
-                bl_st = str(bl_r["status"] or "").strip().upper() if bl_r is not None else ""
+                _, jr, bid, bl_r, conflict = self._validate_slurm_owners(conn, pid, eid, "")
+                if conflict or not bl_r:
+                    continue
+                bl_st = bl_r["status"]
                 if est in ("COMPLETED_VERIFIED", "NULL_OR_NEGATIVE_VERIFIED"):
-                    if bl_r is None:
-                        conn.execute("UPDATE preregistered_experiments SET harvested_by_backlog = 1 WHERE exp_id = ?", (eid,))
-                        continue
                     if bl_st == "IN_FLIGHT_SLURM":
                         continue
                     integ_r = conn.execute(
@@ -581,14 +619,10 @@ class FoundryLedger:
                         (pid, eid),
                     ).fetchone()
                     if bl_st == "RESOLVED" and integ_r is None:
-                        eff_jk = str(r["slurm_job_key"] or "").strip() or f"{pid}:{eid}"
-                        jr = conn.execute(
-                            "SELECT epoch_id FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
-                            (eff_jk, pid),
-                        ).fetchone()
-                        jb_ep = str(jr["epoch_id"] or "").strip() if jr is not None else ""
-                        bl_ep = str(bl_r["resolution_epoch_id"] or "").strip()
-                        if cls._resolution_epoch_owned_by_experiment(
+                        eff_jk = r["slurm_job_key"] or _default_job_key(pid, eid)
+                        jb_ep = jr["epoch_id"] if jr is not None else ""
+                        bl_ep = bl_r["resolution_epoch_id"]
+                        if self._resolution_epoch_owned_by_experiment(
                             conn,
                             project_id=pid,
                             item_id=bid,
@@ -604,8 +638,7 @@ class FoundryLedger:
                     continue
                 k_item = (pid, bid)
                 is_interrupted_inflight = (
-                    bl_r is not None
-                    and bl_st == "IN_FLIGHT_SLURM"
+                    bl_st == "IN_FLIGHT_SLURM"
                     and k_item not in has_live_by_item
                     and latest_by_item.get(k_item) == eid
                     and float(r["updated_at"] or 0.0) >= float(bl_r["updated_at"] or 0.0) - 1e-6
@@ -638,6 +671,7 @@ class FoundryLedger:
 
     def append_event(self, project_id: str, event_type: str, payload: dict[str, Any]) -> str:
         """Append a cryptographically hash-chained event inside an atomic `BEGIN IMMEDIATE` write lock."""
+        project_id = self._project_ref(project_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -743,6 +777,10 @@ class FoundryLedger:
         workspace_dir: Path,
         stage: str = "stage1_charter_killtest",
     ) -> None:
+        project_id = self._project_ref(project_id)
+        playbook = _canon_id(playbook)
+        entry_mode = _canon_enum(entry_mode, lower=True)
+        stage = _canon_enum(stage, lower=True)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -785,12 +823,16 @@ class FoundryLedger:
         metrics: dict[str, Any] | None = None,
     ) -> None:
         """Record active tournament hypothesis or silently bury failed routes in the Graveyard."""
+        project_id = self._project_ref(project_id)
+        hypothesis_id = _canon_id(hypothesis_id)
+        playbook = _canon_id(playbook)
+        status = _canon_enum(status, lower=True)
         now = time.time()
         m_json = json.dumps(metrics or {}, sort_keys=True, ensure_ascii=False)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            conn.execute(
+            updated = conn.execute(
                 """
                 INSERT INTO hypotheses
                 (hypothesis_id, project_id, playbook, summary, status, failure_reason, metrics_json, updated_at)
@@ -802,9 +844,12 @@ class FoundryLedger:
                     failure_reason = excluded.failure_reason,
                     metrics_json = excluded.metrics_json,
                     updated_at = excluded.updated_at
+                WHERE hypotheses.project_id = excluded.project_id
                 """,
                 (hypothesis_id, project_id, playbook, summary, status, failure_reason, m_json, now),
             )
+            if not updated.rowcount:
+                raise ValueError(f"Hypothesis {hypothesis_id!r} belongs to another project.")
             conn.execute("COMMIT")
         finally:
             conn.close()
@@ -817,6 +862,7 @@ class FoundryLedger:
 
     def register_sealed_holdout(self, project_id: str, holdout_bytes_or_path: bytes | Path) -> str:
         """Immutably lock test-set SHA-256 at project start (refuses resetting `opened_count`!)."""
+        project_id = self._project_ref(project_id)
         if isinstance(holdout_bytes_or_path, Path):
             digest = hashlib.sha256(holdout_bytes_or_path.read_bytes()).hexdigest()
         else:
@@ -864,6 +910,8 @@ class FoundryLedger:
         allow_static_guard: bool = False,
     ) -> None:
         """Atomically allow at most ONE final evaluation on the sealed holdout after blind audit passes."""
+        project_id = self._project_ref(project_id)
+        hypothesis_id = _canon_id(hypothesis_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -935,6 +983,9 @@ class FoundryLedger:
         is_authenticated_cli: bool = False,
     ) -> str:
         """Immutably seal Phase-1 blind technical/math audit bound to `(project_id, hypothesis_id, evidence_sha)`."""
+        project_id = self._project_ref(project_id)
+        hypothesis_id = _canon_id(hypothesis_id)
+        verdict = _canon_enum(verdict)
         ev_sha = hashlib.sha256(raw_evidence_bytes).hexdigest()
         bind_sha = hashlib.sha256(f"{project_id}|{hypothesis_id}|{auditor_model}|{ev_sha}".encode("utf-8")).hexdigest()
         seal_id = f"seal-{bind_sha[:14]}"
@@ -954,7 +1005,7 @@ class FoundryLedger:
                     auditor_model,
                     1 if is_authenticated_cli else 0,
                     ev_sha,
-                    verdict.upper(),
+                    verdict,
                     json.dumps(findings, ensure_ascii=False),
                     time.time(),
                 ),
@@ -977,13 +1028,14 @@ class FoundryLedger:
                 "hypothesis_id": hypothesis_id,
                 "auditor_model": auditor_model,
                 "authenticated_cli": is_authenticated_cli,
-                "verdict": verdict.upper(),
+                "verdict": verdict,
             },
         )
         return seal_id
 
     def queue_directive(self, project_id: str, message: str) -> int:
         """Queue a non-disruptive PI steering note/idea for the next safe stage checkpoint."""
+        project_id = self._project_ref(project_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1002,6 +1054,7 @@ class FoundryLedger:
 
     def consume_queued_directives(self, project_id: str, stage_name: str) -> list[dict[str, Any]]:
         """Atomically consume queued PI directives at a safe stage boundary with persisted execution receipts."""
+        project_id = self._project_ref(project_id)
         now = time.time()
         consumed: list[dict[str, Any]] = []
         conn = self._connect()
@@ -1034,6 +1087,9 @@ class FoundryLedger:
         return consumed
 
     def update_project_stage(self, project_id: str, new_stage: str, status: str = "active") -> None:
+        project_id = self._project_ref(project_id)
+        new_stage = _canon_enum(new_stage, lower=True)
+        status = _canon_enum(status, lower=True)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1051,6 +1107,7 @@ class FoundryLedger:
 
     def count_portfolio_trials(self, project_id: str) -> dict[str, Any]:
         """Return total Stage-3 hypothesis trials `M` (surviving + graveyard) and Holm-Bonferroni alpha multiplier."""
+        project_id = self._project_ref(project_id)
         conn = self._connect()
         try:
             rows = conn.execute(
@@ -1141,6 +1198,7 @@ class FoundryLedger:
         latest_epoch_id: str | None = None,
         last_summary: str | None = None,
     ) -> None:
+        project_id = self._project_ref(project_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1166,11 +1224,11 @@ class FoundryLedger:
                 """,
                 (
                     project_id,
-                    scope if scope is not None else prev.get("scope", "full"),
-                    empirical_design if empirical_design is not None else prev.get("empirical_design", "auto"),
-                    work_state if work_state is not None else prev.get("work_state", "IDLE"),
+                    _canon_enum(scope, lower=True) if scope is not None else prev.get("scope", "full"),
+                    _canon_enum(empirical_design, lower=True) if empirical_design is not None else prev.get("empirical_design", "auto"),
+                    _canon_enum(work_state) if work_state is not None else prev.get("work_state", "IDLE"),
                     baseline_tree_sha256 if baseline_tree_sha256 is not None else prev.get("baseline_tree_sha256", ""),
-                    latest_epoch_id if latest_epoch_id is not None else prev.get("latest_epoch_id", ""),
+                    _canon_id(latest_epoch_id) if latest_epoch_id is not None else prev.get("latest_epoch_id", ""),
                     now,
                     last_summary if last_summary is not None else prev.get("last_summary", ""),
                 ),
@@ -1189,6 +1247,9 @@ class FoundryLedger:
         evidence_sha256: str = "",
         artifact_path: str = "",
     ) -> None:
+        project_id = self._project_ref(project_id)
+        item_id = _canon_id(item_id)
+        status = _canon_enum(status)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1226,21 +1287,27 @@ class FoundryLedger:
         manifest_json: str | None = None,
         allow_terminal_overwrite: bool = False,
     ) -> None:
+        project_id = self._project_ref(project_id)
+        job_key = _canon_id(job_key)
+        slurm_job_id = _canon_id(slurm_job_id)
+        epoch_id = _canon_id(epoch_id)
+        state = _canon_enum(state)
         now = time.time()
-        new_st_norm = str(state or "").strip().upper()
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
-                "SELECT state, submitted_at, slurm_job_id, reserved_gpu_hours, backlog_item_id, manifest_json FROM slurm_jobs WHERE job_key = ?",
+                "SELECT project_id, state, submitted_at, slurm_job_id, reserved_gpu_hours, backlog_item_id, manifest_json FROM slurm_jobs WHERE job_key = ?",
                 (job_key,),
             ).fetchone()
+            if existing and existing["project_id"] != project_id:
+                raise ValueError(f"Job {job_key!r} belongs to another project.")
             if existing is not None and not allow_terminal_overwrite:
-                cur_st_norm = str(existing["state"] or "").strip().upper()
-                if is_slurm_terminal_state(cur_st_norm) and new_st_norm != cur_st_norm:
+                cur_st_norm = existing["state"]
+                if is_slurm_terminal_state(cur_st_norm) and state != cur_st_norm:
                     conn.execute("COMMIT")
                     return
-                if (cur_st_norm in SLURM_ACTIVE_STATES) and (new_st_norm in SLURM_HOLD_STATES):
+                if (cur_st_norm in SLURM_ACTIVE_STATES) and (state in SLURM_HOLD_STATES):
                     conn.execute("COMMIT")
                     return
             sub_at = float(existing["submitted_at"]) if existing else now
@@ -1250,7 +1317,7 @@ class FoundryLedger:
                 if reserved_gpu_hours is not None
                 else (float(existing["reserved_gpu_hours"] or 0.0) if existing else 0.0)
             )
-            b_id = backlog_item_id if backlog_item_id is not None else (str(existing["backlog_item_id"] or "") if existing else "")
+            b_id = _canon_id(backlog_item_id) if backlog_item_id is not None else (str(existing["backlog_item_id"] or "") if existing else "")
             m_js = manifest_json if manifest_json is not None else (str(existing["manifest_json"] or "") if existing else "")
             conn.execute(
                 """
@@ -1259,6 +1326,7 @@ class FoundryLedger:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(job_key) DO UPDATE SET
                     slurm_job_id = excluded.slurm_job_id,
+                    queue_misses = 0,
                     state = excluded.state,
                     exit_code = excluded.exit_code,
                     reserved_gpu_hours = excluded.reserved_gpu_hours,
@@ -1282,6 +1350,10 @@ class FoundryLedger:
         worktree_dir: str,
     ) -> dict[str, str]:
         """Atomically initialize `epoch_000_v0` as the project's incumbent candidate if none exists yet."""
+        project_id = self._project_ref(project_id)
+        seed_epoch_id = _canon_id(seed_epoch_id)
+        if not seed_epoch_id:
+            raise ValueError("seed_epoch_id must be non-empty.")
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1301,14 +1373,24 @@ class FoundryLedger:
                     "incumbent_content_sha256": str(row["incumbent_content_sha256"]),
                     "worktree_dir": str(cur_ep["worktree_dir"]) if cur_ep else worktree_dir,
                 }
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO candidate_epochs
-                (project_id, epoch_id, parent_epoch_id, content_sha256, worktree_dir, verdict, verdict_reason, created_at)
-                VALUES (?, ?, '', ?, ?, 'SEED', 'Initial v0 baseline seed', ?)
-                """,
-                (project_id, seed_epoch_id, seed_content_sha256, worktree_dir, now),
-            )
+            seed = conn.execute(
+                "SELECT verdict, content_sha256, worktree_dir FROM candidate_epochs WHERE project_id = ? AND epoch_id = ?",
+                (project_id, seed_epoch_id),
+            ).fetchone()
+            if seed:
+                if seed["verdict"] != "SEED":
+                    raise RuntimeError(f"Seed epoch conflict: `{seed_epoch_id}` is an existing {seed['verdict']} trial.")
+                seed_content_sha256 = seed["content_sha256"]
+                worktree_dir = seed["worktree_dir"]
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO candidate_epochs
+                    (project_id, epoch_id, parent_epoch_id, content_sha256, worktree_dir, verdict, verdict_reason, created_at)
+                    VALUES (?, ?, '', ?, ?, 'SEED', 'Initial v0 baseline seed', ?)
+                    """,
+                    (project_id, seed_epoch_id, seed_content_sha256, worktree_dir, now),
+                )
             conn.execute(
                 """
                 INSERT OR IGNORE INTO seen_content_hashes
@@ -1341,6 +1423,48 @@ class FoundryLedger:
             conn.close()
 
 
+    @staticmethod
+    def _promotion_replay(
+        conn: sqlite3.Connection, project_id: str, epoch_id: str, meta: sqlite3.Row | None,
+        *, local: bool, request: tuple[Any, ...],
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Return the original response only for the same request, before rechecking mutable state."""
+        encoded = json.dumps((local, request), sort_keys=True, ensure_ascii=False)
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        prior = conn.execute(
+            """SELECT r.request_sha256, r.outcome_json FROM candidate_epochs AS c
+               LEFT JOIN promotion_receipts AS r USING (project_id, epoch_id)
+               WHERE c.project_id = ? AND c.epoch_id = ?""",
+            (project_id, epoch_id),
+        ).fetchone()
+        if prior is None:
+            return digest, None
+        if prior["request_sha256"] == digest:
+            return digest, json.loads(prior["outcome_json"])
+        # Seeds and legacy epochs without a verifiable request are immutable too.
+        conflict = {
+            "promoted": False, "fenced_out": True, "verdict": "FENCED_OUT",
+            "reason": f"Candidate epoch `{epoch_id}` already exists.",
+            "incumbent_epoch_id": meta["incumbent_epoch_id"] if meta else "",
+        }
+        if local:
+            conflict.update(finalized=False, stale_ignored=True)
+        else:
+            conflict.update(
+                promotions_count=meta["promotions_count"] if meta else 0,
+                no_improve_streak=meta["no_improve_streak"] if meta else 0,
+            )
+        return digest, conflict
+
+    @staticmethod
+    def _record_promotion_receipt(
+        conn: sqlite3.Connection, project_id: str, epoch_id: str, digest: str, outcome: dict[str, Any],
+    ) -> None:
+        conn.execute(
+            "INSERT INTO promotion_receipts (project_id, epoch_id, request_sha256, outcome_json) VALUES (?, ?, ?, ?)",
+            (project_id, epoch_id, digest, json.dumps(outcome, sort_keys=True, ensure_ascii=False)),
+        )
+
     def cas_promote_or_rollback_trial(
         self,
         *,
@@ -1359,6 +1483,13 @@ class FoundryLedger:
         resolve_backlog_on_promote: bool = False,
     ) -> dict[str, Any]:
         """Atomically promote `trial_epoch_id` (plus event & optional backlog resolution) in ONE `BEGIN IMMEDIATE` transaction (`R18-02`)."""
+        project_id = self._project_ref(project_id)
+        trial_epoch_id = _canon_id(trial_epoch_id)
+        if not trial_epoch_id:
+            raise ValueError("trial_epoch_id must be non-empty.")
+        expected_parent_epoch_id = _canon_id(expected_parent_epoch_id)
+        action_type = _canon_enum(action_type)
+        verdict = _canon_enum(verdict)
         conn = self._connect()
         resolved_backlog: dict[str, Any] | None = None
         try:
@@ -1377,14 +1508,22 @@ class FoundryLedger:
             final_reason = reason
             fenced_out = False
             eff_count_streak = count_against_streak
-            req_bid_cas = str(backlog_item_id or "").strip()
+            req_bid_cas = _canon_id(backlog_item_id)
             bl_r_pre = None
+            digest, replay = self._promotion_replay(
+                conn, project_id, trial_epoch_id, meta, local=False,
+                request=(expected_parent_epoch_id, trial_content_sha256, worktree_dir, req_bid_cas,
+                         action_type, author_model, promote, verdict, reason, count_against_streak,
+                         resolve_backlog_on_promote),
+            )
+            if replay is not None:
+                conn.execute("COMMIT")
+                return replay
 
-            if meta is None:
-                # R20-01: never promote against a missing incumbent pointer row.
+            if not cur_inc:
                 final_promote = False
                 final_verdict = "FENCED_OUT"
-                final_reason = "Project has no autopilot metadata row (incumbent never seeded); promotion fenced out."
+                final_reason = "Project incumbent has not been seeded; promotion fenced out."
                 fenced_out = True
                 eff_count_streak = False
 
@@ -1398,7 +1537,7 @@ class FoundryLedger:
                     if req_bid_cas
                     else None
                 )
-                pre_bl_st = str(bl_r_pre["status"] or "").strip().upper() if bl_r_pre is not None else ""
+                pre_bl_st = bl_r_pre["status"] if bl_r_pre is not None else ""
                 if (
                     not req_bid_cas
                     or bl_r_pre is None
@@ -1414,7 +1553,7 @@ class FoundryLedger:
                         resolved_backlog = {**dict(bl_r_pre), "stale_ignored": True}
 
             if final_promote:
-                if cur_inc and cur_inc != expected_parent_epoch_id:
+                if cur_inc != expected_parent_epoch_id:
                     final_promote = False
                     final_verdict = "STALE_BASE"
                     final_reason = f"Stale base: incumbent advanced from `{expected_parent_epoch_id}` to `{cur_inc}`; rebase required."
@@ -1430,7 +1569,7 @@ class FoundryLedger:
 
             conn.execute(
                 """
-                INSERT OR REPLACE INTO candidate_epochs
+                INSERT INTO candidate_epochs
                 (project_id, epoch_id, parent_epoch_id, content_sha256, worktree_dir, backlog_item_id, action_type, author_model, verdict, verdict_reason, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -1440,7 +1579,7 @@ class FoundryLedger:
                     expected_parent_epoch_id,
                     trial_content_sha256,
                     worktree_dir,
-                    req_bid_cas or backlog_item_id,
+                    req_bid_cas,
                     action_type,
                     author_model,
                     "PROMOTED" if final_promote else final_verdict,
@@ -1499,13 +1638,26 @@ class FoundryLedger:
                 payload={
                     "epoch_id": trial_epoch_id,
                     "parent_epoch_id": expected_parent_epoch_id,
-                    "backlog_item_id": req_bid_cas or backlog_item_id,
+                    "backlog_item_id": req_bid_cas,
                     "verdict": "PROMOTED" if final_promote else final_verdict,
                     "reason": final_reason,
                 },
                 ts=now,
             )
+            out_res: dict[str, Any] = {
+                "promoted": final_promote,
+                "fenced_out": fenced_out,
+                "verdict": "PROMOTED" if final_promote else final_verdict,
+                "reason": final_reason,
+                "incumbent_epoch_id": trial_epoch_id if final_promote else cur_inc,
+                "promotions_count": promos,
+                "no_improve_streak": streak,
+            }
+            if resolved_backlog is not None:
+                out_res["resolved_backlog"] = resolved_backlog
+            self._record_promotion_receipt(conn, project_id, trial_epoch_id, digest, out_res)
             conn.execute("COMMIT")
+            return out_res
         except Exception:
             try:
                 conn.execute("ROLLBACK")
@@ -1514,19 +1666,6 @@ class FoundryLedger:
             raise
         finally:
             conn.close()
-
-        out_res: dict[str, Any] = {
-            "promoted": final_promote,
-            "fenced_out": fenced_out,
-            "verdict": "PROMOTED" if final_promote else final_verdict,
-            "reason": final_reason,
-            "incumbent_epoch_id": trial_epoch_id if final_promote else cur_inc,
-            "promotions_count": promos,
-            "no_improve_streak": streak,
-        }
-        if resolved_backlog is not None:
-            out_res["resolved_backlog"] = resolved_backlog
-        return out_res
 
     def reserve_project_budget(
         self,
@@ -1538,15 +1677,25 @@ class FoundryLedger:
         max_gpu_hours: float = 48.0,
     ) -> dict[str, Any]:
         """Transactionally reserve `agent_calls` and `gpu_hours` BEFORE execution to prevent async double-spending."""
+        project_id = self._project_ref(project_id)
+        _budget_addition(add_agent_calls)
+        _budget_addition(add_gpu_hours)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                """INSERT INTO project_autopilot_meta (project_id, last_heartbeat_at) VALUES (?, ?)
+                   ON CONFLICT(project_id) DO NOTHING""",
+                (project_id, time.time()),
+            )
             row = conn.execute(
                 "SELECT agent_calls_used, gpu_hours_reserved FROM project_autopilot_meta WHERE project_id = ?",
                 (project_id,),
             ).fetchone()
-            cur_calls = int(row["agent_calls_used"]) if row else 0
-            cur_gpu = float(row["gpu_hours_reserved"]) if row else 0.0
+            if row is None:
+                raise RuntimeError(f"Missing budget metadata for `{project_id}`.")
+            cur_calls = int(row["agent_calls_used"])
+            cur_gpu = float(row["gpu_hours_reserved"])
             if (cur_calls + add_agent_calls) > max_agent_calls:
                 conn.execute("ROLLBACK")
                 return {
@@ -1563,7 +1712,7 @@ class FoundryLedger:
                     "agent_calls_used": cur_calls,
                     "gpu_hours_reserved": cur_gpu,
                 }
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE project_autopilot_meta
                 SET agent_calls_used = ?, gpu_hours_reserved = ?, last_heartbeat_at = ?
@@ -1571,12 +1720,18 @@ class FoundryLedger:
                 """,
                 (cur_calls + add_agent_calls, cur_gpu + add_gpu_hours, time.time(), project_id),
             )
+            if updated.rowcount != 1:
+                raise RuntimeError(f"Project budget update affected {updated.rowcount} rows for `{project_id}`.")
             conn.execute("COMMIT")
             return {
                 "allowed": True,
                 "agent_calls_used": cur_calls + add_agent_calls,
                 "gpu_hours_reserved": round(cur_gpu + add_gpu_hours, 4),
             }
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -1589,6 +1744,7 @@ class FoundryLedger:
         release_gpu_hours: float = 0.0,
     ) -> dict[str, Any]:
         """Release undispatched `agent_calls` or aborted/unaccepted `gpu_hours` reservations atomically."""
+        project_id = self._project_ref(project_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -1614,6 +1770,86 @@ class FoundryLedger:
             conn.close()
 
 
+    @staticmethod
+    def _slurm_binding(
+        conn: sqlite3.Connection, project_id: str, exp_id: str, job_key: str,
+    ) -> tuple[sqlite3.Row | None, sqlite3.Row | None, str]:
+        """Resolve explicit and default bindings by indexed keys under the write lock."""
+        inferred = not exp_id
+        if inferred:
+            linked = conn.execute(
+                """SELECT * FROM preregistered_experiments
+                   WHERE slurm_job_key = ? AND project_id = ? AND execution_mode = 'slurm' LIMIT 2""",
+                (job_key, project_id),
+            ).fetchall() if job_key else []
+            if len(linked) > 1:
+                return None, None, f"Ambiguous experiment ownership of Slurm job `{job_key}`."
+            exp = linked[0] if linked else None
+            if exp is None and job_key.startswith(f"{project_id}:"):
+                exp = conn.execute(
+                    """SELECT * FROM preregistered_experiments
+                       WHERE exp_id = ? AND project_id = ? AND execution_mode = 'slurm'""",
+                    (job_key[len(project_id) + 1:], project_id),
+                ).fetchone()
+            exp_id = exp["exp_id"] if exp else ""
+        else:
+            exp = conn.execute("SELECT * FROM preregistered_experiments WHERE exp_id = ?", (exp_id,)).fetchone()
+
+        bound = exp["slurm_job_key"] if exp else ""
+        default = _default_job_key(project_id, exp_id)
+        key = job_key or bound or default
+        job = conn.execute("SELECT * FROM slurm_jobs WHERE job_key = ?", (key,)).fetchone() if key else None
+        if bound and bound != key:
+            return exp, job, f"Experiment `{exp_id}` is already bound to job key `{bound}`, not `{key}`."
+        if default and default != key and conn.execute(
+            "SELECT 1 FROM slurm_jobs WHERE job_key = ?", (default,),
+        ).fetchone():
+            return exp, job, f"Default Slurm job `{default}` already exists for `{exp_id}`; refusing alternate `{key}`."
+        # Inference is project-scoped. Explicit claims must also reject keys
+        # already bound to a Slurm experiment in another project.
+        if not inferred and key:
+            other = conn.execute(
+                """SELECT exp_id FROM preregistered_experiments INDEXED BY experiments_by_job
+                   WHERE slurm_job_key = ? AND execution_mode = 'slurm' AND exp_id != ? LIMIT 1""",
+                (key, exp_id),
+            ).fetchone()
+            if other:
+                return exp, job, f"Slurm job key `{key}` is already owned by experiment `{other['exp_id']}`."
+        # A default binding has no stored job key. Probe the experiment PK
+        # instead of concatenating columns across the experiment history.
+        if key != default and key.startswith(f"{project_id}:"):
+            other = conn.execute(
+                """SELECT exp_id FROM preregistered_experiments
+                   WHERE exp_id = ? AND project_id = ? AND execution_mode = 'slurm' AND slurm_job_key = ''""",
+                (key[len(project_id) + 1:], project_id),
+            ).fetchone()
+            if other:
+                return exp, job, f"Slurm job key `{key}` is the default for experiment `{other['exp_id']}`."
+        return exp, job, ""
+
+    @classmethod
+    def _validate_slurm_owners(
+        cls, conn: sqlite3.Connection, project_id: str, exp_id: str, job_key: str, *requested_items: str,
+    ) -> tuple[sqlite3.Row | None, sqlite3.Row | None, str, sqlite3.Row | None, str]:
+        """Require one experiment, job and backlog owner across persisted and requested links."""
+        exp, job, conflict = cls._slurm_binding(conn, project_id, exp_id, job_key)
+        owners = {row["backlog_item_id"] for row in (exp, job) if row}
+        owners.update(requested_items)
+        owners.discard("")
+        bid = next(iter(owners), "")
+        backlog = conn.execute(
+            "SELECT * FROM research_backlog WHERE item_id = ? AND project_id = ?",
+            (bid, project_id),
+        ).fetchone() if bid else None
+        if (
+            (exp and (exp["project_id"] != project_id or exp["execution_mode"] != "slurm"))
+            or (job and job["project_id"] != project_id)
+            or len(owners) > 1
+            or (bid and backlog is None)
+        ):
+            conflict = conflict or f"Conflicting or missing ownership for Slurm job `{job_key or exp_id}`."
+        return exp, job, bid, backlog, conflict
+
     def reserve_and_record_slurm_intent(
         self,
         *,
@@ -1632,11 +1868,14 @@ class FoundryLedger:
         dispatch_lease_sec: float = 0.0,
     ) -> dict[str, Any]:
         """Atomically and idempotently reserve GPU budget and persist linked `slurm_jobs` + `preregistered_experiments` `INTENT_RECORDED` rows."""
-        gpu_req = max(0.0, float(add_gpu_hours))
+        project_id = self._project_ref(project_id)
+        base_epoch_id = _canon_id(base_epoch_id)
+        epoch_id = _canon_id(epoch_id)
+        gpu_req = _budget_addition(float(add_gpu_hours))
         lease_dur = max(0.0, float(dispatch_lease_sec))
-        req_bid = str(backlog_item_id or "").strip()
-        req_jkey = str(job_key or "").strip()
-        req_eid = str(exp_id or "").strip()
+        req_bid = _canon_id(backlog_item_id)
+        req_jkey = _canon_id(job_key)
+        req_eid = _canon_id(exp_id)
         m_json = json.dumps(manifest, sort_keys=True, ensure_ascii=False)
         m_sha = hashlib.sha256(m_json.encode("utf-8")).hexdigest()
         conn = self._connect()
@@ -1647,15 +1886,25 @@ class FoundryLedger:
                 "SELECT agent_calls_used, gpu_hours_reserved FROM project_autopilot_meta WHERE project_id = ?",
                 (project_id,),
             ).fetchone()
+            cur_calls = int(row["agent_calls_used"]) if row else 0
+            cur_gpu = float(row["gpu_hours_reserved"]) if row else 0.0
+            existing_exp, existing_job, conflict = self._slurm_binding(conn, project_id, req_eid, req_jkey)
+            if conflict:
+                conn.execute("ROLLBACK")
+                return {
+                    "allowed": False,
+                    "ownership_conflict": True,
+                    "terminal_rejected": True,
+                    "exclusive_claim": False,
+                    "reason": conflict,
+                    "agent_calls_used": cur_calls,
+                    "gpu_hours_reserved": round(cur_gpu, 4),
+                }
             if row is None:
                 conn.execute(
                     "INSERT INTO project_autopilot_meta (project_id, last_heartbeat_at) VALUES (?, ?)",
                     (project_id, now),
                 )
-                cur_calls, cur_gpu = 0, 0.0
-            else:
-                cur_calls = int(row["agent_calls_used"])
-                cur_gpu = float(row["gpu_hours_reserved"])
 
             if not req_jkey or not req_eid:
                 conn.execute("COMMIT")
@@ -1669,10 +1918,6 @@ class FoundryLedger:
                     "gpu_hours_reserved": round(cur_gpu, 4),
                 }
 
-            existing_exp = conn.execute(
-                "SELECT exp_id, project_id, execution_mode, status, manifest_sha256, slurm_job_key, backlog_item_id, gpu_hours_charged FROM preregistered_experiments WHERE TRIM(exp_id) = ?",
-                (req_eid,),
-            ).fetchone()
             if existing_exp is not None:
                 if str(existing_exp["manifest_sha256"]) != m_sha:
                     conn.execute("ROLLBACK")
@@ -1688,7 +1933,7 @@ class FoundryLedger:
                         "agent_calls_used": cur_calls,
                         "gpu_hours_reserved": round(cur_gpu, 4),
                     }
-                ex_exp_mode = str(existing_exp["execution_mode"] or "").strip().lower()
+                ex_exp_mode = existing_exp["execution_mode"]
                 if ex_exp_mode != "slurm":
                     conn.execute("COMMIT")
                     return {
@@ -1701,65 +1946,6 @@ class FoundryLedger:
                         "gpu_hours_reserved": round(cur_gpu, 4),
                     }
 
-            persisted_exp_jkey = str(existing_exp["slurm_job_key"] or "").strip() if existing_exp is not None else ""
-            if persisted_exp_jkey and persisted_exp_jkey != req_jkey:
-                conn.execute("COMMIT")
-                return {
-                    "allowed": False,
-                    "ownership_conflict": True,
-                    "terminal_rejected": True,
-                    "exclusive_claim": False,
-                    "reason": f"Experiment `{req_eid}` is already bound to job key `{persisted_exp_jkey}`, not `{req_jkey}`.",
-                    "agent_calls_used": cur_calls,
-                    "gpu_hours_reserved": round(cur_gpu, 4),
-                }
-            default_exp_jkey = f"{project_id}:{req_eid}"
-            existing_job = conn.execute(
-                "SELECT job_key, project_id, state, submitted_at, slurm_job_id, reserved_gpu_hours, gpu_released, gpu_provenance_recorded, backlog_item_id, dispatch_token, dispatch_lease_until FROM slurm_jobs WHERE TRIM(job_key) = ?",
-                (req_jkey,),
-            ).fetchone()
-            # R19-02/R20-02: Unconditionally reject alternate `req_jkey` whenever ANY `slurm_jobs` row already exists at `default_exp_jkey`!
-            if default_exp_jkey != req_jkey:
-                alt_def_job = conn.execute(
-                    "SELECT job_key FROM slurm_jobs WHERE TRIM(job_key) = ?",
-                    (default_exp_jkey,),
-                ).fetchone()
-                if alt_def_job is not None:
-                    conn.execute("COMMIT")
-                    return {
-                        "allowed": False,
-                        "ownership_conflict": True,
-                        "terminal_rejected": True,
-                        "exclusive_claim": False,
-                        "reason": f"Default Slurm job `{default_exp_jkey}` already exists for `{req_eid}`; refusing alternate `{req_jkey}`.",
-                        "agent_calls_used": cur_calls,
-                        "gpu_hours_reserved": round(cur_gpu, 4),
-                    }
-            # R19-02: Block BOTH explicit (`TRIM(slurm_job_key) = ?`) AND implicit (`TRIM(slurm_job_key) = ''` -> `project_id:exp_id`) job-key ownership by any other experiment!
-            other_exp_on_job = conn.execute(
-                """
-                SELECT exp_id FROM preregistered_experiments
-                WHERE LOWER(TRIM(execution_mode)) = 'slurm'
-                  AND TRIM(exp_id) != ?
-                  AND (
-                      TRIM(slurm_job_key) = ?
-                      OR (TRIM(slurm_job_key) = '' AND (project_id || ':' || TRIM(exp_id)) = ?)
-                  )
-                LIMIT 1
-                """,
-                (req_eid, req_jkey, req_jkey),
-            ).fetchone()
-            if other_exp_on_job is not None:
-                conn.execute("COMMIT")
-                return {
-                    "allowed": False,
-                    "ownership_conflict": True,
-                    "terminal_rejected": True,
-                    "exclusive_claim": False,
-                    "reason": f"Slurm job key `{req_jkey}` is already owned by experiment `{other_exp_on_job['exp_id']}`.",
-                    "agent_calls_used": cur_calls,
-                    "gpu_hours_reserved": round(cur_gpu, 4),
-                }
             if existing_job is not None and str(existing_job["project_id"] or "") != project_id:
                 conn.execute("COMMIT")
                 return {
@@ -1773,8 +1959,8 @@ class FoundryLedger:
                 }
 
             # R17-05 & R18-05: Strict reciprocal ownership & backlog-existence validation!
-            exp_bid = str(existing_exp["backlog_item_id"] or "").strip() if existing_exp is not None else ""
-            job_bid = str(existing_job["backlog_item_id"] or "").strip() if existing_job is not None else ""
+            exp_bid = existing_exp["backlog_item_id"] if existing_exp is not None else ""
+            job_bid = existing_job["backlog_item_id"] if existing_job is not None else ""
             if exp_bid and job_bid and exp_bid != job_bid:
                 conn.execute("COMMIT")
                 return {
@@ -1825,7 +2011,7 @@ class FoundryLedger:
                     "agent_calls_used": cur_calls,
                     "gpu_hours_reserved": round(cur_gpu, 4),
                 }
-            bl_st = str(bl_row["status"] or "").strip().upper()
+            bl_st = bl_row["status"]
             if bl_st in FINALIZED_BACKLOG_STATES:
                 conn.execute("COMMIT")
                 return {
@@ -1841,8 +2027,8 @@ class FoundryLedger:
             loc_rows = conn.execute(
                 """
                 SELECT exp_id, local_lease_until, local_owner_pid FROM preregistered_experiments
-                WHERE project_id = ? AND (backlog_item_id = ? OR TRIM(backlog_item_id) = '')
-                  AND LOWER(TRIM(execution_mode)) = 'local_cpu' AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'
+                WHERE project_id = ? AND (backlog_item_id = ? OR backlog_item_id = '')
+                  AND execution_mode = 'local_cpu' AND status = 'RUNNING_LOCAL'
                 """,
                 (project_id, eff_owner_bid),
             ).fetchall()
@@ -1852,7 +2038,7 @@ class FoundryLedger:
                         """
                         UPDATE preregistered_experiments
                         SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ?
-                        WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'
+                        WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'
                         """,
                         (now, str(loc_r["exp_id"]), project_id),
                     )
@@ -1871,8 +2057,8 @@ class FoundryLedger:
                     }
 
             if existing_job is not None or existing_exp is not None:
-                ex_j_st = str(existing_job["state"] or "").strip().upper() if existing_job is not None else ""
-                ex_e_st = str(existing_exp["status"] or "").strip().upper() if existing_exp is not None else ""
+                ex_j_st = existing_job["state"] if existing_job is not None else ""
+                ex_e_st = existing_exp["status"] if existing_exp is not None else ""
                 if (
                     is_slurm_terminal_state(ex_j_st)
                     or is_slurm_experiment_terminal_state(ex_e_st)
@@ -1911,14 +2097,13 @@ class FoundryLedger:
                         conn.execute(
                             """
                             UPDATE slurm_jobs
-                            SET backlog_item_id = CASE WHEN TRIM(backlog_item_id) = '' THEN ? ELSE backlog_item_id END,
+                            SET backlog_item_id = ?,
                                 manifest_json = CASE WHEN manifest_json = '' THEN ? ELSE manifest_json END,
                                 updated_at = ?
                             WHERE job_key = ?
                             """,
-                            (eff_owner_bid, m_json, now, str(existing_job["job_key"])),
+                            (eff_owner_bid, m_json, now, req_jkey),
                         )
-                    eff_persisted_jkey = str(existing_job["job_key"]).strip() if existing_job is not None else req_jkey
                     if existing_exp is None:
                         ex_j_prov = int(existing_job["gpu_provenance_recorded"] or 0) != 0 if existing_job is not None else False
                         ex_j_resv = float(existing_job["reserved_gpu_hours"] or 0.0) if existing_job is not None else 0.0
@@ -1930,7 +2115,7 @@ class FoundryLedger:
                              execution_mode, slurm_job_key, status, result_json, gpu_hours_charged, created_at, updated_at)
                             VALUES (?, ?, ?, ?, ?, ?, 'slurm', ?, 'INTENT_RECORDED', '{}', ?, ?, ?)
                             """,
-                            (req_eid, project_id, eff_owner_bid, base_epoch_id, m_sha, m_json, eff_persisted_jkey, rep_charged, now, now),
+                            (req_eid, project_id, eff_owner_bid, base_epoch_id, m_sha, m_json, req_jkey, rep_charged, now, now),
                         )
                     else:
                         ex_j_prov2 = int(existing_job["gpu_provenance_recorded"] or 0) != 0 if existing_job is not None else False
@@ -1939,13 +2124,12 @@ class FoundryLedger:
                         conn.execute(
                             """
                             UPDATE preregistered_experiments
-                            SET backlog_item_id = CASE WHEN TRIM(backlog_item_id) = '' THEN ? ELSE backlog_item_id END,
-                                slurm_job_key = CASE WHEN TRIM(slurm_job_key) = '' THEN ? ELSE slurm_job_key END,
+                            SET backlog_item_id = ?, slurm_job_key = ?,
                                 gpu_hours_charged = CASE WHEN gpu_hours_charged < 0.0 AND ? THEN ? ELSE gpu_hours_charged END,
                                 updated_at = ?
                             WHERE exp_id = ?
                             """,
-                            (eff_owner_bid, eff_persisted_jkey, has_j_prov, max(0.0, ex_j_resv2), now, str(existing_exp["exp_id"])),
+                            (eff_owner_bid, req_jkey, has_j_prov, max(0.0, ex_j_resv2), now, req_eid),
                         )
                     already_act = bool((ex_j_st in SLURM_ACTIVE_STATES) or (ex_e_st in SLURM_ACTIVE_STATES))
                     ex_jid = str(existing_job["slurm_job_id"] or "") if existing_job is not None else ""
@@ -1967,18 +2151,18 @@ class FoundryLedger:
                 other_exps = conn.execute(
                     """
                     SELECT exp_id, status, slurm_job_key, harvested_by_backlog FROM preregistered_experiments
-                    WHERE project_id = ? AND backlog_item_id = ? AND LOWER(TRIM(execution_mode)) = 'slurm' AND TRIM(exp_id) != ?
+                    WHERE project_id = ? AND backlog_item_id = ? AND execution_mode = 'slurm' AND exp_id != ?
                     """,
                     (project_id, eff_target_bid, req_eid),
                 ).fetchall()
                 for o_row in other_exps:
-                    o_st = str(o_row["status"] or "").strip().upper()
-                    o_jk = str(o_row["slurm_job_key"] or "").strip() or f"{project_id}:{o_row['exp_id']}"
+                    o_st = o_row["status"]
+                    o_jk = o_row["slurm_job_key"] or _default_job_key(project_id, o_row['exp_id'])
                     o_jr = conn.execute(
                         "SELECT state, slurm_job_id, gpu_released FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
                         (o_jk, project_id),
                     ).fetchone()
-                    o_jst = str(o_jr["state"] or "").strip().upper() if o_jr is not None else ""
+                    o_jst = o_jr["state"] if o_jr is not None else ""
                     o_legacy_accepted = (
                         o_st == "PREREGISTERED"
                         and int(o_row["harvested_by_backlog"] or 0) == 0
@@ -2007,17 +2191,17 @@ class FoundryLedger:
                 other_jobs = conn.execute(
                     """
                     SELECT job_key, state, slurm_job_id, gpu_released FROM slurm_jobs
-                    WHERE project_id = ? AND backlog_item_id = ? AND TRIM(job_key) != ?
+                    WHERE project_id = ? AND backlog_item_id = ? AND job_key != ?
                     """,
                     (project_id, eff_target_bid, req_jkey),
                 ).fetchall()
                 for oj_row in other_jobs:
                     if int(oj_row["gpu_released"] or 0) != 0:
                         continue
-                    oj_st = str(oj_row["state"] or "").strip().upper()
+                    oj_st = oj_row["state"]
                     if (oj_st in SLURM_HOLD_STATES) or (oj_st in SLURM_ACTIVE_STATES):
                         oj_jk = str(oj_row["job_key"])
-                        oj_eid = oj_jk.split(":", 1)[1] if ":" in oj_jk else oj_jk
+                        oj_eid = oj_jk.removeprefix(f"{project_id}:")
                         oj_jid = str(oj_row["slurm_job_id"] or "")
                         conn.execute("COMMIT")
                         return {
@@ -2056,13 +2240,6 @@ class FoundryLedger:
                 """,
                 (new_gpu, now, project_id),
             )
-            # R20-02: canonicalize legacy whitespace-padded experiment IDs in place so later `exp_id = ?` lookups match.
-            if existing_exp is not None and str(existing_exp["exp_id"]) != req_eid:
-                conn.execute(
-                    "UPDATE preregistered_experiments SET exp_id = ? WHERE exp_id = ? AND project_id = ?",
-                    (req_eid, str(existing_exp["exp_id"]), project_id),
-                )
-            persisted_exp_pk = req_eid
             conn.execute(
                 """
                 INSERT INTO slurm_jobs
@@ -2084,15 +2261,16 @@ class FoundryLedger:
                     status = 'INTENT_RECORDED',
                     gpu_hours_charged = excluded.gpu_hours_charged,
                     updated_at = excluded.updated_at
-                WHERE LOWER(TRIM(preregistered_experiments.execution_mode)) = 'slurm'
+                WHERE preregistered_experiments.execution_mode = 'slurm'
                 """,
-                (persisted_exp_pk, project_id, eff_target_bid, base_epoch_id, m_sha, m_json, req_jkey, gpu_req, now, now),
+                (req_eid, project_id, eff_target_bid, base_epoch_id, m_sha, m_json, req_jkey, gpu_req, now, now),
             )
             conn.execute("COMMIT")
             return {
                 "allowed": True,
                 "idempotent_replay": False,
                 "exclusive_claim": True,
+                "submitted_at": now,
                 "claim_token": claim_token,
                 "dispatch_lease_until": lease_until,
                 "agent_calls_used": cur_calls,
@@ -2122,7 +2300,7 @@ class FoundryLedger:
         """Compute exact attributable GPU-hour refund while preserving explicit zero, positive charges, & legacy live reservations (`R16-04`/`R17-04`)."""
         raw_e_chg = e_row["gpu_hours_charged"] if e_row is not None else None
         e_chg = float(raw_e_chg) if raw_e_chg is not None else -1.0
-        eff_exp_id = str(e_row["exp_id"] or "").strip() if e_row is not None else ""
+        eff_exp_id = e_row["exp_id"] if e_row is not None else ""
         if j_row is not None:
             if int(j_row["gpu_provenance_recorded"] or 0) != 0:
                 return max(0.0, float(j_row["reserved_gpu_hours"] or 0.0))
@@ -2130,7 +2308,7 @@ class FoundryLedger:
                 return float(j_row["reserved_gpu_hours"])
         if e_chg >= 0.0:
             return max(0.0, e_chg)
-        if e_row is not None and str(e_row["status"] or "").strip().upper() == "PREREGISTERED" and j_row is None:
+        if e_row is not None and e_row["status"] == "PREREGISTERED" and j_row is None:
             return 0.0
 
         def _finite_nonneg(val: Any) -> float | None:
@@ -2168,44 +2346,56 @@ class FoundryLedger:
                 return 0.0 if (g_val is not None and g_val == 0.0) else None
             return None
 
-        raw_e_m = str(e_row["manifest_json"] or "") if e_row is not None else ""
-        raw_j_m = str(j_row["manifest_json"] or "") if j_row is not None else ""
-        m_e = _parse_manifest_gpu(raw_e_m)
-        m_j = _parse_manifest_gpu(raw_j_m)
-        if (raw_e_m.strip() and m_e is None) or (raw_j_m.strip() and m_j is None):
-            # R19-01/R20-03: ANY malformed or incomplete persisted manifest -> provenance unknown, refuse speculative refunds.
-            return 0.0
-        if m_e is not None and m_j is not None and abs(m_e - m_j) > 1e-6:
-            # R20-03: experiment and job manifests disagree -> refuse speculative refunds.
-            return 0.0
-        if caller_release_hint is not None:
-            parsed_hint = _finite_nonneg(caller_release_hint)
-            if parsed_hint is None:
-                return 0.0
-            if m_e is not None:
-                hint_gpu = min(parsed_hint, m_e)
-            elif m_j is not None:
-                hint_gpu = min(parsed_hint, m_j)
-            else:
-                hint_gpu = parsed_hint
-        else:
-            hint_gpu = m_e if m_e is not None else (m_j if m_j is not None else 0.0)
-        if hint_gpu <= 0.0 or cur_gpu <= 0.0:
-            return 0.0
+        def _manifest_demand(
+            exp: sqlite3.Row | None, job: sqlite3.Row | None, fallback: float | None = None,
+        ) -> float | None:
+            # An absent pair permits a caller hint. Invalid or inconsistent evidence never does.
+            amounts = []
+            for row in (exp, job):
+                raw = str(row["manifest_json"] or "").strip() if row is not None else ""
+                if raw:
+                    amount = _parse_manifest_gpu(raw)
+                    if amount is None or (amounts and abs(amount - amounts[0]) > 1e-6):
+                        return None
+                    amounts.append(amount)
+            return amounts[0] if amounts else fallback
 
+        parsed_hint = _finite_nonneg(caller_release_hint)
+        if caller_release_hint is not None and parsed_hint is None:
+            return 0.0
+        demand = _manifest_demand(e_row, j_row, parsed_hint)
+        if demand is None or demand <= 0.0 or cur_gpu <= 0.0:
+            return 0.0
+        hint_gpu = min(parsed_hint, demand) if parsed_hint is not None else demand
+
+        # Exclude the persisted key, even for a legacy row passed by a recovery caller.
+        if j_row is not None and "job_key" in j_row.keys():
+            eff_job_key = j_row["job_key"]
         other_live_demand = 0.0
         seen_other_jkeys: set[str] = set()
+        other_e_rows = conn.execute(
+            """
+            SELECT exp_id, slurm_job_key, status, manifest_json, gpu_hours_charged, harvested_by_backlog
+            FROM preregistered_experiments
+            WHERE project_id = ? AND execution_mode = 'slurm' AND exp_id != ?
+            """,
+            (project_id, eff_exp_id),
+        ).fetchall()
+        by_job: dict[str, list[sqlite3.Row]] = {}
+        for oe in other_e_rows:
+            key = oe["slurm_job_key"] or _default_job_key(project_id, oe['exp_id'])
+            by_job.setdefault(key, []).append(oe)
         other_j_rows = conn.execute(
             """
             SELECT job_key, state, reserved_gpu_hours, gpu_provenance_recorded, manifest_json
             FROM slurm_jobs
             WHERE project_id = ? AND gpu_released = 0 AND job_key != ?
             """,
-            (project_id, eff_job_key or ""),
+            (project_id, eff_job_key),
         ).fetchall()
         for oj in other_j_rows:
-            oj_jk = str(oj["job_key"] or "").strip()
-            oj_st = str(oj["state"] or "").strip().upper()
+            oj_jk = oj["job_key"]
+            oj_st = oj["state"]
             if oj_st in SLURM_ABORT_STATES:
                 continue
             seen_other_jkeys.add(oj_jk)
@@ -2213,54 +2403,104 @@ class FoundryLedger:
             oj_resv = float(oj["reserved_gpu_hours"] or 0.0)
             if oj_prov or oj_resv > 0.0:
                 other_live_demand += max(0.0, oj_resv)
-            elif not is_slurm_terminal_state(oj_st):
-                oj_eid_guess = oj_jk.split(":", 1)[1] if ":" in oj_jk else oj_jk
-                linked_e = conn.execute(
-                    """
-                    SELECT manifest_json, gpu_hours_charged FROM preregistered_experiments
-                    WHERE project_id = ? AND (slurm_job_key = ? OR exp_id = ?)
-                    LIMIT 1
-                    """,
-                    (project_id, oj_jk, oj_eid_guess),
-                ).fetchone()
+            else:
+                linked = by_job.get(oj_jk, [])
+                # Completion alone does not establish that the charge was consumed.
+                if is_slurm_terminal_state(oj_st) and linked and all(e["harvested_by_backlog"] for e in linked):
+                    continue
+                if len(linked) > 1:
+                    return 0.0
+                linked_e = linked[0] if linked else None
                 if linked_e is not None and linked_e["gpu_hours_charged"] is not None and float(linked_e["gpu_hours_charged"]) >= 0.0:
                     other_live_demand += max(0.0, float(linked_e["gpu_hours_charged"]))
                 else:
-                    m_oj = _parse_manifest_gpu(str(oj["manifest_json"] or ""))
-                    if m_oj is None and linked_e is not None:
-                        m_oj = _parse_manifest_gpu(str(linked_e["manifest_json"] or ""))
+                    m_oj = _manifest_demand(linked_e, oj)
                     if m_oj is None:
                         # Ambiguous live legacy reservation: never issue a speculative refund against it!
                         return 0.0
                     other_live_demand += m_oj
 
-        other_e_rows = conn.execute(
-            """
-            SELECT exp_id, slurm_job_key, status, manifest_json, gpu_hours_charged
-            FROM preregistered_experiments
-            WHERE project_id = ? AND LOWER(TRIM(execution_mode)) = 'slurm' AND exp_id != ?
-            """,
-            (project_id, eff_exp_id),
-        ).fetchall()
-        for oe in other_e_rows:
-            oe_jk = str(oe["slurm_job_key"] or "").strip() or f"{project_id}:{oe['exp_id']}"
+        for oe_jk, experiments in by_job.items():
             if oe_jk == eff_job_key or oe_jk in seen_other_jkeys:
                 continue
-            oe_st = str(oe["status"] or "").strip().upper()
-            if oe_st not in (SLURM_HOLD_STATES | SLURM_ACTIVE_STATES):
-                continue
-            oe_raw_c = oe["gpu_hours_charged"]
-            oe_c = float(oe_raw_c) if oe_raw_c is not None else -1.0
-            if oe_c >= 0.0:
-                other_live_demand += max(0.0, oe_c)
-            else:
-                m_oe = _parse_manifest_gpu(str(oe["manifest_json"] or ""))
-                if m_oe is None:
-                    return 0.0
-                other_live_demand += m_oe
+            for oe in experiments:
+                if oe["status"] not in (SLURM_HOLD_STATES | SLURM_ACTIVE_STATES):
+                    continue
+                charge = oe["gpu_hours_charged"]
+                if charge is None or float(charge) < 0:
+                    charge = _manifest_demand(oe, None)
+                    if charge is None:
+                        return 0.0
+                other_live_demand += float(charge)
 
         safe_unattributed = max(0.0, cur_gpu - other_live_demand)
         return min(hint_gpu, safe_unattributed)
+
+    def _slurm_id_bound(self, jid: str, job_key: str, submitted_at: float, conn: sqlite3.Connection | None = None) -> bool:
+        if conn is None:
+            with closing(self._connect()) as db:
+                return self._slurm_id_bound(jid, job_key, submitted_at, db)
+        for prior in conn.execute(
+            "SELECT project_id, job_key, state, submitted_at FROM slurm_jobs WHERE slurm_job_id = ? AND job_key != ?",
+            (jid, job_key),
+        ):
+            if prior["submitted_at"] >= submitted_at or not is_slurm_terminal_state(prior["state"]):
+                return True
+            # Scheduler IDs can roll over once the previous result has been consumed.
+            exp, _, conflict = self._slurm_binding(conn, prior["project_id"], "", prior["job_key"])
+            if conflict or (exp and not exp["harvested_by_backlog"]):
+                return True
+        return False
+
+    def _record_slurm_poll_gap(
+        self, project_id: str, job_key: str, jid: str, *, queue_empty: bool, accounting_available: bool,
+        window_sec: float, min_polls: int,
+    ) -> bool:
+        """Persist consecutive queue misses during accounting outages across restarts."""
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            job = conn.execute(
+                """SELECT state, submitted_at, first_absent_at, queue_misses FROM slurm_jobs
+                   WHERE project_id = ? AND job_key = ? AND slurm_job_id = ?""", (project_id, job_key, jid),
+            ).fetchone()
+            if not job or job["state"] not in SLURM_ACTIVE_STATES:
+                return False
+            now = time.time()
+            misses = job["queue_misses"] + 1 if queue_empty and not accounting_available else 0
+            first = job["first_absent_at"] if misses > 1 else now
+            if accounting_available:
+                expired = queue_empty and now - job["submitted_at"] >= window_sec
+            else:
+                expired = misses >= min_polls and now - first >= 3600
+            conn.execute(
+                """UPDATE slurm_jobs SET first_absent_at = ?, queue_misses = ?, state = ?, updated_at = ?
+                   WHERE job_key = ?""",
+                (first if misses else None, misses, "OUTCOME_UNKNOWN" if expired else job["state"], now, job_key),
+            )
+            conn.commit()
+            return expired
+
+    def _confirm_slurm_absence(self, project_id: str, job_key: str, grace_sec: float) -> bool:
+        """Remember the first empty queue + accounting probe across controller restarts."""
+        now = time.time()
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """SELECT submitted_at, first_absent_at FROM slurm_jobs
+                   WHERE project_id = ? AND job_key = ? AND slurm_job_id = ''
+                     AND state IN ('INTENT_RECORDED', 'SUBMISSION_UNCERTAIN')""",
+                (project_id, job_key),
+            ).fetchone()
+            if not row:
+                return False
+            if row["first_absent_at"] is None:
+                conn.execute(
+                    """UPDATE slurm_jobs SET first_absent_at = ?
+                       WHERE project_id = ? AND job_key = ? AND first_absent_at IS NULL
+                         AND state IN ('INTENT_RECORDED', 'SUBMISSION_UNCERTAIN')""",
+                    (now, project_id, job_key),
+                )
+                return False
+            return now >= row["submitted_at"] + grace_sec and now >= row["first_absent_at"] + 1.0
 
     def transition_slurm_intent_and_release_gpu(
         self,
@@ -2281,9 +2521,16 @@ class FoundryLedger:
         autopilot_summary: str = "",
     ) -> dict[str, Any]:
         """Transactionally transition Slurm intent, experiment link, backlog `IN_FLIGHT_SLURM`, and single-shot GPU release."""
-        tgt_j = str(new_job_state or "").strip().upper()
-        tgt_e = str(new_exp_status or new_job_state or "").strip().upper()
-        eff_exp_id = exp_id or (job_key.split(":", 1)[1] if ":" in job_key else "")
+        project_id = self._project_ref(project_id)
+        slurm_job_id = _canon_id(slurm_job_id)
+        ensure_job_epoch_id = _canon_id(ensure_job_epoch_id)
+        claim_token = _canon_id(claim_token)
+        autopilot_work_state = _canon_enum(autopilot_work_state)
+        tgt_j = _canon_enum(new_job_state)
+        tgt_e = _canon_enum(new_exp_status) or tgt_j
+        exp_id = _canon_id(exp_id)
+        job_key = _canon_id(job_key)
+        in_flight_backlog_item_id = _canon_id(in_flight_backlog_item_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -2294,42 +2541,40 @@ class FoundryLedger:
             ).fetchone()
             cur_gpu = float(meta_row["gpu_hours_reserved"]) if meta_row is not None else 0.0
 
-            j_row = (
-                conn.execute(
-                    "SELECT job_key, state, reserved_gpu_hours, gpu_released, gpu_provenance_recorded, manifest_json, slurm_job_id, backlog_item_id, dispatch_token, dispatch_lease_until FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
-                    (job_key, project_id),
-                ).fetchone()
-                if job_key
-                else None
+            e_row, j_row, check_bid, bl_row, conflict = self._validate_slurm_owners(
+                conn, project_id, exp_id, job_key, in_flight_backlog_item_id,
+                _canon_id((ensure_exp_record or {}).get("backlog_item_id")),
             )
-            e_row = (
-                conn.execute(
-                    "SELECT exp_id, status, manifest_json, slurm_job_key, backlog_item_id, gpu_hours_charged FROM preregistered_experiments WHERE exp_id = ? AND project_id = ?",
-                    (eff_exp_id, project_id),
-                ).fetchone()
-                if eff_exp_id
-                else None
-            )
-            if e_row is None and job_key:
-                e_row = conn.execute(
-                    "SELECT exp_id, status, manifest_json, slurm_job_key, backlog_item_id, gpu_hours_charged FROM preregistered_experiments WHERE slurm_job_key = ? AND project_id = ?",
-                    (job_key, project_id),
-                ).fetchone()
-            if e_row is not None:
-                eff_exp_id = str(e_row["exp_id"])
-            eff_job_key = (
-                job_key
-                or (str(e_row["slurm_job_key"]).strip() if e_row is not None and str(e_row["slurm_job_key"]).strip() else "")
-                or (f"{project_id}:{eff_exp_id}" if eff_exp_id else "")
-            )
-            if j_row is None and eff_job_key:
-                j_row = conn.execute(
-                    "SELECT job_key, state, reserved_gpu_hours, gpu_released, gpu_provenance_recorded, manifest_json, slurm_job_id, backlog_item_id, dispatch_token, dispatch_lease_until FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
-                    (eff_job_key, project_id),
-                ).fetchone()
+            eff_exp_id = e_row["exp_id"] if e_row else exp_id
+            bound_key = e_row["slurm_job_key"] if e_row else ""
+            eff_job_key = job_key or bound_key or _default_job_key(project_id, eff_exp_id)
+            submitted_at = j_row["submitted_at"] if j_row else e_row["created_at"] if e_row else now
+            if slurm_job_id and (not j_row or not j_row["slurm_job_id"]) and self._slurm_id_bound(
+                slurm_job_id, eff_job_key, submitted_at, conn,
+            ):
+                conflict = f"Scheduler ID {slurm_job_id} is already bound to another Slurm job."
+            if not eff_exp_id and ensure_exp_record is not None and job_key.startswith(f"{project_id}:"):
+                # Preserve job-only repair of a missing experiment. Never insert
+                # over an unrelated experiment excluded by the scoped lookup.
+                candidate = _canon_id(job_key[len(project_id) + 1:])
+                if conn.execute("SELECT 1 FROM preregistered_experiments WHERE exp_id = ?", (candidate,)).fetchone():
+                    conflict = conflict or f"Cannot repair an unrelated experiment `{candidate}`."
+                else:
+                    eff_exp_id = candidate
+            if conflict:
+                conn.execute("ROLLBACK")
+                return {
+                    "released": False,
+                    "stale_ignored": True,
+                    "ownership_conflict": True,
+                    "reason": conflict,
+                    "released_gpu_hours": 0.0,
+                    "gpu_hours_reserved": round(cur_gpu, 4),
+                }
+            bl_finalized = bl_row is not None and bl_row["status"] in FINALIZED_BACKLOG_STATES
 
-            j_st = str(j_row["state"] or "").strip().upper() if j_row is not None else ""
-            e_st = str(e_row["status"] or "").strip().upper() if e_row is not None else ""
+            j_st = j_row["state"] if j_row is not None else ""
+            e_st = e_row["status"] if e_row is not None else ""
             j_rel_done = bool(j_row is not None and int(j_row["gpu_released"] or 0) != 0)
             j_tok = str(j_row["dispatch_token"] or "") if j_row is not None else ""
             j_lease = float(j_row["dispatch_lease_until"] or 0.0) if j_row is not None else 0.0
@@ -2346,7 +2591,7 @@ class FoundryLedger:
                 }
             caller_owns_claim = bool(claim_token and j_tok and claim_token == j_tok)
             live_foreign_lease = bool(j_row is not None and j_st == "INTENT_RECORDED" and j_lease > now and not caller_owns_claim)
-            if live_foreign_lease and ((tgt_j in (SLURM_ABORT_STATES | {"SUBMISSION_UNCERTAIN"})) or (tgt_e in (SLURM_ABORT_STATES | {"SUBMISSION_UNCERTAIN"}))):
+            if live_foreign_lease and {tgt_j, tgt_e} & (SLURM_ABORT_STATES | {"SUBMISSION_UNCERTAIN", "OUTCOME_UNKNOWN"}):
                 conn.execute("COMMIT")
                 return {
                     "released": False,
@@ -2355,22 +2600,6 @@ class FoundryLedger:
                     "released_gpu_hours": 0.0,
                     "gpu_hours_reserved": round(cur_gpu, 4),
                 }
-
-            check_bid = (
-                (str(e_row["backlog_item_id"] or "").strip() if e_row is not None else "")
-                or (str(j_row["backlog_item_id"] or "").strip() if j_row is not None else "")
-                or str(in_flight_backlog_item_id or "").strip()
-            )
-            bl_finalized = False
-            for _bid_cand in {check_bid, str(in_flight_backlog_item_id or "").strip()}:
-                if _bid_cand:
-                    bl_row = conn.execute(
-                        "SELECT status FROM research_backlog WHERE item_id = ? AND project_id = ?",
-                        (_bid_cand, project_id),
-                    ).fetchone()
-                    if bl_row is not None and str(bl_row["status"] or "").strip().upper() in FINALIZED_BACKLOG_STATES:
-                        bl_finalized = True
-                        break
 
             # Centralized monotonic predecessor matrix (R8-02 & R15-02):
             # 1. Any terminal state on EITHER linked row (excluding pre-run `'PREREGISTERED'` on `e_row`) permanently blocks re-transition!
@@ -2389,9 +2618,11 @@ class FoundryLedger:
 
             # 2. Holding / abort transitions require an existing holding/preregistered predecessor and zero active rows!
             target_is_hold_or_abort = (tgt_j in (SLURM_HOLD_STATES | SLURM_ABORT_STATES)) or (tgt_e in (SLURM_HOLD_STATES | SLURM_ABORT_STATES))
-            if target_is_hold_or_abort:
+            if target_is_hold_or_abort or tgt_j == "OUTCOME_UNKNOWN":
                 if (
                     (j_row is None and e_row is None)
+                    or (j_row and j_row["slurm_job_id"])
+                    or slurm_job_id
                     or (j_st in SLURM_ACTIVE_STATES)
                     or (e_st in SLURM_ACTIVE_STATES)
                     or not ((j_st in SLURM_HOLD_STATES) or (e_st in (SLURM_HOLD_STATES | {"PREREGISTERED"})))
@@ -2475,11 +2706,10 @@ class FoundryLedger:
                     """
                     UPDATE preregistered_experiments
                     SET slurm_job_key = CASE WHEN ? != '' THEN ? ELSE slurm_job_key END,
-                        status = ?,
-                        updated_at = ?
+                        backlog_item_id = ?, status = ?, updated_at = ?
                     WHERE exp_id = ? AND project_id = ?
                     """,
-                    (eff_job_key, eff_job_key, tgt_e, now, str(e_row["exp_id"]), project_id),
+                    (eff_job_key, eff_job_key, check_bid, tgt_e, now, str(e_row["exp_id"]), project_id),
                 )
             elif ensure_exp_record is not None and eff_exp_id:
                 rec_m = ensure_exp_record.get("manifest") or {}
@@ -2495,8 +2725,8 @@ class FoundryLedger:
                     (
                         eff_exp_id,
                         project_id,
-                        str(ensure_exp_record.get("backlog_item_id") or in_flight_backlog_item_id),
-                        str(ensure_exp_record.get("base_epoch_id") or ""),
+                        check_bid,
+                        _canon_id(ensure_exp_record.get("base_epoch_id")),
                         rec_m_sha,
                         rec_m_json,
                         eff_job_key,
@@ -2512,9 +2742,9 @@ class FoundryLedger:
                     UPDATE research_backlog
                     SET status = 'IN_FLIGHT_SLURM', updated_at = ?
                     WHERE item_id = ? AND project_id = ?
-                      AND UPPER(TRIM(status)) NOT IN ('RESOLVED', 'SPLIT_INTO_SUBTASKS', 'ESCALATED_TO_PI', 'AGENT_EXHAUSTED')
+                      AND status NOT IN ('RESOLVED', 'SPLIT_INTO_SUBTASKS', 'ESCALATED_TO_PI', 'AGENT_EXHAUSTED')
                     """,
-                    (now, in_flight_backlog_item_id, project_id),
+                    (now, check_bid, project_id),
                 )
 
             if autopilot_work_state:
@@ -2564,6 +2794,10 @@ class FoundryLedger:
         hold_critique: str = "",
     ) -> dict[str, Any]:
         """Atomically revalidate missing scheduler ID & non-terminal state, release GPU reservation once, and reopen backlog."""
+        project_id = self._project_ref(project_id)
+        job_key = _canon_id(job_key)
+        exp_id = _canon_id(exp_id)
+        epoch_id = _canon_id(epoch_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -2573,31 +2807,30 @@ class FoundryLedger:
                 (project_id,),
             ).fetchone()
             cur_gpu = float(meta_row["gpu_hours_reserved"]) if meta_row is not None else 0.0
-            j_row = (
-                conn.execute(
-                    "SELECT job_key, state, slurm_job_id, reserved_gpu_hours, gpu_released, gpu_provenance_recorded, backlog_item_id, manifest_json, epoch_id, script_path FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
-                    (job_key, project_id),
-                ).fetchone()
-                if job_key
-                else None
+            e_row, j_row, eff_bid, bl_row, conflict = self._validate_slurm_owners(
+                conn, project_id, exp_id, job_key,
             )
-            e_row = (
-                conn.execute(
-                    "SELECT exp_id, status, manifest_json, backlog_item_id, base_epoch_id, gpu_hours_charged FROM preregistered_experiments WHERE exp_id = ? AND project_id = ?",
-                    (exp_id, project_id),
-                ).fetchone()
-                if exp_id
-                else None
-            )
+            if conflict:
+                conn.execute("ROLLBACK")
+                return {
+                    "cleaned": False, "stale_ignored": True, "ownership_conflict": True, "reason": conflict,
+                    "recovered_slurm_job_id": "", "released": False, "released_gpu_hours": 0.0,
+                    "gpu_hours_reserved": round(cur_gpu, 4),
+                }
+            if e_row:
+                exp_id = e_row["exp_id"]
+                job_key = job_key or e_row["slurm_job_key"] or _default_job_key(project_id, exp_id)
 
-            cur_jid = str(j_row["slurm_job_id"] or "").strip() if j_row is not None else ""
-            j_st = str(j_row["state"] or "").strip().upper() if j_row is not None else ""
-            e_st = str(e_row["status"] or "").strip().upper() if e_row is not None else ""
+            cur_jid = j_row["slurm_job_id"] if j_row is not None else ""
+            j_st = j_row["state"] if j_row is not None else ""
+            e_st = e_row["status"] if e_row is not None else ""
             j_rel_done = bool(j_row is not None and int(j_row["gpu_released"] or 0) != 0)
 
+            lease_active = bool(j_row and j_row["dispatch_lease_until"] > now)
             # Revalidate inside `BEGIN IMMEDIATE` (R15-02): `'PREREGISTERED'` is non-terminal and eligible for confirmed-absent cleanup!
             if (
-                cur_jid != ""
+                lease_active
+                or cur_jid != ""
                 or j_rel_done
                 or (j_row is None and e_row is None)
                 or (j_row is not None and is_slurm_terminal_state(j_st))
@@ -2607,71 +2840,12 @@ class FoundryLedger:
                 return {
                     "cleaned": False,
                     "stale_ignored": True,
+                    "lease_active": lease_active,
                     "recovered_slurm_job_id": cur_jid,
                     "released": False,
                     "released_gpu_hours": 0.0,
                     "gpu_hours_reserved": round(cur_gpu, 4),
                 }
-
-            gpu_to_release = self._compute_attributable_gpu_refund(
-                conn,
-                project_id=project_id,
-                cur_gpu=cur_gpu,
-                j_row=j_row,
-                e_row=e_row,
-                eff_job_key=job_key or "",
-            )
-
-            new_gpu = cur_gpu
-            released = False
-            if gpu_to_release > 0.0 and meta_row is not None:
-                new_gpu = max(0.0, round(cur_gpu - gpu_to_release, 6))
-                conn.execute(
-                    """
-                    UPDATE project_autopilot_meta
-                    SET gpu_hours_reserved = ?, last_heartbeat_at = ?
-                    WHERE project_id = ?
-                    """,
-                    (new_gpu, now, project_id),
-                )
-                released = True
-
-            eff_bid = (
-                (str(e_row["backlog_item_id"] or "").strip() if e_row is not None else "")
-                or (str(j_row["backlog_item_id"] or "").strip() if j_row is not None else "")
-            )
-            eff_sp = script_path or (str(j_row["script_path"] or "") if j_row is not None else "")
-            eff_ep = epoch_id or (str(j_row["epoch_id"] or "") if j_row is not None else "")
-            if j_row is not None:
-                conn.execute(
-                    """
-                    UPDATE slurm_jobs
-                    SET state = 'SUBMISSION_ABORTED', exit_code = 'MISSING_SCHEDULER_JOB',
-                        reserved_gpu_hours = 0.0, gpu_released = 1, dispatch_lease_until = 0.0, updated_at = ?
-                    WHERE job_key = ? AND project_id = ?
-                    """,
-                    (now, job_key, project_id),
-                )
-            elif job_key:
-                conn.execute(
-                    """
-                    INSERT INTO slurm_jobs
-                    (job_key, project_id, slurm_job_id, epoch_id, script_path, state, exit_code, reserved_gpu_hours, gpu_released, backlog_item_id, manifest_json, submitted_at, updated_at)
-                    VALUES (?, ?, '', ?, ?, 'SUBMISSION_ABORTED', 'MISSING_SCHEDULER_JOB', 0.0, 1, ?, '', ?, ?)
-                    """,
-                    (job_key, project_id, eff_ep, eff_sp, eff_bid, now, now),
-                )
-
-            if e_row is not None:
-                conn.execute(
-                    """
-                    UPDATE preregistered_experiments
-                    SET slurm_job_key = CASE WHEN ? != '' THEN ? ELSE slurm_job_key END,
-                        status = 'SUBMISSION_ABORTED', updated_at = ?
-                    WHERE exp_id = ? AND project_id = ?
-                    """,
-                    (job_key, job_key, now, exp_id, project_id),
-                )
 
             def _item_has_competing_live_slurm(cand_bid: str) -> bool:
                 return self._has_competing_live_or_unharvested_slurm(
@@ -2706,13 +2880,69 @@ class FoundryLedger:
                     ]
                     if len(orphan_cands) == 1:
                         eff_bid = orphan_cands[0]
+                        bl_row = conn.execute(
+                            "SELECT status, hold_history_json FROM research_backlog WHERE item_id = ? AND project_id = ?",
+                            (eff_bid, project_id),
+                        ).fetchone()
+
+            gpu_to_release = self._compute_attributable_gpu_refund(
+                conn,
+                project_id=project_id,
+                cur_gpu=cur_gpu,
+                j_row=j_row,
+                e_row=e_row,
+                eff_job_key=job_key or "",
+            )
+
+            new_gpu = cur_gpu
+            released = False
+            if gpu_to_release > 0.0 and meta_row is not None:
+                new_gpu = max(0.0, round(cur_gpu - gpu_to_release, 6))
+                conn.execute(
+                    """
+                    UPDATE project_autopilot_meta
+                    SET gpu_hours_reserved = ?, last_heartbeat_at = ?
+                    WHERE project_id = ?
+                    """,
+                    (new_gpu, now, project_id),
+                )
+                released = True
+
+            eff_sp = script_path or (str(j_row["script_path"] or "") if j_row is not None else "")
+            eff_ep = epoch_id or (str(j_row["epoch_id"] or "") if j_row is not None else "")
+            if j_row is not None:
+                conn.execute(
+                    """
+                    UPDATE slurm_jobs
+                    SET state = 'SUBMISSION_ABORTED', exit_code = 'MISSING_SCHEDULER_JOB',
+                        reserved_gpu_hours = 0.0, gpu_released = 1, dispatch_lease_until = 0.0, updated_at = ?
+                    WHERE job_key = ? AND project_id = ?
+                    """,
+                    (now, job_key, project_id),
+                )
+            elif job_key:
+                conn.execute(
+                    """
+                    INSERT INTO slurm_jobs
+                    (job_key, project_id, slurm_job_id, epoch_id, script_path, state, exit_code, reserved_gpu_hours, gpu_released, backlog_item_id, manifest_json, submitted_at, updated_at)
+                    VALUES (?, ?, '', ?, ?, 'SUBMISSION_ABORTED', 'MISSING_SCHEDULER_JOB', 0.0, 1, ?, '', ?, ?)
+                    """,
+                    (job_key, project_id, eff_ep, eff_sp, eff_bid, now, now),
+                )
+
+            if e_row is not None:
+                conn.execute(
+                    """
+                    UPDATE preregistered_experiments
+                    SET slurm_job_key = CASE WHEN ? != '' THEN ? ELSE slurm_job_key END,
+                        status = 'SUBMISSION_ABORTED', updated_at = ?
+                    WHERE exp_id = ? AND project_id = ?
+                    """,
+                    (job_key, job_key, now, exp_id, project_id),
+                )
 
             if eff_bid and not _item_has_competing_live_slurm(eff_bid):
-                bl_row = conn.execute(
-                    "SELECT status, hold_history_json FROM research_backlog WHERE item_id = ? AND project_id = ?",
-                    (eff_bid, project_id),
-                ).fetchone()
-                if bl_row is not None and str(bl_row["status"] or "").strip().upper() not in FINALIZED_BACKLOG_STATES:
+                if bl_row is not None and bl_row["status"] not in FINALIZED_BACKLOG_STATES:
                     try:
                         hist = json.loads(bl_row["hold_history_json"] or "[]")
                     except json.JSONDecodeError:
@@ -2724,7 +2954,7 @@ class FoundryLedger:
                         UPDATE research_backlog
                         SET status = 'OPEN_RETRY', hold_history_json = ?, updated_at = ?
                         WHERE item_id = ? AND project_id = ?
-                          AND UPPER(TRIM(status)) NOT IN ('RESOLVED', 'SPLIT_INTO_SUBTASKS', 'ESCALATED_TO_PI', 'AGENT_EXHAUSTED')
+                          AND status NOT IN ('RESOLVED', 'SPLIT_INTO_SUBTASKS', 'ESCALATED_TO_PI', 'AGENT_EXHAUSTED')
                         """,
                         (json.dumps(hist, ensure_ascii=False), now, eff_bid, project_id),
                     )
@@ -2762,6 +2992,9 @@ class FoundryLedger:
         max_attempts: int = 3,
     ) -> dict[str, Any]:
         """Insert or deduplicate an EV-ranked backlog item by structural `(project_id, fingerprint)`."""
+        project_id = self._project_ref(project_id)
+        fingerprint = _canon_id(fingerprint)
+        action_type = _canon_enum(action_type)
         now = time.time()
         bind = hashlib.sha256(f"{project_id}|{fingerprint}".encode("utf-8")).hexdigest()[:12]
         item_id = f"bl-{bind}"
@@ -2807,6 +3040,7 @@ class FoundryLedger:
 
     def next_open_backlog_item(self, project_id: str) -> dict[str, Any] | None:
         """Select highest-value actionable backlog item (`tier ASC` lexicographic priority, then `ev_score DESC`)."""
+        project_id = self._project_ref(project_id)
         conn = self._connect()
         try:
             row = conn.execute(
@@ -2823,52 +3057,59 @@ class FoundryLedger:
             conn.close()
 
 
-    @staticmethod
+    @classmethod
     def _has_competing_live_or_unharvested_slurm(
+        cls,
         conn: sqlite3.Connection,
         *,
         project_id: str,
         item_id: str,
         exclude_exp_id: str,
         exclude_job_key: str,
+        superseded: set[str] | None = None,
     ) -> bool:
-        """Return True if `item_id` has ANY other live/holding/unharvested Slurm experiment or live `slurm_jobs` row (`R13-01`/`R14-02`)."""
+        """Only validated terminal outcomes may be superseded by a harvest."""
         other_e = conn.execute(
             """
             SELECT exp_id, status, slurm_job_key, harvested_by_backlog FROM preregistered_experiments
-            WHERE project_id = ? AND backlog_item_id = ? AND LOWER(TRIM(execution_mode)) = 'slurm' AND exp_id != ?
+            WHERE project_id = ? AND backlog_item_id = ? AND execution_mode = 'slurm' AND exp_id != ?
             """,
             (project_id, item_id, exclude_exp_id),
         ).fetchall()
         for r_e in other_e:
-            r_e_st = str(r_e["status"] or "").strip().upper()
-            r_jk = str(r_e["slurm_job_key"] or "").strip() or f"{project_id}:{r_e['exp_id']}"
+            r_e_st = r_e["status"]
+            r_jk = r_e["slurm_job_key"] or _default_job_key(project_id, r_e['exp_id'])
             r_jr = conn.execute(
                 "SELECT state, slurm_job_id, gpu_released FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
                 (r_jk, project_id),
             ).fetchone()
-            r_legacy_acc = (
-                r_e_st == "PREREGISTERED"
-                and int(r_e["harvested_by_backlog"] or 0) == 0
-                and slurm_job_has_scheduler_acceptance(r_jr)
-            )
-            r_unharv = (
-                int(r_e["harvested_by_backlog"] or 0) == 0
-                and r_e_st not in (SLURM_ABORT_STATES | {"", "PREREGISTERED"})
-            ) or r_legacy_acc
-            if (r_e_st in SLURM_HOLD_STATES) or (r_e_st in SLURM_ACTIVE_STATES) or r_unharv:
-                if r_jr is not None and (
-                    str(r_jr["state"] or "").strip().upper() in SLURM_ABORT_STATES or int(r_jr["gpu_released"] or 0) != 0
-                ):
-                    continue
+            if r_jr and (r_jr["state"] in SLURM_ABORT_STATES or r_jr["gpu_released"]):
+                continue
+            if r_e_st in SLURM_ABORT_STATES or not r_e_st:
+                continue
+            if r_e_st == "PREREGISTERED" and not slurm_job_has_scheduler_acceptance(r_jr):
+                continue
+            if r_e["harvested_by_backlog"] and r_e_st not in SLURM_HOLD_STATES | SLURM_ACTIVE_STATES:
+                continue
+            if superseded is None:
                 return True
+            if r_e["exp_id"] in superseded:
+                continue
+            # A previous poll may already have persisted an unconsumed failure.
+            if (r_e_st not in SLURM_FAILURE_RECOVERY_EXP_STATES or not r_jr
+                    or not is_slurm_terminal_state(r_jr["state"])):
+                return True
+            _, _, _, _, conflict = cls._validate_slurm_owners(conn, project_id, r_e["exp_id"], r_jk, item_id)
+            if conflict:
+                return True
+            superseded.add(r_e["exp_id"])
         other_j = conn.execute(
             "SELECT state, gpu_released FROM slurm_jobs WHERE project_id = ? AND backlog_item_id = ? AND job_key != ?",
             (project_id, item_id, exclude_job_key),
         ).fetchall()
         return any(
             int(r_j["gpu_released"] or 0) == 0
-            and str(r_j["state"] or "").strip().upper() in (SLURM_HOLD_STATES | SLURM_ACTIVE_STATES)
+            and r_j["state"] in (SLURM_HOLD_STATES | SLURM_ACTIVE_STATES)
             for r_j in other_j
         )
 
@@ -2882,52 +3123,31 @@ class FoundryLedger:
         source_exp_id: str,
     ) -> bool:
         """Verify legitimate Slurm failure recovery: unharvested Slurm `source_exp_id`, terminal non-conflicting linked job, & 0 competing live jobs."""
-        src_eid = str(source_exp_id or "").strip()
+        src_eid = _canon_id(source_exp_id)
         if not src_eid:
             return False
-        src_erow = conn.execute(
-            "SELECT backlog_item_id, execution_mode, slurm_job_key, status, harvested_by_backlog FROM preregistered_experiments WHERE exp_id = ? AND project_id = ?",
-            (src_eid, project_id),
-        ).fetchone()
-        if src_erow is None or str(src_erow["backlog_item_id"] or "").strip() != item_id:
-            return False
-        if str(src_erow["execution_mode"] or "").strip().lower() != "slurm":
-            return False
-        if int(src_erow["harvested_by_backlog"] or 0) != 0:
-            return False
-        src_est = str(src_erow["status"] or "").strip().upper()
-        if src_est not in SLURM_FAILURE_RECOVERY_EXP_STATES:
-            return False
-        src_jkey = str(src_erow["slurm_job_key"] or "").strip() or f"{project_id}:{src_eid}"
-        src_jrow = conn.execute(
-            "SELECT state, backlog_item_id FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
-            (src_jkey, project_id),
-        ).fetchone()
-        if src_jrow is None or not is_slurm_terminal_state(str(src_jrow["state"] or "")):
-            return False
-        src_j_bid = str(src_jrow["backlog_item_id"] or "").strip()
-        if src_j_bid and src_j_bid != item_id:
-            return False
-        if cls._has_competing_live_or_unharvested_slurm(
-            conn,
-            project_id=project_id,
-            item_id=item_id,
-            exclude_exp_id=src_eid,
-            exclude_job_key=src_jkey,
+        exp, job, _, _, conflict = cls._validate_slurm_owners(conn, project_id, src_eid, "", item_id)
+        if (
+            conflict or not exp or exp["backlog_item_id"] != item_id or exp["harvested_by_backlog"]
+            or exp["status"] not in SLURM_FAILURE_RECOVERY_EXP_STATES
+            or not job or not is_slurm_terminal_state(job["state"])
         ):
             return False
-        return True
+        return not cls._has_competing_live_or_unharvested_slurm(
+            conn, project_id=project_id, item_id=item_id, exclude_exp_id=src_eid, exclude_job_key=job["job_key"],
+        )
 
     def can_apply_backlog_failure(self, item_id: str, *, source_exp_id: str = "") -> tuple[bool, dict[str, Any]]:
         """Authoritatively check whether a non-resolving failure/recovery mutation is permitted on `item_id`."""
-        src_eid_norm = str(source_exp_id or "").strip()
+        item_id = _canon_id(item_id)
+        src_eid_norm = _canon_id(source_exp_id)
         conn = self._connect()
         try:
             row = conn.execute("SELECT * FROM research_backlog WHERE item_id = ?", (item_id,)).fetchone()
             if row is None:
                 raise KeyError(f"Backlog item {item_id!r} not found.")
             cur = dict(row)
-            cur_st_norm = str(cur.get("status") or "").strip().upper()
+            cur_st_norm = cur.get("status", "")
             if cur_st_norm in FINALIZED_BACKLOG_STATES:
                 return False, cur
             if cur_st_norm == "IN_FLIGHT_SLURM" or bool(src_eid_norm):
@@ -2958,43 +3178,39 @@ class FoundryLedger:
         failure_planner: Any = None,
         followup_item: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Transactionally finalize a Slurm experiment AND consume its backlog transition in ONE `BEGIN IMMEDIATE` commit (`R13-04`).
+        """Apply a single outcome using the same ownership checks as a grouped harvest."""
+        return self._harvest_slurm_group(
+            project_id, [], exp_id=exp_id, new_exp_status=new_exp_status, result=result, resolved=resolved,
+            epoch_id=epoch_id, count_attempt=count_attempt, hold_critique=hold_critique,
+            override_status=override_status, failure_planner=failure_planner, followup_item=followup_item,
+        )
 
-        Also supports durable replay when `preregistered_experiments.status` is already terminal with `harvested_by_backlog == 0`.
-        """
-        src_eid = str(exp_id or "").strip()
-        tgt_st = str(new_exp_status or "").strip().upper()
-        c_ep = str(epoch_id or "").strip()
+    def _harvest_slurm_group(
+        self, project_id: str, peers: list[dict[str, Any]], *, exp_id: str, new_exp_status: str,
+        result: dict[str, Any] | None = None, resolved: bool = False, epoch_id: str = "",
+        count_attempt: bool = True, hold_critique: str = "", override_status: str = "",
+        failure_planner: Any = None, followup_item: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Persist terminal results now, but consume the item only after every competitor is done."""
+        project_id = self._project_ref(project_id)
+        override_status = _canon_enum(override_status)
+        src_eid = _canon_id(exp_id)
+        tgt_st = _canon_enum(new_exp_status)
+        c_ep = _canon_id(epoch_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
             now = time.time()
-            erow = conn.execute(
-                "SELECT * FROM preregistered_experiments WHERE exp_id = ? AND project_id = ?",
-                (src_eid, project_id),
-            ).fetchone()
+            erow, src_jrow, bid, bl_row, conflict = self._validate_slurm_owners(conn, project_id, src_eid, "")
             if (
-                erow is None
-                or str(erow["execution_mode"] or "").strip().lower() != "slurm"
-                or int(erow["harvested_by_backlog"] or 0) != 0
+                conflict or not erow or erow["harvested_by_backlog"] or not bl_row
+                or not src_jrow or not is_slurm_terminal_state(src_jrow["state"])
             ):
                 conn.execute("COMMIT")
                 return {"claimed": False, "stale_ignored": True, "backlog_applied": False}
-            cur_est = str(erow["status"] or "").strip().upper()
-            bid = str(erow["backlog_item_id"] or "").strip()
-            src_jkey = str(erow["slurm_job_key"] or "").strip() or f"{project_id}:{src_eid}"
-            src_jrow = conn.execute(
-                "SELECT state, slurm_job_id, epoch_id, gpu_released, backlog_item_id FROM slurm_jobs WHERE job_key = ? AND project_id = ?",
-                (src_jkey, project_id),
-            ).fetchone()
-            if src_jrow is None or not is_slurm_terminal_state(str(src_jrow["state"] or "")):
-                conn.execute("COMMIT")
-                return {"claimed": False, "stale_ignored": True, "backlog_applied": False}
-            src_j_bid = str(src_jrow["backlog_item_id"] or "").strip()
-            if src_j_bid and bid and src_j_bid != bid:
-                conn.execute("COMMIT")
-                return {"claimed": False, "stale_ignored": True, "backlog_applied": False}
-            persisted_job_ep = str(src_jrow["epoch_id"] or "").strip()
+            cur_est = erow["status"]
+            src_jkey = src_jrow["job_key"]
+            persisted_job_ep = src_jrow["epoch_id"]
             is_legacy_accepted_prereg = cur_est == "PREREGISTERED" and slurm_job_has_scheduler_acceptance(src_jrow)
             is_unconsumed_terminal = cur_est not in (SLURM_HOLD_STATES | SLURM_ACTIVE_STATES | SLURM_ABORT_STATES | {"", "PREREGISTERED"})
             if cur_est != "RUNNING" and not is_legacy_accepted_prereg and not is_unconsumed_terminal:
@@ -3005,15 +3221,10 @@ class FoundryLedger:
             if c_ep and c_ep != persisted_job_ep:
                 conn.execute("COMMIT")
                 return {"claimed": False, "stale_ignored": True, "epoch_conflict": True, "backlog_applied": False}
-            bl_row = (
-                conn.execute("SELECT * FROM research_backlog WHERE item_id = ? AND project_id = ?", (bid, project_id)).fetchone()
-                if bid
-                else None
-            )
-            cur_bl = dict(bl_row) if bl_row is not None else {}
-            cur_bl_st = str(cur_bl.get("status") or "").strip().upper()
+            cur_bl = dict(bl_row)
+            cur_bl_st = cur_bl.get("status", "")
             can_restore_finalized = False
-            if bl_row is not None and cur_bl_st in FINALIZED_BACKLOG_STATES:
+            if cur_bl_st in FINALIZED_BACKLOG_STATES:
                 if resolved and followup_item is not None and cur_bl_st == "RESOLVED":
                     can_restore_finalized = self._resolution_epoch_owned_by_experiment(
                         conn,
@@ -3036,163 +3247,185 @@ class FoundryLedger:
                 if result is not None
                 else str(erow["result_json"] or "{}")
             )
-            upd_exp = conn.execute(
-                """
-                UPDATE preregistered_experiments
-                SET status = ?, slurm_job_key = CASE WHEN TRIM(slurm_job_key) = '' THEN ? ELSE slurm_job_key END,
-                    result_json = ?, harvested_by_backlog = 1, updated_at = ?
-                WHERE exp_id = ? AND project_id = ? AND harvested_by_backlog = 0
-                """,
-                (eff_est, src_jkey, r_json, now, src_eid, project_id),
-            )
-            if upd_exp.rowcount != 1:
+
+            def _ensure_followup_inserted() -> None:
+                if followup_item is None:
+                    return
+                fp_f = _canon_id(followup_item["fingerprint"])
+                ex_f = conn.execute(
+                    "SELECT item_id FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
+                    (project_id, fp_f),
+                ).fetchone()
+                if ex_f is None:
+                    f_bind = hashlib.sha256(f"{project_id}|{fp_f}".encode("utf-8")).hexdigest()[:12]
+                    conn.execute(
+                        """
+                        INSERT INTO research_backlog
+                        (item_id, project_id, fingerprint, tier, ev_score, action_type, target_rel_path, anchor_locator,
+                         problem_statement, hold_history_json, attempt_count, max_attempts, status, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, 'OPEN', ?, ?)
+                        """,
+                        (
+                            f"bl-{f_bind}",
+                            project_id,
+                            fp_f,
+                            int(followup_item.get("tier", 1)),
+                            float(followup_item.get("ev_score", 95.0)),
+                            _canon_enum(followup_item["action_type"]),
+                            str(followup_item.get("target_rel_path", "paper/main.tex")),
+                            str(followup_item.get("anchor_locator", "")),
+                            str(followup_item["problem_statement"]),
+                            int(followup_item.get("max_attempts", 3)),
+                            now,
+                            now,
+                        ),
+                    )
+
+            superseded = set()
+            for peer in peers:
+                eid = peer["exp_id"]
+                exp, job, _, _, conflict = self._validate_slurm_owners(conn, project_id, eid, "", bid)
+                if (conflict or not exp or exp["harvested_by_backlog"] or not job
+                        or not is_slurm_terminal_state(job["state"])
+                        or (peer.get("epoch_id") and peer["epoch_id"] != job["epoch_id"])
+                        or exp["status"] not in {"RUNNING", "PREREGISTERED", peer["new_exp_status"]}):
+                    continue
+                superseded.add(eid)
+                if exp["status"] != peer["new_exp_status"]:
+                    conn.execute(
+                        """UPDATE preregistered_experiments SET status = ?, result_json = ?, updated_at = ?
+                           WHERE exp_id = ? AND project_id = ?""",
+                        (peer["new_exp_status"], json.dumps(peer["result"], sort_keys=True, ensure_ascii=False),
+                         now, eid, project_id),
+                    )
+            if not can_restore_finalized and self._has_competing_live_or_unharvested_slurm(
+                conn, project_id=project_id, item_id=bid, exclude_exp_id=src_eid,
+                exclude_job_key=src_jkey, superseded=superseded,
+            ):
+                if not is_unconsumed_terminal and (result is not None or cur_bl_st == "IN_FLIGHT_SLURM"):
+                    conn.execute(
+                        """UPDATE preregistered_experiments SET status = ?, result_json = ?, updated_at = ?
+                           WHERE exp_id = ? AND project_id = ?""",
+                        (eff_est, r_json, now, src_eid, project_id),
+                    )
                 conn.execute("COMMIT")
                 return {"claimed": False, "stale_ignored": True, "backlog_applied": False}
-
-            backlog_applied = False
-            if bid:
-                if bl_row is not None:
-                    def _ensure_followup_inserted() -> None:
-                        if followup_item is None:
-                            return
-                        fp_f = str(followup_item["fingerprint"])
-                        ex_f = conn.execute(
-                            "SELECT item_id FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
-                            (project_id, fp_f),
-                        ).fetchone()
-                        if ex_f is None:
-                            f_bind = hashlib.sha256(f"{project_id}|{fp_f}".encode("utf-8")).hexdigest()[:12]
-                            conn.execute(
-                                """
-                                INSERT INTO research_backlog
-                                (item_id, project_id, fingerprint, tier, ev_score, action_type, target_rel_path, anchor_locator,
-                                 problem_statement, hold_history_json, attempt_count, max_attempts, status, created_at, updated_at)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, 'OPEN', ?, ?)
-                                """,
-                                (
-                                    f"bl-{f_bind}",
-                                    project_id,
-                                    fp_f,
-                                    int(followup_item.get("tier", 1)),
-                                    float(followup_item.get("ev_score", 95.0)),
-                                    str(followup_item["action_type"]),
-                                    str(followup_item.get("target_rel_path", "paper/main.tex")),
-                                    str(followup_item.get("anchor_locator", "")),
-                                    str(followup_item["problem_statement"]),
-                                    int(followup_item.get("max_attempts", 3)),
-                                    now,
-                                    now,
-                                ),
-                            )
-
-                    if cur_bl_st in FINALIZED_BACKLOG_STATES:
-                        if can_restore_finalized:
-                            _ensure_followup_inserted()
-                            backlog_applied = True
+            if can_restore_finalized:
+                _ensure_followup_inserted()
+            elif resolved:
+                eff_res_ep = persisted_job_ep
+                hist = json.loads(cur_bl.get("hold_history_json") or "[]")
+                if hold_critique:
+                    hist.append(hold_critique[:1200])
+                attempts = int(cur_bl["attempt_count"]) + (1 if count_attempt else 0)
+                conn.execute(
+                    """
+                    UPDATE research_backlog
+                    SET attempt_count = ?, hold_history_json = ?, status = 'RESOLVED',
+                        resolution_epoch_id = ?,
+                        updated_at = ?
+                    WHERE item_id = ? AND project_id = ?
+                    """,
+                    (attempts, json.dumps(hist, ensure_ascii=False), eff_res_ep, now, bid, project_id),
+                )
+                _ensure_followup_inserted()
+            else:
+                eff_crit = hold_critique
+                eff_override = override_status
+                eff_cnt = count_attempt
+                eff_prob = str(cur_bl["problem_statement"])
+                eff_add_max = 0
+                subtasks_list: list[dict[str, Any]] = []
+                if failure_planner is not None:
+                    plan = failure_planner(cur_bl)
+                    eff_crit = str(plan.get("hold_critique", eff_crit))
+                    eff_override = _canon_enum(plan.get("override_status", eff_override))
+                    eff_cnt = bool(plan.get("count_attempt", eff_cnt))
+                    if str(plan.get("updated_problem_statement", "")).strip():
+                        eff_prob = str(plan["updated_problem_statement"]).strip()
+                    eff_add_max = max(0, int(plan.get("add_max_attempts", 0)))
+                    subtasks_list = list(plan.get("subtasks") or [])
+                spawned_ids: list[str] = []
+                for st_spec in subtasks_list:
+                    st_fp = _canon_id(st_spec["fingerprint"])
+                    ex_st = conn.execute(
+                        "SELECT item_id FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
+                        (project_id, st_fp),
+                    ).fetchone()
+                    if ex_st is not None:
+                        spawned_ids.append(str(ex_st["item_id"]))
                     else:
-                        if resolved:
-                            eff_res_ep = persisted_job_ep
-                            hist = json.loads(cur_bl.get("hold_history_json") or "[]")
-                            if hold_critique:
-                                hist.append(hold_critique[:1200])
-                            attempts = int(cur_bl["attempt_count"]) + (1 if count_attempt else 0)
-                            conn.execute(
-                                """
-                                UPDATE research_backlog
-                                SET attempt_count = ?, hold_history_json = ?, status = 'RESOLVED',
-                                    resolution_epoch_id = ?,
-                                    updated_at = ?
-                                WHERE item_id = ? AND project_id = ?
-                                """,
-                                (attempts, json.dumps(hist, ensure_ascii=False), eff_res_ep, now, bid, project_id),
-                            )
-                            _ensure_followup_inserted()
-                            backlog_applied = True
-                        elif not self._has_competing_live_or_unharvested_slurm(
-                            conn,
-                            project_id=project_id,
-                            item_id=bid,
-                            exclude_exp_id=src_eid,
-                            exclude_job_key=src_jkey,
-                        ):
-                            eff_crit = hold_critique
-                            eff_override = override_status
-                            eff_cnt = count_attempt
-                            eff_prob = str(cur_bl["problem_statement"])
-                            eff_add_max = 0
-                            subtasks_list: list[dict[str, Any]] = []
-                            if failure_planner is not None:
-                                plan = failure_planner(cur_bl)
-                                eff_crit = str(plan.get("hold_critique", eff_crit))
-                                eff_override = str(plan.get("override_status", eff_override))
-                                eff_cnt = bool(plan.get("count_attempt", eff_cnt))
-                                if str(plan.get("updated_problem_statement", "")).strip():
-                                    eff_prob = str(plan["updated_problem_statement"]).strip()
-                                eff_add_max = max(0, int(plan.get("add_max_attempts", 0)))
-                                subtasks_list = list(plan.get("subtasks") or [])
-                            spawned_ids: list[str] = []
-                            for st_spec in subtasks_list:
-                                st_fp = str(st_spec["fingerprint"])
-                                ex_st = conn.execute(
-                                    "SELECT item_id FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
-                                    (project_id, st_fp),
-                                ).fetchone()
-                                if ex_st is not None:
-                                    spawned_ids.append(str(ex_st["item_id"]))
-                                else:
-                                    st_bind = hashlib.sha256(f"{project_id}|{st_fp}".encode("utf-8")).hexdigest()[:12]
-                                    st_iid = f"bl-{st_bind}"
-                                    conn.execute(
-                                        """
-                                        INSERT INTO research_backlog
-                                        (item_id, project_id, fingerprint, tier, ev_score, action_type, target_rel_path, anchor_locator,
-                                         problem_statement, hold_history_json, attempt_count, max_attempts, status, created_at, updated_at)
-                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, 'OPEN', ?, ?)
-                                        """,
-                                        (
-                                            st_iid,
-                                            project_id,
-                                            st_fp,
-                                            int(st_spec["tier"]),
-                                            float(st_spec["ev_score"]),
-                                            str(st_spec["action_type"]),
-                                            str(st_spec["target_rel_path"]),
-                                            str(st_spec["anchor_locator"]),
-                                            str(st_spec["problem_statement"]),
-                                            int(st_spec.get("max_attempts", 3)),
-                                            now,
-                                            now,
-                                        ),
-                                    )
-                                    spawned_ids.append(st_iid)
-                            if spawned_ids and "{spawned_ids}" in eff_crit:
-                                eff_crit = eff_crit.replace("{spawned_ids}", str(spawned_ids))
-                            hist = json.loads(cur_bl.get("hold_history_json") or "[]")
-                            if eff_crit:
-                                hist.append(eff_crit[:1200])
-                            max_att = int(cur_bl["max_attempts"]) + eff_add_max
-                            if eff_override:
-                                next_bl_st = eff_override
-                                attempts = int(cur_bl["attempt_count"]) + (1 if eff_cnt else 0)
-                            elif not eff_cnt:
-                                next_bl_st = "OPEN_RETRY"
-                                attempts = int(cur_bl["attempt_count"])
-                            else:
-                                attempts = int(cur_bl["attempt_count"]) + 1
-                                next_bl_st = "ESCALATED_TO_PI" if attempts >= max_att else "OPEN_RETRY"
-                            conn.execute(
-                                """
-                                UPDATE research_backlog
-                                SET attempt_count = ?, max_attempts = ?, problem_statement = ?, hold_history_json = ?,
-                                    status = ?, updated_at = ?
-                                WHERE item_id = ? AND project_id = ?
-                                """,
-                                (attempts, max_att, eff_prob, json.dumps(hist, ensure_ascii=False), next_bl_st, now, bid, project_id),
-                            )
-                            backlog_applied = True
+                        st_bind = hashlib.sha256(f"{project_id}|{st_fp}".encode("utf-8")).hexdigest()[:12]
+                        st_iid = f"bl-{st_bind}"
+                        conn.execute(
+                            """
+                            INSERT INTO research_backlog
+                            (item_id, project_id, fingerprint, tier, ev_score, action_type, target_rel_path, anchor_locator,
+                             problem_statement, hold_history_json, attempt_count, max_attempts, status, created_at, updated_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, 'OPEN', ?, ?)
+                            """,
+                            (
+                                st_iid,
+                                project_id,
+                                st_fp,
+                                int(st_spec["tier"]),
+                                float(st_spec["ev_score"]),
+                                _canon_enum(st_spec["action_type"]),
+                                str(st_spec["target_rel_path"]),
+                                str(st_spec["anchor_locator"]),
+                                str(st_spec["problem_statement"]),
+                                int(st_spec.get("max_attempts", 3)),
+                                now,
+                                now,
+                            ),
+                        )
+                        spawned_ids.append(st_iid)
+                if spawned_ids and "{spawned_ids}" in eff_crit:
+                    eff_crit = eff_crit.replace("{spawned_ids}", str(spawned_ids))
+                hist = json.loads(cur_bl.get("hold_history_json") or "[]")
+                if eff_crit:
+                    hist.append(eff_crit[:1200])
+                max_att = int(cur_bl["max_attempts"]) + eff_add_max
+                if eff_override:
+                    next_bl_st = eff_override
+                    attempts = int(cur_bl["attempt_count"]) + (1 if eff_cnt else 0)
+                elif not eff_cnt:
+                    next_bl_st = "OPEN_RETRY"
+                    attempts = int(cur_bl["attempt_count"])
+                else:
+                    attempts = int(cur_bl["attempt_count"]) + 1
+                    next_bl_st = "ESCALATED_TO_PI" if attempts >= max_att else "OPEN_RETRY"
+                conn.execute(
+                    """
+                    UPDATE research_backlog
+                    SET attempt_count = ?, max_attempts = ?, problem_statement = ?, hold_history_json = ?,
+                        status = ?, updated_at = ?
+                    WHERE item_id = ? AND project_id = ?
+                    """,
+                    (attempts, max_att, eff_prob, json.dumps(hist, ensure_ascii=False), next_bl_st, now, bid, project_id),
+                )
 
+            # Consume only after the backlog update or owned follow-up repair succeeded.
+            if superseded:
+                conn.executemany(
+                    """UPDATE preregistered_experiments
+                       SET result_json = json_set(CASE WHEN json_valid(result_json) THEN result_json ELSE '{}' END,
+                                                  '$.terminal_status', status),
+                           status = 'SUPERSEDED', harvested_by_backlog = 1, updated_at = ?
+                       WHERE exp_id = ? AND project_id = ?""",
+                    [(now, eid, project_id) for eid in superseded],
+                )
+            if not src_jrow["backlog_item_id"]:
+                conn.execute("UPDATE slurm_jobs SET backlog_item_id = ? WHERE job_key = ?", (bid, src_jkey))
+            conn.execute(
+                """UPDATE preregistered_experiments
+                   SET status = ?, slurm_job_key = ?, backlog_item_id = ?, result_json = ?,
+                       harvested_by_backlog = 1, updated_at = ?
+                   WHERE exp_id = ? AND project_id = ?""",
+                (eff_est, src_jkey, bid, r_json, now, src_eid, project_id),
+            )
             conn.execute("COMMIT")
-            return {"claimed": True, "stale_ignored": False, "backlog_applied": backlog_applied, "status": eff_est}
+            return {"claimed": True, "stale_ignored": False, "backlog_applied": True, "status": eff_est}
         except Exception:
             try:
                 conn.execute("ROLLBACK")
@@ -3218,7 +3451,10 @@ class FoundryLedger:
         source_exp_id: str = "",
     ) -> dict[str, Any]:
         """Mark backlog item `RESOLVED`, `IN_FLIGHT_SLURM`, `OPEN_RETRY`, `SPLIT_INTO_SUBTASKS`, or `ESCALATED_TO_PI`."""
-        src_eid_norm = str(source_exp_id or "").strip()
+        item_id = _canon_id(item_id)
+        epoch_id = _canon_id(epoch_id)
+        override_status = _canon_enum(override_status)
+        src_eid_norm = _canon_id(source_exp_id)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -3228,7 +3464,7 @@ class FoundryLedger:
                 conn.execute("ROLLBACK")
                 raise KeyError(f"Backlog item {item_id!r} not found.")
             cur = dict(row)
-            cur_st_norm = str(cur.get("status") or "").strip().upper()
+            cur_st_norm = cur.get("status", "")
             # R10-02, R11-01, R12-01 & R12-05: Protect finalized backlog states unconditionally, enforce Slurm failure
             # ownership on `IN_FLIGHT_SLURM`, and enforce single-shot idempotent experiment accounting via `harvested_by_backlog`!
             if cur_st_norm in FINALIZED_BACKLOG_STATES:
@@ -3250,8 +3486,8 @@ class FoundryLedger:
                 ).fetchone()
                 if (
                     src_r is None
-                    or str(src_r["backlog_item_id"] or "").strip() != item_id
-                    or str(src_r["execution_mode"] or "").strip().lower() != "slurm"
+                    or src_r["backlog_item_id"] != item_id
+                    or src_r["execution_mode"] != "slurm"
                     or int(src_r["harvested_by_backlog"] or 0) != 0
                 ):
                     conn.execute("COMMIT")
@@ -3310,7 +3546,10 @@ class FoundryLedger:
         local_lease_sec: float = 300.0,
     ) -> dict[str, Any]:
         """Transactionally acquire single-inflight execution rights for `local_cpu` with post-lock lease/PID & ownership fencing (`R17-02`/`R17-05`)."""
-        req_bid = str(backlog_item_id or "").strip()
+        project_id = self._project_ref(project_id)
+        exp_id = _canon_id(exp_id)
+        base_epoch_id = _canon_id(base_epoch_id)
+        req_bid = _canon_id(backlog_item_id)
         if not req_bid:
             return {"allowed": False, "ownership_conflict": True, "terminal_rejected": True, "exclusive_claim": False, "backlog_status": ""}
         cur_pid = os.getpid()
@@ -3325,7 +3564,7 @@ class FoundryLedger:
                 "SELECT status FROM research_backlog WHERE item_id = ? AND project_id = ?",
                 (req_bid, project_id),
             ).fetchone()
-            bl_st = str(bl_row["status"] or "").strip().upper() if bl_row is not None else ""
+            bl_st = bl_row["status"] if bl_row is not None else ""
             if bl_row is None or bl_st in FINALIZED_BACKLOG_STATES:
                 conn.execute("COMMIT")
                 return {"allowed": False, "stale_ignored": True, "exclusive_claim": False, "backlog_status": bl_st}
@@ -3341,9 +3580,9 @@ class FoundryLedger:
             other_locs = conn.execute(
                 """
                 SELECT exp_id, local_lease_until, local_owner_pid FROM preregistered_experiments
-                WHERE project_id = ? AND (backlog_item_id = ? OR TRIM(backlog_item_id) = '')
-                  AND LOWER(TRIM(execution_mode)) = 'local_cpu'
-                  AND UPPER(TRIM(status)) = 'RUNNING_LOCAL' AND exp_id != ?
+                WHERE project_id = ? AND (backlog_item_id = ? OR backlog_item_id = '')
+                  AND execution_mode = 'local_cpu'
+                  AND status = 'RUNNING_LOCAL' AND exp_id != ?
                 """,
                 (project_id, req_bid, exp_id),
             ).fetchall()
@@ -3353,7 +3592,7 @@ class FoundryLedger:
                         """
                         UPDATE preregistered_experiments
                         SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ?
-                        WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'
+                        WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'
                         """,
                         (now, str(o_loc["exp_id"]), project_id),
                     )
@@ -3371,12 +3610,12 @@ class FoundryLedger:
                 if str(existing["project_id"] or "") != project_id:
                     conn.execute("COMMIT")
                     return {"allowed": False, "mode_conflict": True, "terminal_rejected": True, "exclusive_claim": False, "backlog_status": bl_st}
-                ex_mode_loc = str(existing["execution_mode"] or "").strip().lower()
+                ex_mode_loc = existing["execution_mode"]
                 if ex_mode_loc != "local_cpu":
                     conn.execute("COMMIT")
                     return {"allowed": False, "mode_conflict": True, "terminal_rejected": True, "exclusive_claim": False, "backlog_status": bl_st}
-                ex_bid_loc = str(existing["backlog_item_id"] or "").strip()
-                ex_st = str(existing["status"] or "").strip().upper()
+                ex_bid_loc = existing["backlog_item_id"]
+                ex_st = existing["status"]
                 if ex_bid_loc and ex_bid_loc != req_bid:
                     conn.execute("COMMIT")
                     return {"allowed": False, "ownership_conflict": True, "terminal_rejected": True, "exclusive_claim": False, "backlog_status": bl_st}
@@ -3412,7 +3651,7 @@ class FoundryLedger:
                     local_lease_until = excluded.local_lease_until,
                     local_owner_pid = excluded.local_owner_pid,
                     updated_at = excluded.updated_at
-                WHERE LOWER(TRIM(preregistered_experiments.execution_mode)) = 'local_cpu'
+                WHERE preregistered_experiments.execution_mode = 'local_cpu'
                 """,
                 (exp_id, project_id, req_bid, base_epoch_id, m_sha, m_json, claim_token, lease_until, cur_pid, now, now),
             )
@@ -3437,8 +3676,10 @@ class FoundryLedger:
         promotion_lease_sec: float = 120.0,
     ) -> bool:
         """Validate live post-lock `claim_token` & exact non-empty `backlog_item_id` ownership and extend lease (`R18-05`)."""
-        tok_norm = str(claim_token or "").strip()
-        req_bid = str(backlog_item_id or "").strip()
+        project_id = self._project_ref(project_id)
+        exp_id = _canon_id(exp_id)
+        tok_norm = _canon_id(claim_token)
+        req_bid = _canon_id(backlog_item_id)
         if not tok_norm or not req_bid:
             return False
         conn = self._connect()
@@ -3451,20 +3692,20 @@ class FoundryLedger:
             ).fetchone()
             if (
                 erow is None
-                or str(erow["execution_mode"] or "").strip().lower() != "local_cpu"
-                or str(erow["status"] or "").strip().upper() != "RUNNING_LOCAL"
-                or str(erow["local_claim_token"] or "").strip() != tok_norm
+                or erow["execution_mode"] != "local_cpu"
+                or erow["status"] != "RUNNING_LOCAL"
+                or erow["local_claim_token"] != tok_norm
             ):
                 conn.execute("COMMIT")
                 return False
             if _is_local_claim_abandoned(dict(erow), now):
                 conn.execute(
-                    "UPDATE preregistered_experiments SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ? WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'",
+                    "UPDATE preregistered_experiments SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ? WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'",
                     (now, exp_id, project_id),
                 )
                 conn.execute("COMMIT")
                 return False
-            bid = str(erow["backlog_item_id"] or "").strip()
+            bid = erow["backlog_item_id"]
             if not bid or bid != req_bid:
                 conn.execute("COMMIT")
                 return False
@@ -3472,7 +3713,7 @@ class FoundryLedger:
                 "SELECT status FROM research_backlog WHERE item_id = ? AND project_id = ?",
                 (bid, project_id),
             ).fetchone()
-            bl_st = str(bl_row["status"] or "").strip().upper() if bl_row is not None else ""
+            bl_st = bl_row["status"] if bl_row is not None else ""
             if bl_row is None or bl_st in FINALIZED_BACKLOG_STATES or bl_st == "IN_FLIGHT_SLURM":
                 conn.execute("COMMIT")
                 return False
@@ -3503,7 +3744,9 @@ class FoundryLedger:
 
     def abort_local_experiment_claim(self, *, exp_id: str, project_id: str, claim_token: str = "") -> bool:
         """Exception-safe cleanup releasing an active `RUNNING_LOCAL` claim; requires matching non-empty `claim_token` (`R16-02`)."""
-        tok_norm = str(claim_token or "").strip()
+        project_id = self._project_ref(project_id)
+        exp_id = _canon_id(exp_id)
+        tok_norm = _canon_id(claim_token)
         if not tok_norm:
             return False
         conn = self._connect()
@@ -3516,12 +3759,12 @@ class FoundryLedger:
             ).fetchone()
             if (
                 row is None
-                or str(row["execution_mode"] or "").strip().lower() != "local_cpu"
-                or str(row["status"] or "").strip().upper() != "RUNNING_LOCAL"
+                or row["execution_mode"] != "local_cpu"
+                or row["status"] != "RUNNING_LOCAL"
             ):
                 conn.execute("COMMIT")
                 return False
-            cur_tok = str(row["local_claim_token"] or "").strip()
+            cur_tok = row["local_claim_token"]
             if not cur_tok or tok_norm != cur_tok:
                 conn.execute("COMMIT")
                 return False
@@ -3529,7 +3772,7 @@ class FoundryLedger:
                 """
                 UPDATE preregistered_experiments
                 SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ?
-                WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'
+                WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'
                 """,
                 (now, exp_id, project_id),
             )
@@ -3563,11 +3806,18 @@ class FoundryLedger:
         followup_item: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Atomically fence post-lock `claim_token` & exact `backlog_item_id`, CAS-promote incumbent, finalize `RUNNING_LOCAL`, and resolve backlog (`R17-02`/`R17-05`)."""
-        tok_norm = str(claim_token or "").strip()
-        req_bid = str(backlog_item_id or "").strip()
+        project_id = self._project_ref(project_id)
+        exp_id = _canon_id(exp_id)
+        trial_epoch_id = _canon_id(trial_epoch_id)
+        if not trial_epoch_id:
+            raise ValueError("trial_epoch_id must be non-empty.")
+        expected_parent_epoch_id = _canon_id(expected_parent_epoch_id)
+        action_type = _canon_enum(action_type)
+        tok_norm = _canon_id(claim_token)
+        req_bid = _canon_id(backlog_item_id)
         if not tok_norm or not req_bid:
             return {"promoted": False, "finalized": False, "stale_ignored": True, "fenced_out": True, "ownership_conflict": not bool(req_bid), "verdict": "FENCED_OUT", "incumbent_epoch_id": "", "reason": "Empty claim_token or backlog_item_id rejected."}
-        tgt_st = str(new_exp_status or "").strip().upper()
+        tgt_st = _canon_enum(new_exp_status)
         r_json = json.dumps(result or {}, sort_keys=True, ensure_ascii=False)
         conn = self._connect()
         try:
@@ -3579,15 +3829,23 @@ class FoundryLedger:
             ).fetchone()
             cur_inc = str(meta["incumbent_epoch_id"]) if meta else ""
             promos = int(meta["promotions_count"]) if meta else 0
+            digest, replay = self._promotion_replay(
+                conn, project_id, trial_epoch_id, meta, local=True,
+                request=(expected_parent_epoch_id, trial_content_sha256, worktree_dir, req_bid,
+                         action_type, author_model, reason, exp_id, tok_norm, tgt_st, r_json, followup_item),
+            )
+            if replay is not None:
+                conn.execute("COMMIT")
+                return replay
             erow = conn.execute(
                 "SELECT * FROM preregistered_experiments WHERE exp_id = ? AND project_id = ?",
                 (exp_id, project_id),
             ).fetchone()
             if (
                 erow is None
-                or str(erow["execution_mode"] or "").strip().lower() != "local_cpu"
-                or str(erow["status"] or "").strip().upper() != "RUNNING_LOCAL"
-                or str(erow["local_claim_token"] or "").strip() != tok_norm
+                or erow["execution_mode"] != "local_cpu"
+                or erow["status"] != "RUNNING_LOCAL"
+                or erow["local_claim_token"] != tok_norm
             ):
                 conn.execute("COMMIT")
                 return {
@@ -3601,7 +3859,7 @@ class FoundryLedger:
                 }
             if _is_local_claim_abandoned(dict(erow), now):
                 conn.execute(
-                    "UPDATE preregistered_experiments SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ? WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'",
+                    "UPDATE preregistered_experiments SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ? WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'",
                     (now, exp_id, project_id),
                 )
                 conn.execute("COMMIT")
@@ -3615,7 +3873,7 @@ class FoundryLedger:
                     "incumbent_epoch_id": cur_inc,
                     "reason": "Local execution claim expired before promotion.",
                 }
-            persisted_bid = str(erow["backlog_item_id"] or "").strip()
+            persisted_bid = erow["backlog_item_id"]
             if not persisted_bid or persisted_bid != req_bid:
                 conn.execute("COMMIT")
                 return {
@@ -3630,7 +3888,7 @@ class FoundryLedger:
                 }
             bid = persisted_bid
             bl_row = conn.execute("SELECT * FROM research_backlog WHERE item_id = ? AND project_id = ?", (bid, project_id)).fetchone()
-            cur_bl_st = str(bl_row["status"] or "").strip().upper() if bl_row is not None else ""
+            cur_bl_st = bl_row["status"] if bl_row is not None else ""
             if (
                 bl_row is None
                 or cur_bl_st in FINALIZED_BACKLOG_STATES
@@ -3662,16 +3920,16 @@ class FoundryLedger:
             final_verdict = "PROMOTED"
             final_reason = reason
             meta_fenced = False
-            if meta is None:
-                # R20-01: no incumbent pointer row -> fence out (result is kept, backlog reopened, zero streak penalty).
+            if not cur_inc:
                 final_promote = False
                 final_verdict = "FENCED_OUT"
-                final_reason = "Project has no autopilot metadata row (incumbent never seeded); local promotion fenced out."
+                final_reason = "Project incumbent has not been seeded; local promotion fenced out."
                 meta_fenced = True
-            elif cur_inc and cur_inc != expected_parent_epoch_id:
+            elif erow["base_epoch_id"] != expected_parent_epoch_id or cur_inc != expected_parent_epoch_id:
                 final_promote = False
                 final_verdict = "STALE_BASE"
-                final_reason = f"Stale base: incumbent advanced from `{expected_parent_epoch_id}` to `{cur_inc}`; rebase required."
+                final_reason = (f"Stale base: claimed {erow['base_epoch_id']!r}, expected "
+                                f"{expected_parent_epoch_id!r}, incumbent {cur_inc!r}.")
             else:
                 seen = conn.execute(
                     "SELECT first_epoch_id FROM seen_content_hashes WHERE project_id = ? AND content_sha256 = ?",
@@ -3684,14 +3942,14 @@ class FoundryLedger:
 
             conn.execute(
                 """
-                INSERT OR REPLACE INTO candidate_epochs
+                INSERT INTO candidate_epochs
                 (project_id, epoch_id, parent_epoch_id, content_sha256, worktree_dir, backlog_item_id, action_type, author_model, verdict, verdict_reason, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     project_id,
                     trial_epoch_id,
-                    expected_parent_epoch_id,
+                    erow["base_epoch_id"],
                     trial_content_sha256,
                     worktree_dir,
                     bid,
@@ -3737,7 +3995,7 @@ class FoundryLedger:
                     (attempts, trial_epoch_id, now, bid, project_id),
                 )
                 if followup_item is not None:
-                    fp_f = str(followup_item["fingerprint"])
+                    fp_f = _canon_id(followup_item["fingerprint"])
                     ex_f = conn.execute(
                         "SELECT item_id FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
                         (project_id, fp_f),
@@ -3757,7 +4015,7 @@ class FoundryLedger:
                                 fp_f,
                                 int(followup_item.get("tier", 1)),
                                 float(followup_item.get("ev_score", 96.0)),
-                                str(followup_item["action_type"]),
+                                _canon_enum(followup_item["action_type"]),
                                 str(followup_item.get("target_rel_path", "paper/main.tex")),
                                 str(followup_item.get("anchor_locator", "")),
                                 str(followup_item["problem_statement"]),
@@ -3804,8 +4062,7 @@ class FoundryLedger:
                 },
                 ts=now,
             )
-            conn.execute("COMMIT")
-            return {
+            outcome = {
                 "promoted": final_promote,
                 "finalized": True,
                 "stale_ignored": False,
@@ -3814,6 +4071,9 @@ class FoundryLedger:
                 "incumbent_epoch_id": out_inc,
                 "reason": final_reason,
             }
+            self._record_promotion_receipt(conn, project_id, trial_epoch_id, digest, outcome)
+            conn.execute("COMMIT")
+            return outcome
         except Exception:
             try:
                 conn.execute("ROLLBACK")
@@ -3841,11 +4101,15 @@ class FoundryLedger:
         followup_item: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Atomically fence post-lock live lease & exact non-empty `backlog_item_id`, release `RUNNING_LOCAL`, and commit backlog outcome (`R18-05`)."""
-        tok_norm = str(claim_token or "").strip()
-        req_bid = str(backlog_item_id or "").strip()
+        project_id = self._project_ref(project_id)
+        exp_id = _canon_id(exp_id)
+        epoch_id = _canon_id(epoch_id)
+        override_status = _canon_enum(override_status)
+        tok_norm = _canon_id(claim_token)
+        req_bid = _canon_id(backlog_item_id)
         if not tok_norm or not req_bid:
             return {"finalized": False, "stale_ignored": True, "fenced_out": True, "ownership_conflict": not bool(req_bid), "backlog_status": ""}
-        tgt_st = str(new_exp_status or "").strip().upper()
+        tgt_st = _canon_enum(new_exp_status)
         r_json = json.dumps(result or {}, sort_keys=True, ensure_ascii=False)
         conn = self._connect()
         try:
@@ -3857,23 +4121,23 @@ class FoundryLedger:
             ).fetchone()
             if (
                 erow is None
-                or str(erow["execution_mode"] or "").strip().lower() != "local_cpu"
-                or str(erow["status"] or "").strip().upper() != "RUNNING_LOCAL"
+                or erow["execution_mode"] != "local_cpu"
+                or erow["status"] != "RUNNING_LOCAL"
             ):
                 conn.execute("COMMIT")
                 return {"finalized": False, "stale_ignored": True, "backlog_status": ""}
-            cur_tok = str(erow["local_claim_token"] or "").strip()
+            cur_tok = erow["local_claim_token"]
             if not cur_tok or tok_norm != cur_tok:
                 conn.execute("COMMIT")
                 return {"finalized": False, "stale_ignored": True, "fenced_out": True, "backlog_status": ""}
             if _is_local_claim_abandoned(dict(erow), now):
                 conn.execute(
-                    "UPDATE preregistered_experiments SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ? WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'",
+                    "UPDATE preregistered_experiments SET status = 'LOCAL_ABORTED', local_lease_until = 0.0, updated_at = ? WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'",
                     (now, exp_id, project_id),
                 )
                 conn.execute("COMMIT")
                 return {"finalized": False, "stale_ignored": True, "fenced_out": True, "lease_expired": True, "backlog_status": ""}
-            bid = str(erow["backlog_item_id"] or "").strip()
+            bid = erow["backlog_item_id"]
             if not bid or bid != req_bid:
                 conn.execute("COMMIT")
                 return {"finalized": False, "stale_ignored": True, "fenced_out": True, "ownership_conflict": True, "backlog_status": ""}
@@ -3881,7 +4145,7 @@ class FoundryLedger:
                 """
                 UPDATE preregistered_experiments
                 SET status = ?, result_json = ?, harvested_by_backlog = 1, local_lease_until = 0.0, updated_at = ?
-                WHERE exp_id = ? AND project_id = ? AND UPPER(TRIM(status)) = 'RUNNING_LOCAL'
+                WHERE exp_id = ? AND project_id = ? AND status = 'RUNNING_LOCAL'
                 """,
                 (tgt_st, r_json, now, exp_id, project_id),
             )
@@ -3893,7 +4157,7 @@ class FoundryLedger:
                 ).fetchone()
                 if bl_row is not None:
                     cur_bl = dict(bl_row)
-                    cur_bl_st = str(cur_bl.get("status") or "").strip().upper()
+                    cur_bl_st = cur_bl.get("status", "")
                     out_bl_st = cur_bl_st
                     if cur_bl_st not in FINALIZED_BACKLOG_STATES:
                         if resolved:
@@ -3913,7 +4177,7 @@ class FoundryLedger:
                             )
                             out_bl_st = "RESOLVED"
                             if followup_item is not None:
-                                fp_f = str(followup_item["fingerprint"])
+                                fp_f = _canon_id(followup_item["fingerprint"])
                                 ex_f = conn.execute(
                                     "SELECT item_id FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
                                     (project_id, fp_f),
@@ -3933,7 +4197,7 @@ class FoundryLedger:
                                             fp_f,
                                             int(followup_item.get("tier", 1)),
                                             float(followup_item.get("ev_score", 96.0)),
-                                            str(followup_item["action_type"]),
+                                            _canon_enum(followup_item["action_type"]),
                                             str(followup_item.get("target_rel_path", "paper/main.tex")),
                                             str(followup_item.get("anchor_locator", "")),
                                             str(followup_item["problem_statement"]),
@@ -3958,7 +4222,7 @@ class FoundryLedger:
                             if failure_planner is not None:
                                 plan = failure_planner(cur_bl)
                                 eff_crit = str(plan.get("hold_critique", eff_crit))
-                                eff_override = str(plan.get("override_status", eff_override))
+                                eff_override = _canon_enum(plan.get("override_status", eff_override))
                                 eff_cnt = bool(plan.get("count_attempt", eff_cnt))
                                 if str(plan.get("updated_problem_statement", "")).strip():
                                     eff_prob = str(plan["updated_problem_statement"]).strip()
@@ -3966,7 +4230,7 @@ class FoundryLedger:
                                 subtasks_list = list(plan.get("subtasks") or [])
                             spawned_ids: list[str] = []
                             for st_spec in subtasks_list:
-                                st_fp = str(st_spec["fingerprint"])
+                                st_fp = _canon_id(st_spec["fingerprint"])
                                 ex_st_r = conn.execute(
                                     "SELECT item_id FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
                                     (project_id, st_fp),
@@ -3989,7 +4253,7 @@ class FoundryLedger:
                                             st_fp,
                                             int(st_spec["tier"]),
                                             float(st_spec["ev_score"]),
-                                            str(st_spec["action_type"]),
+                                            _canon_enum(st_spec["action_type"]),
                                             str(st_spec["target_rel_path"]),
                                             str(st_spec["anchor_locator"]),
                                             str(st_spec["problem_statement"]),
@@ -4049,6 +4313,13 @@ class FoundryLedger:
         result: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Immutably freeze experiment estimand, denominator, seeds, and null/contradiction rule prior to run."""
+        project_id = self._project_ref(project_id)
+        exp_id = _canon_id(exp_id)
+        backlog_item_id = _canon_id(backlog_item_id)
+        base_epoch_id = _canon_id(base_epoch_id)
+        slurm_job_key = _canon_id(slurm_job_key)
+        execution_mode = _canon_enum(execution_mode, lower=True)
+        status = _canon_enum(status)
         now = time.time()
         m_json = json.dumps(manifest, sort_keys=True, ensure_ascii=False)
         m_sha = hashlib.sha256(m_json.encode("utf-8")).hexdigest()
@@ -4056,11 +4327,13 @@ class FoundryLedger:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            existing = conn.execute("SELECT manifest_sha256 FROM preregistered_experiments WHERE exp_id = ?", (exp_id,)).fetchone()
+            existing = conn.execute("SELECT project_id, manifest_sha256 FROM preregistered_experiments WHERE exp_id = ?", (exp_id,)).fetchone()
+            if existing and existing["project_id"] != project_id:
+                raise ValueError(f"Experiment {exp_id!r} belongs to another project.")
             if existing is not None and str(existing["manifest_sha256"]) != m_sha:
                 conn.execute("ROLLBACK")
                 raise RuntimeError(f"Pre-registration violation: cannot alter frozen manifest for `{exp_id}`!")
-            init_gpu_charged = 0.0 if str(status or "").strip().upper() == "PREREGISTERED" else -1.0
+            init_gpu_charged = 0.0 if status == "PREREGISTERED" else -1.0
             conn.execute(
                 """
                 INSERT INTO preregistered_experiments

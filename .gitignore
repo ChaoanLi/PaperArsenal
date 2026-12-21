@@ -8,6 +8,7 @@ foundry/_bundled_skills/
 .foundry_*/
 .arsenal/
 .pytest_cache/
+.pytest_tmp/
 .coverage
 .coverage.*
 htmlcov/

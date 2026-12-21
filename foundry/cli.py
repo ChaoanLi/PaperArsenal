@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import sqlite3
 import subprocess
 import sys
 from typing import Any
@@ -150,6 +152,52 @@ def _resolve_roots(args: argparse.Namespace, profile: ClusterProfile) -> tuple[P
     return home, scratch
 
 
+_ID_COLUMNS = {
+    "projects": "project_id playbook",
+    "hypotheses": "project_id hypothesis_id playbook",
+    "sealed_holdouts": "project_id opened_by_hypothesis",
+    "blind_audit_seals": "project_id seal_id hypothesis_id",
+    "directives": "project_id",
+    "project_autopilot_meta": "project_id latest_epoch_id incumbent_epoch_id",
+    "project_checklists": "project_id item_id",
+    "slurm_jobs": "project_id job_key slurm_job_id epoch_id backlog_item_id dispatch_token",
+    "candidate_epochs": "project_id epoch_id parent_epoch_id backlog_item_id",
+    "promotion_receipts": "project_id epoch_id",
+    "seen_content_hashes": "project_id first_epoch_id",
+    "research_backlog": "project_id item_id resolution_epoch_id fingerprint",
+    "preregistered_experiments": "project_id exp_id backlog_item_id base_epoch_id slurm_job_key local_claim_token",
+}
+
+
+def _ledger_identifier_warnings(path: Path) -> list[str]:
+    """Inspect the on-disk schema without initializing, upgrading or healing it."""
+    warnings = []
+    if not path.is_file():
+        return warnings
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
+            for table, names in _ID_COLUMNS.items():
+                available = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                columns = [name for name in names.split() if name in available]
+                if table == "project_autopilot_meta" and {"project_id", "work_state", "last_summary"} <= available:
+                    for pid, reason in conn.execute(
+                        "SELECT project_id, last_summary FROM project_autopilot_meta WHERE work_state='BLOCKED_SLURM_CONFIG'"
+                    ):
+                        warnings.append(f"WARNING: {pid}: {reason}")
+                if table == "slurm_jobs" and {"project_id", "slurm_job_id", "state"} <= available:
+                    for pid, jid in conn.execute("SELECT project_id, slurm_job_id FROM slurm_jobs WHERE state='OUTCOME_UNKNOWN'"):
+                        warnings.append(f"WARNING: {pid}: Slurm job {jid} OUTCOME_UNKNOWN. GPU reservation retained.")
+                if not columns:
+                    continue
+                for rowid, *values in conn.execute(f"SELECT rowid, {', '.join(columns)} FROM {table}"):
+                    for column, value in zip(columns, values):
+                        if isinstance(value, str) and value != value.strip():
+                            warnings.append(f"WARNING: non-canonical identifier in {table} rowid={rowid}, {column}={value!r}")
+    except sqlite3.Error as exc:
+        warnings.append(f"WARNING: could not inspect ledger identifiers ({exc})")
+    return warnings
+
+
 def _open_default_ledger(home: Path, scratch: Path, *, ingest: bool = True) -> FoundryLedger:
     db_path = home / ".foundry" / "state" / "ledger.sqlite"
     events_dir = scratch / "foundry" / "events"
@@ -253,6 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_auto.add_argument("--max-cycles", type=int, default=50, help="Maximum multi-project autonomous cycles (default: 50 in --continuous, 1 in static scan)")
     p_auto.add_argument("--interval-sec", type=float, default=45.0, help="Poll interval in seconds while waiting on Slurm jobs")
     p_auto.add_argument("--max-agent-calls", type=int, default=300, help="Per-project LLM call budget cap")
+    p_auto.add_argument("--slurm-accounting-grace-sec", type=float, default=ClosedLoopBudget.slurm_accounting_grace_sec)
     p_auto.add_argument("--max-gpu-hours", type=float, default=48.0, help="Per-project Slurm GPU-hour reservation cap")
     p_auto.add_argument("--max-no-improve", type=int, default=5, help="Consecutive rejected trials before marking a project STALLED_NO_IMPROVEMENT")
     p_auto.add_argument("--online-peers", action="store_true", help="Auto-fetch matched target-venue arXiv .tex exemplars into .foundry/peers/tex_src")
@@ -732,6 +781,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             _print_out(snap, as_json=True)
         else:
+            for project in snap["projects"]:
+                for job in project["slurm_jobs"]:
+                    if job["state"] == "OUTCOME_UNKNOWN":
+                        project["progress"]["remaining_steps"].insert(0, f"Slurm job {job['slurm_job_id']} OUTCOME_UNKNOWN. GPU reservation retained.")
+                if project["work_state"] == "BLOCKED_SLURM_CONFIG":
+                    project["progress"]["remaining_steps"].insert(0, project["last_summary"])
             print(format_progress_report(snap, project_filter=args.project_id, lang=ui_lang, ascii_only=args.ascii))
         return 0
 
@@ -914,6 +969,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_cycles=args.max_cycles,
                 max_agent_calls_per_project=args.max_agent_calls,
                 max_gpu_hours_per_project=args.max_gpu_hours,
+                slurm_accounting_grace_sec=args.slurm_accounting_grace_sec,
                 max_no_improve_streak=args.max_no_improve,
                 poll_interval_sec=args.interval_sec,
             )
@@ -1055,6 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
         rep = adopt_existing_draft(d_dir, snap)
         proj_id = args.id or f"{d_dir.name}-{hashlib.sha256(str(d_dir).encode('utf-8')).hexdigest()[:6]}"
         ledger = _open_default_ledger(home, scratch)
+        proj_id = ledger._project_ref(proj_id)
         ledger.register_project(proj_id, d_dir.name, "adopt", "TBD", "adopted", d_dir)
         rep["project_id"] = proj_id
         _print_out(rep, as_json=True)
@@ -1579,6 +1636,7 @@ def main(argv: list[str] | None = None) -> int:
         sq_txt = Path(args.showquota_file).read_text(encoding="utf-8") if args.showquota_file else None
         rep = run_cluster_doctor(home, scratch, profile, showquota_text=sq_txt)
         out = rep.to_dict()
+        out["warnings"].extend(_ledger_identifier_warnings(home / ".foundry" / "state" / "ledger.sqlite"))
         out["discovered_agent_clis"] = probe_agent_clis()
         out["discovered_sibling_skills"] = discover_sibling_scripts()
         _print_out(out, as_json=True)

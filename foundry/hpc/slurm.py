@@ -53,10 +53,14 @@ def _validate_spec_fields(spec: SlurmJobSpec) -> None:
         raise ValueError("container_sqfs cannot contain newline characters.")
 
 
+def _walltime_seconds(hours: float, max_hours: float) -> int:
+    clamped = max(0.1, min(hours, max_hours))
+    return int(round(clamped * 3600))
+
+
 def format_slurm_walltime(hours: float, max_hours: float) -> str:
     """Format hours into `HH:MM:SS`, clamping safely below cluster `max_walltime_hours`."""
-    clamped = max(0.1, min(hours, max_hours))
-    total_seconds = int(round(clamped * 3600))
+    total_seconds = _walltime_seconds(hours, max_hours)
     hh = total_seconds // 3600
     mm = (total_seconds % 3600) // 60
     ss = total_seconds % 60
