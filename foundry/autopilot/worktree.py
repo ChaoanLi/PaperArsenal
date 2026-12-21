@@ -57,7 +57,7 @@ _EDITABLE_SEED_SUFFIXES = {
 }
 _SEED_EXCLUDE_DIRS = {".foundry", ".arsenal", ".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules", ".mypy_cache"}
 _MAX_SEED_FILE_BYTES = 12 * 1024 * 1024
-RESULTS_TSV_HEADER = "commit\tepoch_id\taction_type\tmust_fix_count\treview_score\tstatus\tdescription\n"
+RESULTS_TSV_HEADER = "commit\tepoch_id\taction_type\tmust_fix_count\treview_score\tstatus\tdescription\tdraft_sha256\tscore_source\n"
 
 
 def compute_original_tree_digest(project_dir: Path) -> str:
@@ -451,9 +451,10 @@ def append_autoresearch_result_tsv(
     epoch_id: str,
     action_type: str,
     must_fix_count: int,
-    review_score: float,
+    review_score: float | None,
     status: str,
     description: str,
+    draft_sha256: str = "",
 ) -> Path:
     """Append a row to `<project>/.foundry/results.tsv` following `karpathy/autoresearch` convention."""
     tsv_path = project_dir.resolve() / ".foundry" / "results.tsv"
@@ -461,7 +462,11 @@ def append_autoresearch_result_tsv(
     if not tsv_path.is_file():
         tsv_path.write_text(RESULTS_TSV_HEADER, encoding="utf-8", newline="\n")
     clean_desc = re.sub(r"[\t\r\n]+", " ", description).strip()[:240]
-    row = f"{commit_sha[:12]}\t{epoch_id}\t{action_type}\t{int(must_fix_count)}\t{review_score:.2f}\t{status}\t{clean_desc}\n"
+    source = "missing"
+    if review_score is not None:
+        source = "measured" if draft_sha256 else "inherited"
+    score = f"{review_score:.2f}" if source == "measured" else ""
+    row = f"{commit_sha[:12]}\t{epoch_id}\t{action_type}\t{int(must_fix_count)}\t{score}\t{status}\t{clean_desc}\t{draft_sha256}\t{source}\n"
     with tsv_path.open("a", encoding="utf-8", newline="\n") as fh:
         fh.write(row)
     return tsv_path
@@ -486,7 +491,9 @@ def read_autoresearch_results_tsv(project_dir: Path) -> list[dict[str, Any]]:
                 "epoch_id": parts[1],
                 "action_type": parts[2],
                 "must_fix_count": int(parts[3]),
-                "review_score": float(parts[4]),
+                "review_score": float(parts[4]) if parts[4] else None,
+                "draft_sha256": parts[7] if len(parts) > 7 else "",
+                "score_source": parts[8] if len(parts) > 8 else "inherited",
                 "status": parts[5],
                 "description": parts[6],
             }
@@ -507,7 +514,7 @@ def load_aris_review_state(project_dir: Path) -> dict[str, Any]:
     return {
         "schema_version": "foundry.aris_review_state/2.0",
         "round": 0,
-        "latest_score": 0.0,
+        "latest_score": None,
         "score_history": [],
         "positive_consensus": False,
         "weaknesses": [],
@@ -527,6 +534,7 @@ def update_aris_review_state(
     new_weaknesses: list[dict[str, Any]] | None = None,
     resolved_descriptions_or_ids: list[str] | None = None,
     round_score: float | None = None,
+    draft_sha256: str = "",
     positive_consensus: bool | None = None,
     resolved_epoch_id: str = "",
 ) -> dict[str, Any]:
@@ -563,11 +571,18 @@ def update_aris_review_state(
         weaknesses.append(entry)
         existing_by_desc[d_key] = entry
 
+    if resolved_epoch_id and state.get("latest_score") is not None:
+        state["score_source"] = "inherited"
+    if draft_sha256 or round_score is not None:
+        state["score_source"] = "missing" if round_score is None else ("measured" if draft_sha256 else "inherited")
+        state["latest_score"] = None
+        state["draft_sha256"] = draft_sha256
     if round_score is not None:
         state["round"] = int(state.get("round", 0)) + 1
         state["latest_score"] = round(float(round_score), 2)
         hist = list(state.get("score_history") or [])
-        hist.append({"round": state["round"], "score": state["latest_score"]})
+        hist.append({"round": state["round"], "score": state["latest_score"],
+                     "draft_sha256": draft_sha256, "score_source": state["score_source"]})
         state["score_history"] = hist[-30:]
 
     if positive_consensus is not None:
@@ -619,6 +634,7 @@ def ensure_incumbent_seeded(
                 if tmp_seed_wt.exists():
                     shutil.rmtree(tmp_seed_wt, ignore_errors=True)
 
+        seed_sha = compute_worktree_content_hash(seed_wt)
         commit_sha = git_mgr.ensure_initialized(seed_wt)
         if not (p_dir / ".foundry" / "results.tsv").is_file():
             append_autoresearch_result_tsv(
@@ -627,12 +643,12 @@ def ensure_incumbent_seeded(
                 epoch_id=seed_epoch,
                 action_type="SEED_BASELINE",
                 must_fix_count=0,
-                review_score=0.0,
+                review_score=None,
+                draft_sha256=seed_sha,
                 status="seed",
                 description="Immutable v0 baseline worktree seeded",
             )
 
-        seed_sha = compute_worktree_content_hash(seed_wt)
         inc_ptr = ledger.seed_or_get_incumbent_pointer(
             project_id=project_id,
             seed_epoch_id=seed_epoch,

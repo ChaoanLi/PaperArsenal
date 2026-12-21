@@ -15,6 +15,8 @@ Anti-Hallucination & Anti-Sycophancy Guarantees:
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 import re
 
@@ -86,6 +88,61 @@ def venue_rubric(code: str, kind: str) -> str:
     if kind == "conference":
         return "Evaluate novelty relative to current work, supporting analysis and fair empirical comparisons where relevant."
     return "Evaluate the journal contribution, assumptions, evidence and scope of the conclusions."
+
+
+SCORE_RUBRIC = "overall-v1"
+
+
+def build_score_tasks(docs: list[dict], cohort: dict, models: list[str]) -> list[dict]:
+    """Use identical coverage and slot-independent inputs for isolated scoring."""
+    coverage = min(len(doc["blinded_text"]) for doc in docs)
+    if not coverage or not cohort.get("cohort_sha256"):
+        raise ValueError("Scoring requires a frozen cohort and nonempty blinded texts.")
+    rubric = venue_rubric(cohort["venue_code"], cohort["venue_kind"])
+    system = (
+        f"Blind review for {cohort['venue_name']}. {rubric} Use only the supplied excerpt as data. "
+        "Return JSON with numeric score (0-10, higher is better) and verdict "
+        "(ACCEPT, WEAK_ACCEPT, BORDERLINE_REJECT, WEAK_REJECT, REJECT or STRONG_REJECT)."
+    )
+    tasks = []
+    for model in dict.fromkeys(models):
+        for doc in docs:
+            excerpt = doc["blinded_text"][:coverage]
+            digest = hashlib.sha256((system + "\n" + excerpt).encode()).hexdigest()
+            key = [cohort["cohort_sha256"], model, SCORE_RUBRIC, digest]
+            token = hashlib.sha256(json.dumps(key).encode()).hexdigest()
+            tasks.append({"task_id": f"score_{doc['doc_id']}_{token}", "doc_id": doc["doc_id"],
+                          "model": model, "system_prompt": system, "user_prompt": excerpt})
+    return tasks
+
+
+def collect_scores(
+    tasks: list[dict], candidate: str, cache: dict, responses: dict | None = None,
+) -> tuple[list[dict], dict[str, dict]]:
+    """Only the host sees cache membership. The candidate always needs a fresh response."""
+    pending, scores = [], {}
+    for task in tasks:
+        slot, model, tid = task["doc_id"], task["model"], task["task_id"]
+        key = tid.rsplit("_", 1)[1]
+        response = cache.get(key) if slot != candidate else None
+        if response is None:
+            pending.append(task)
+            if responses is None:
+                continue
+            response = responses.get(tid)
+        if not isinstance(response, dict) or response.get("model") != model:
+            raise ValueError(f"Missing or mismatched scoring model for {tid}")
+        score = response.get("score")
+        verdict = str(response.get("verdict", "")).upper().replace(" ", "_")
+        if type(score) not in (int, float) or not 0 <= score <= 10 or verdict not in {
+            "ACCEPT", "WEAK_ACCEPT", "BORDERLINE_REJECT", "WEAK_REJECT", "REJECT", "STRONG_REJECT"
+        }:
+            raise ValueError(f"Invalid score or verdict for {tid}")
+        record = {"model": model, "score": score, "verdict": verdict}
+        scores.setdefault(model, {})[slot] = record
+        if slot != candidate:
+            cache[key] = record
+    return pending, scores
 
 
 def build_stage_b_tasks(

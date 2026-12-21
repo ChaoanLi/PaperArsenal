@@ -116,12 +116,15 @@ def _parse_results_tsv(tsv_path: Path) -> list[dict[str, Any]]:
     for raw in lines[1:]:
         parts = raw.split("\t")
         rec: dict[str, Any] = {}
+        # New rows can follow a legacy seven-column header.
+        if len(headers) == 7 and len(parts) >= 9:
+            rec.update(draft_sha256=parts[7], score_source=parts[8])
         for idx, h in enumerate(headers):
             rec[h] = parts[idx] if idx < len(parts) else ""
         try:
-            rec["review_score_num"] = float(rec.get("review_score") or 0.0)
+            rec["review_score_num"] = float(rec.get("review_score") or "")
         except ValueError:
-            rec["review_score_num"] = 0.0
+            rec["review_score_num"] = None
         try:
             rec["must_fix_num"] = int(rec.get("must_fix_count") or rec.get("must_fix") or 0)
         except ValueError:
@@ -241,7 +244,8 @@ def build_dashboard_snapshot(
             )
 
         tsv_rows = _parse_results_tsv(w_dir / ".foundry" / "results.tsv")
-        scores = [float(r["review_score_num"]) for r in tsv_rows if r["review_score_num"] > 0]
+        scores = [r["review_score_num"] for r in tsv_rows if r.get("score_source") == "measured"
+                  and r.get("draft_sha256") and r["review_score_num"] is not None]
         rev_state = _read_review_state(w_dir / ".foundry" / "REVIEW_STATE.json")
         history = rev_state.get("score_history") or rev_state.get("scores")
         if isinstance(history, list) and history:
@@ -249,7 +253,7 @@ def build_dashboard_snapshot(
             for s_item in history:
                 if isinstance(s_item, (int, float)):
                     scores.append(float(s_item))
-                elif isinstance(s_item, dict) and isinstance(s_item.get("score"), (int, float)):
+                elif isinstance(s_item, dict) and s_item.get("score_source") not in {"inherited", "imputed"} and isinstance(s_item.get("score"), (int, float)):
                     scores.append(float(s_item["score"]))
 
         keep_cnt = sum(1 for r in tsv_rows if r.get("status") == "keep")
@@ -943,6 +947,8 @@ def build_demo_dashboard_snapshot(lang: str = "en") -> dict[str, Any]:
     projects_out: list[dict[str, Any]] = []
     fake_dir = Path("__nonexistent_demo_workspace__")
     for pid, ven, wst, pass_n, tsv in specs:
+        for row in tsv:
+            row.update(draft_sha256=row["commit"], score_source="measured")
         chk = [
             {
                 "item_id": cid,

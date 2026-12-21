@@ -15,6 +15,8 @@ if str(SCRIPT_DIR) not in sys.path:
 from pa_core import __version__
 from pa_core.blinding import create_blinded_cohort
 from pa_core.broker import (
+    build_score_tasks,
+    collect_scores,
     build_stage_a_tasks,
     build_stage_b_tasks,
     build_stage_c_duel_tasks,
@@ -114,6 +116,10 @@ def cmd_fetch_cohort(args: argparse.Namespace) -> int:
 
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if freeze_fp is not None:
+        scores = freeze_fp.parent / ".sealed_peer_scores.json"
+        if scores.is_file():
+            (out_dir / scores.name).write_bytes(scores.read_bytes())
 
     # Collect or download matched peer `.tex` sources (`tex_src/`) for 23-feature section calibration!
     tex_sources: list[pathlib.Path] = []
@@ -255,7 +261,16 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if args.stage == "A":
         tasks = build_stage_a_tasks(blinded_docs, cohort["venue_name"], cohort["venue_kind"])
         out_f = work_dir / "tasks_stageA.json"
-        out_f.write_text(json.dumps({"stage": "A", "tasks": tasks}, indent=2, ensure_ascii=False), encoding="utf-8")
+        plan = {"stage": "A", "tasks": tasks}
+        if args.score_model:
+            plan["score_models"] = args.score_model
+            cache_fp = work_dir / ".sealed_peer_scores.json"
+            cache = json.loads(cache_fp.read_text(encoding="utf-8")) if cache_fp.is_file() else {}
+            scoring = build_score_tasks(blinded_docs, cohort, args.score_model)
+            pending, _ = collect_scores(scoring, sealed["candidate_slot"], cache)
+            (work_dir / "tasks_scores.json").write_text(json.dumps({"tasks": pending}, indent=2), encoding="utf-8")
+            print(f"Wrote {len(pending)} isolated scoring tasks to tasks_scores.json")
+        out_f.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Wrote {len(tasks)} blinded Stage A skeleton tasks to {out_f}")
         return 0
 
@@ -360,6 +375,18 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         if tier_mode == "C" and (cohort["venue_code"] != "ICLR" or cohort["venue_kind"] != "conference"):
             raise ValueError("The bundled conference model is specific to ICLR.")
         cal = load_tier_c_calibrator() if tier_mode == "C" else None
+        scores = {}
+        plan_fp = work_dir / "tasks_stageA.json"
+        models = json.loads(plan_fp.read_text(encoding="utf-8")).get("score_models") if plan_fp.is_file() else None
+        if models:
+            if sealed["cohort_sha256"] != cohort["cohort_sha256"] or set(blinded_map) != set(sealed["slot_to_internal"]):
+                raise ValueError("Stale or incomplete scoring cohort.")
+            cache_fp = work_dir / ".sealed_peer_scores.json"
+            cache = json.loads(cache_fp.read_text(encoding="utf-8")) if cache_fp.is_file() else {}
+            responses = json.loads((work_dir / "responses_scores.json").read_text(encoding="utf-8"))
+            scoring = build_score_tasks(blinded_docs, cohort, models)
+            _, scores = collect_scores(scoring, sealed["candidate_slot"], cache, responses)
+            cache_fp.write_text(json.dumps(cache, indent=2), encoding="utf-8")
         standing = summarize_rankings_and_duels(
             candidate_slot=sealed["candidate_slot"],
             stage_b_records=val_b,
@@ -370,6 +397,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
             tier_mode=tier_mode,
             calibrator=cal,
             include_prior_scenarios=args.include_prior_scenarios,
+            judge_scores=scores,
         )
         standing["stage_a_warnings"] = a_warns
 
@@ -535,6 +563,7 @@ def main(argv: list[str] | None = None) -> int:
     p_pl = sub.add_parser("plan", help="Generate blinded Stage A, B, or C subagent task packets")
     p_pl.add_argument("--work-dir", required=True)
     p_pl.add_argument("--stage", required=True, choices=["A", "B", "C"])
+    p_pl.add_argument("--score-model", action="append", help="Stage A only. Plan isolated harshness diagnostics per model.")
     p_pl.add_argument("--candidate", help="Optional path to candidate file if moved since fetch-cohort")
     p_pl.add_argument("--permutations", type=int, default=3)
     p_pl.add_argument("--seed", type=int, default=None, help="Optional integer seed (defaults to cryptographic random seed)")

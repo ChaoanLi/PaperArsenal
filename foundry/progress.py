@@ -255,7 +255,7 @@ def _revision_score(
 ) -> float:
     """Legacy bounded revision index. No comparison cohort is implied."""
     z = _logit(base_rate)
-    if review_score is not None and review_score > 0:
+    if review_score is not None:
         z += 0.48 * (float(review_score) - 6.2)
     else:
         z += 0.11 * (passed_gates - 5.0)
@@ -302,6 +302,7 @@ def _discover_peer_positioning(workspace_dir: Path, venue: str) -> dict[str, Any
                     "cohort_sha256": cohort.get("cohort_sha256"),
                     "source": fp.relative_to(workspace_dir).as_posix(),
                     "composite_standing": share,
+                    "judge_harshness": standing.get("judge_harshness", []),
                     "estimated_p_accept": model if model is not None and 0 <= model <= 1 else None,
                 }
             except (OSError, json.JSONDecodeError):
@@ -499,6 +500,13 @@ def compute_project_progress_and_history(
     discarded_reasons: list[str] = []
     ver_idx = 0
 
+    # A later sweep can measure a kept draft. Join by content, never by recency.
+    measured = {
+        rec["draft_sha256"]: rec["score"]
+        for rec in review_state.get("score_history") or []
+        if isinstance(rec, dict) and rec.get("score_source") == "measured"
+        and rec.get("draft_sha256") and type(rec.get("score")) in (int, float) and 0 <= rec["score"] <= 10
+    }
     for row in tsv_rows:
         st = str(row.get("status") or "").lower()
         if st in {"discard", "crash", "hold", "rollback"}:
@@ -512,12 +520,17 @@ def compute_project_progress_and_history(
             continue
 
         ver_tag = f"v{ver_idx}"
-        sc_num = float(row.get("review_score_num") or 0.0)
-        mf_num = int(row.get("must_fix_num") or 0)
+        draft_sha = row.get("draft_sha256")
+        sc_num = measured.get(draft_sha)
+        if sc_num is None and draft_sha and row.get("score_source") == "measured":
+            score = row.get("review_score_num", row.get("review_score"))
+            if type(score) in (int, float) and 0 <= score <= 10:
+                sc_num = score
+        mf_num = int(row.get("must_fix_num", row.get("must_fix_count")) or 0)
         # Historical rows do not contain gate counts. Use a neutral offset.
         p_est = _revision_score(
             base_rate=base_rate,
-            review_score=(sc_num if sc_num > 0 else None),
+            review_score=sc_num,
             must_fix_count=mf_num,
             passed_gates=5,
         )
@@ -532,7 +545,7 @@ def compute_project_progress_and_history(
             else:
                 sign = "+" if delta_step >= 0 else ""
                 reverted_note = f"（其间记录 {discarded_between} 次未保留的尝试）" if discarded_between > 0 else ""
-                sc_note = f"盲审 {sc_num:.1f}/10 · " if sc_num > 0 else ""
+                sc_note = f"盲审 {sc_num:.1f}/10 · " if sc_num is not None else ""
                 how_str = f"{sc_note}必改硬伤 {mf_num} · 修订评分 {prev_p:.1f}% -> {p_est:.1f}% ({sign}{delta_step:.1f}%){reverted_note}"
         else:
             if ver_idx == 0:
@@ -540,7 +553,7 @@ def compute_project_progress_and_history(
             else:
                 sign = "+" if delta_step >= 0 else ""
                 reverted_note = f" ({discarded_between} unkept trial(s))" if discarded_between > 0 else ""
-                sc_note = f"blind score {sc_num:.1f}/10 · " if sc_num > 0 else ""
+                sc_note = f"blind score {sc_num:.1f}/10 · " if sc_num is not None else ""
                 how_str = f"{sc_note}{mf_num} blockers · revision score {prev_p:.1f}% -> {p_est:.1f}% ({sign}{delta_step:.1f}%){reverted_note}"
 
         milestones.append(
@@ -561,14 +574,7 @@ def compute_project_progress_and_history(
 
     # If no results.tsv rows exist yet, synthesize clean v0 baseline milestone
     if not milestones:
-        rev_scores = review_state.get("scores") or review_state.get("score_history") or []
-        latest_sc: float | None = None
-        if rev_scores:
-            last_s = rev_scores[-1]
-            if isinstance(last_s, (int, float)):
-                latest_sc = float(last_s)
-            elif isinstance(last_s, dict) and isinstance(last_s.get("score"), (int, float)):
-                latest_sc = float(last_s["score"])
+        latest_sc = measured.get(review_state.get("draft_sha256")) if review_state.get("score_source") == "measured" else None
         p0 = _revision_score(
             base_rate=base_rate,
             review_score=latest_sc,
@@ -586,7 +592,7 @@ def compute_project_progress_and_history(
                     if ui_lang == "zh"
                     else f"Current snapshot · readiness {readiness_pct}% · Revision score {p0:.1f}%"
                 ),
-                "review_score": latest_sc or 0.0,
+                "review_score": latest_sc,
                 "must_fix_count": active_must_fix,
                 "p_accept_pct": p0,
                 "delta_p_accept_pct": 0.0,

@@ -6,6 +6,7 @@ Tier D has insufficient evidence for numerical rankings.
 from __future__ import annotations
 
 import math
+import statistics
 
 
 def _log_beta(a: float, b: float) -> float:
@@ -99,6 +100,21 @@ def _logit(p: float) -> float:
     return math.log(p_c / (1.0 - p_c))
 
 
+def judge_harshness(candidate: str, scores: dict[str, dict]) -> list[dict]:
+    diagnostics = []
+    for model, rows in scores.items():
+        score = rows[candidate]["score"]
+        peers = [row for slot, row in rows.items() if slot != candidate]
+        values = [row["score"] for row in peers]
+        q1, median, q3 = statistics.quantiles(values, n=4, method="inclusive") if len(values) > 1 else values * 3
+        diagnostics.append({
+            "model": model, "candidate_score": score, "peer_median": median, "peer_iqr": q3 - q1,
+            "peer_reject_fraction": sum(p["verdict"].endswith("REJECT") for p in peers) / len(peers),
+            "candidate_percentile": 100 * sum((v < score) + 0.5 * (v == score) for v in values) / len(values),
+        })
+    return diagnostics
+
+
 def summarize_rankings_and_duels(
     candidate_slot: str,
     stage_b_records: list[dict],
@@ -109,6 +125,8 @@ def summarize_rankings_and_duels(
     tier_mode: str,
     calibrator: dict | None = None,
     include_prior_scenarios: bool = False,
+    *,
+    judge_scores: dict[str, dict] | None = None,
 ) -> dict:
     all_slots = set(sealed_manifest["slot_to_internal"].keys())
     k_peers = len(all_slots) - 1
@@ -120,6 +138,8 @@ def summarize_rankings_and_duels(
             "status_note": "Descriptive Taste Card only (fewer than 6 verified usable-text peers available).",
         }
 
+    if any(set(rows) != all_slots for rows in (judge_scores or {}).values()):
+        raise ValueError("Each scoring judge must review the candidate and every frozen peer.")
     by_aspect: dict[str, list[float]] = {"value": [], "credibility": []}
     for rec in stage_b_records:
         rk = rec["ranking"]
@@ -295,6 +315,7 @@ def summarize_rankings_and_duels(
             "duels": duel_summaries,
         },
         "bottlenecks": bottlenecks,
+        "judge_harshness": judge_harshness(candidate_slot, judge_scores or {}),
         "calibrated_conference_probability": calibrated_prob,
         "illustrative_prior_scenarios": scenarios,
     }

@@ -106,6 +106,12 @@ def render_markdown_report(positioning: dict) -> str:
                 "",
             ]
         )
+        for judge in st.get("judge_harshness", []):
+            lines.append(
+                f"- **{judge['model']}** gave accepted peers a median of {judge['peer_median']:g} "
+                f"(IQR {judge['peer_iqr']:g}) and rejected {judge['peer_reject_fraction']:.1%}. "
+                f"Draft score {judge['candidate_score']:g}, empirical percentile {judge['candidate_percentile']:.1f}.\n"
+            )
         if st.get("safe_toy_warning"):
             lines.append("> **Safe-Toy Warning**: High execution credibility paired with low scientific value relative to matched peers. Adding more routine tables is unlikely to raise competitiveness without sharpening the core scientific contribution.\n")
         if tier == "C" and st.get("calibrated_conference_probability"):
@@ -358,6 +364,11 @@ th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-
   addMeter("Scientific Value (V)", ST.scientific_value);
   addMeter("Evidence Credibility (H)", ST.evidence_credibility);
   addMeter("Composite standing", ST.composite_standing);
+  for (const j of ST.judge_harshness || []) {
+    sc.appendChild(el("div", "meta", j.model + " · accepted peer median " + j.peer_median +
+      " (IQR " + j.peer_iqr + ") · rejected " + (100*j.peer_reject_fraction).toFixed(1) +
+      "% · draft score " + j.candidate_score + " · empirical percentile " + j.candidate_percentile.toFixed(1)));
+  }
 
   if (ST.calibrated_conference_probability) {
     const cp = ST.calibrated_conference_probability;

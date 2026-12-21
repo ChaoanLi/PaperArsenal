@@ -51,6 +51,8 @@ The optional TeX fingerprint describes document structure. It does not perform a
    ```
    Execute each duel task in `tasks_stageC.json` and write `responses_stageC.json`.
 
+To check whether a judge scores even accepted papers harshly, add `--score-model MODEL` to Stage A for each judge. Run each `tasks_scores.json` prompt separately with its specified model and record `model`, `score` and `verdict` by task ID in `responses_scores.json`. Keep the same rubric and excerpt length for all blinded documents. Frozen runs reuse matching peer scores. Read the peer median, IQR, reject fraction and draft percentile (half credit for ties) beside the win-shares. Without rejected papers the percentile cannot give acceptance odds.
+
 ### Step 3 — Ingest & Compile Dashboard + Workbench Bottlenecks
 ```bash
 python scripts/peer_anchor_cli.py ingest --work-dir reviews/pa_run_v1
