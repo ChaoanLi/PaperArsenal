@@ -332,7 +332,8 @@ if "--shuffle-verify" in sys.argv:
     rng = random.Random(2026)
     rng.shuffle(items)
 mean_corr = round(sum(items) / len(items), 3)
-out = {"sensitivity_mean_corr": mean_corr, "n_total": len(items), "null_or_negative_result": False}
+out = {"sensitivity_mean_corr": mean_corr, "denominator": len(items), "null_or_negative_result": False,
+       "estimand": "Sample mean correlation across 5 clinic folds"}
 pathlib.Path("foundry_experiments/results_sens.json").parent.mkdir(parents=True, exist_ok=True)
 pathlib.Path("foundry_experiments/results_sens.json").write_text(json.dumps(out), encoding="utf-8")
 """
@@ -374,6 +375,8 @@ pathlib.Path("foundry_experiments/results_sens.json").write_text(json.dumps(out)
                 "preregistration": {
                     "hypothesis": "Sensitivity mean correlation stays stable under fold permutation",
                     "estimand": "Sample mean correlation across 5 clinic folds",
+                    "headline_claims": [{"pointer": "/sensitivity_mean_corr", "metric": "sensitivity_mean_corr",
+                                         "denominator": 5, "tolerance": 1e-6}],
                     "numerator_denominator_spec": "sum(fold_corrs) / 5",
                     "fixed_seeds": [2026],
                     "null_or_contradiction_rule": "Report exact mean regardless of magnitude",
@@ -388,6 +391,7 @@ pathlib.Path("foundry_experiments/results_sens.json").write_text(json.dumps(out)
             return GateResult("agent_" + role, "PASS", "ok", evidence={"output": json.dumps(payload)})
 
         if "ACTION_TYPE: INTEGRATE_EXPERIMENT_RESULTS" in prompt:
+            assert '"pointer": "/sensitivity_mean_corr"' in prompt
             payload = {
                 "rationale": "Integrate verified sensitivity_mean_corr = 0.612 into Empirical Analysis",
                 "patches": [
@@ -625,6 +629,10 @@ Optimization methodology study with zero societal risk.
     )
     assert s2["promoted"] is True
     assert len(s2["autoresearch_commit"]) >= 7
+    prior = load_aris_review_state(proj_dir)
+    kept = read_autoresearch_results_tsv(proj_dir)[-1]
+    assert kept["review_score"] is None and prior["score_source"] == "inherited"
+    assert kept["draft_sha256"] and kept["draft_sha256"] != prior["draft_sha256"]
 
     # Step 3: Next review sweep verifies W1 FIXED and reaches CONVERGED_READY_FOR_PI
     s3 = execute_single_closed_loop_step(
@@ -648,4 +656,5 @@ Optimization methodology study with zero societal risk.
     r_state = load_aris_review_state(proj_dir)
     assert r_state["positive_consensus"] is True
     assert r_state["latest_score"] == 8.9
+    assert r_state["score_history"][-1]["draft_sha256"] == kept["draft_sha256"]
     assert any(w["id"] == "W1" and w["status"] == "FIXED" for w in r_state["weaknesses"])

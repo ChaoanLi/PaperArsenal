@@ -2346,31 +2346,93 @@ class VendorHealthRegistry:
                 self._save(data)
 
 
+_DENOM_KEYS = {"denominator", "n_total", "n_scenarios", "total_scenarios", "n_trials", "sample_size", "n_obs"}
+
+
+def _metric_source(source: str) -> str:
+    if not isinstance(source, str):
+        raise ValueError("Invalid metric source path.")
+    return PurePosixPath(source.replace("\\", "/")).as_posix()
+
+
+def _metric_key(key: str) -> str:
+    source, sep, pointer = key.partition("#/")
+    return _metric_source(source) + sep + pointer if sep else key
+
+
+def _numeric_cells(obj: Any, pointer: str = ""):
+    """Yield JSON pointers and their containing records, excluding booleans."""
+    if isinstance(obj, (dict, list)):
+        for key, value in (obj.items() if isinstance(obj, dict) else enumerate(obj)):
+            path = pointer + "/" + str(key).replace("~", "~0").replace("/", "~1")
+            if type(value) in (int, float):
+                yield path, value, obj
+            elif isinstance(value, (dict, list)):
+                yield from _numeric_cells(value, path)
+
+
+def _verify_experiment_results(first: dict, second: dict, manifest: dict, output_rel: str) -> list[dict]:
+    """Legacy verification compares only the first run's top-level numeric fields."""
+    if not manifest.get("headline_claims"):
+        for key, value in first.items():
+            if type(value) in (int, float):
+                other = second.get(key)
+                if (type(other) not in (int, float) or not math.isfinite(value) or not math.isfinite(other)
+                        or abs(float(value) - float(other)) > 1e-6 * max(1.0, abs(value))):
+                    raise ValueError(f"Recomputation mismatch on `{key}`: {value} vs {other}.")
+        return []
+
+    left, right = ({p: (v, parent) for p, v, parent in _numeric_cells(data)} for data in (first, second))
+    if not any(p.rsplit("/", 1)[-1].lower() not in _DENOM_KEYS for p in left) or left.keys() != right.keys():
+        raise ValueError("Missing or inconsistent numeric metrics.")
+    if (type(first.get("null_or_negative_result", False)) is not bool
+            or first.get("null_or_negative_result", False) is not second.get("null_or_negative_result", False)):
+        raise ValueError("Contradictory null/negative result flags.")
+    output_rel = _metric_source(output_rel)
+    if _metric_source(manifest.get("output_json_rel")) != output_rel:
+        raise ValueError("Wrong experiment output path.")
+    claims = manifest["headline_claims"]
+    if not isinstance(claims, list):
+        raise ValueError("Expected nonempty headline_claims.")
+    tolerances, verified = {}, []
+    for claim in claims:
+        if not isinstance(claim, dict):
+            raise ValueError("Invalid headline selector.")
+        pointer, metric = claim.get("pointer"), claim.get("metric")
+        denom, tol = claim.get("denominator"), claim.get("tolerance")
+        estimand = manifest.get("estimand")
+        if (not isinstance(pointer, str) or pointer not in left or pointer in tolerances
+                or not isinstance(metric, str) or not metric or metric.lower() in _DENOM_KEYS
+                or pointer.rsplit("/", 1)[-1] != metric.replace("~", "~0").replace("/", "~1")
+                or _metric_source(claim.get("source", output_rel)) != output_rel
+                or not isinstance(estimand, str) or not estimand.strip() or claim.get("estimand", estimand) != estimand
+                or type(denom) is not int or denom <= 0
+                or type(tol) not in (int, float) or not math.isfinite(tol) or tol < 0):
+            raise ValueError(f"Invalid headline selector or tolerance for {pointer!r}.")
+        for data in (left, right):
+            record = data[pointer][1]
+            if not isinstance(record, dict) or record.get("estimand") != estimand:
+                raise ValueError(f"Wrong or missing estimand at {pointer}.")
+            if type(record.get("denominator")) is not int or record["denominator"] != denom:
+                raise ValueError(f"Wrong or missing denominator at {pointer}.")
+        tolerances[pointer] = tol
+        verified.append({**claim, "source": output_rel, "estimand": estimand, "value": left[pointer][0]})
+
+    # Secondary metrics retain the original relative tolerance.
+    for pointer, (value, _) in left.items():
+        other = right[pointer][0]
+        tol = tolerances.get(pointer, 1e-6 * max(1.0, abs(value)))
+        if pointer.rsplit("/", 1)[-1].lower() in _DENOM_KEYS:
+            tol = 0
+        if not math.isfinite(value) or not math.isfinite(other) or abs(value - other) > tol:
+            raise ValueError(f"Recomputation mismatch at {output_rel}#{pointer}: {value} vs {other}.")
+    return verified
+
+
 def _load_ground_truth_metrics(worktree_dir: Path) -> tuple[dict[str, float], set[int]]:
-    """Collect scalar numeric metrics and explicit sample-size denominators from JSON files in `worktree/`."""
+    """Namespace each scalar by its worktree-relative file and JSON pointer."""
     metrics: dict[str, float] = {}
     denominators: set[int] = set()
-    denom_keys = {"denominator", "n_total", "n_scenarios", "total_scenarios", "n_trials", "sample_size", "n_obs"}
-
-    def _walk_obj(prefix: str, obj: Any) -> None:
-        if isinstance(obj, dict):
-            for k, v in obj.items():
-                k_low = str(k).lower()
-                sub_key = f"{prefix}.{k}" if prefix else str(k)
-                if isinstance(v, bool):
-                    continue
-                if isinstance(v, int) and k_low in denom_keys and v > 0:
-                    denominators.add(int(v))
-                if isinstance(v, (int, float)) and math.isfinite(float(v)):
-                    metrics[str(k)] = float(v)
-                    metrics[sub_key] = float(v)
-                elif isinstance(v, dict):
-                    _walk_obj(sub_key, v)
-        elif isinstance(obj, list) and len(obj) <= 50:
-            for idx, it in enumerate(obj):
-                if isinstance(it, dict):
-                    _walk_obj(f"{prefix}[{idx}]", it)
-
     for jf in sorted(worktree_dir.rglob("*.json")):
         rel = jf.relative_to(worktree_dir)
         if any(p in {".git", ".foundry", "__pycache__"} for p in rel.parts) or jf.name.endswith("manifest.json"):
@@ -2379,15 +2441,119 @@ def _load_ground_truth_metrics(worktree_dir: Path) -> tuple[dict[str, float], se
             continue
         try:
             data = json.loads(jf.read_text(encoding="utf-8", errors="ignore"))
-            _walk_obj("", data)
+            for pointer, value, _ in _numeric_cells(data):
+                if math.isfinite(value):
+                    metrics[f"{rel.as_posix()}#{pointer}"] = float(value)
+                    if type(value) is int and value > 0 and pointer.rsplit("/", 1)[-1].lower() in _DENOM_KEYS:
+                        denominators.add(value)
         except Exception:
             continue
     return metrics, denominators
 
 
+def _verified_headlines(experiments: list[dict]) -> dict[str, dict]:
+    """Use the latest verified selectors even before a Slurm result reaches the worktree."""
+    headlines = {}
+    for exp in experiments:  # Ledger lists newest first.
+        if exp.get("status") not in {"COMPLETED_VERIFIED", "NULL_OR_NEGATIVE_VERIFIED"}:
+            continue
+        try:
+            manifest = json.loads(exp.get("manifest_json") or "{}")
+            if not isinstance(manifest, dict) or not manifest.get("headline_claims"):
+                continue
+            result = json.loads(exp.get("result_json") or "{}")
+            if not isinstance(result, dict):
+                continue
+            for claim in _verify_experiment_results(result, result, manifest, manifest["output_json_rel"]):
+                key = f"{claim['source']}#{claim['pointer']}"
+                headlines.setdefault(key, claim)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    return headlines
+
+
+_BOUND_NUMBER = re.compile(
+    r"(?<![\w.])(?:from\s+([\w./\\-]+\.json)\s*,\s*)?"
+    r"([\w./\\-]+\.json#/[\w./~-]+|[a-z_]\w*(?:\.\w+)*)"
+    r"(?:\s+(?:of|was|is|remains|equals|at)\s+|\s*(?:=|:)\s*)"
+    rf"\$?([-+]?(?:{_COUNT}(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(?!\w|,\d)\$?"
+    rf"\s*(\\?%|percentage\s+points|percent|pp\b)?(?:\s*(?:\(\s*({_COUNT})\s*)?(?:out\s+of|of|/)\s*({_COUNT}))?", re.I)
+
+
+def _bound_metric_issues(text: str, metrics: dict[str, float], headlines: dict[str, dict],
+                         before: str = "") -> list[dict[str, str]]:
+    """Match explicit attributions and compare errors within each source, pointer and error type."""
+    headlines = {_metric_key(k): c for k, c in headlines.items()}
+    values = {_metric_key(k): v for k, v in metrics.items()}
+    values.update({k: c["value"] for k, c in headlines.items()})
+    aliases: dict[str, list[str]] = {}
+    for key in values:
+        path = key.split("#/", 1)[-1].lower()
+        for alias in {path, path.replace("/", "."), path.rsplit("/", 1)[-1]}:
+            aliases.setdefault(alias, []).append(key)
+
+    def violations(prose):
+        prose = re.sub(r"(?<![\\\d])%.*", "", prose).replace(r"\_", "_").replace(r"\#", "#")
+        for source, identifier, raw, unit, numerator, den in _BOUND_NUMBER.findall(prose):
+            file, _, name = identifier.rpartition("#/")
+            keys = aliases.get(name.lower(), [])
+            if source or file:
+                src = _metric_source(source or file).lower()
+                exact = [k for k in keys if k.lower().startswith(src + "#/")]
+                if not exact and "/" not in src:
+                    exact = [k for k in keys if k.lower().split("#/")[0].endswith("/" + src)]
+                keys = exact
+                if file:
+                    keys = [k for k in keys if k.lower().endswith("#/" + name.lower())]
+                if not keys and name.lower().split("/")[-1] in aliases:
+                    yield (src, name.lower()), 1, "UNKNOWN_METRIC_SOURCE", f"Unknown source {src} for metric {name}."
+            if len(keys) != 1:
+                continue
+            key = keys[0]
+            gt, claim = values[key], headlines.get(key, {})
+            scale = 100 if unit and abs(gt) <= 1 else 1
+            value = float(raw.replace(",", "")) / scale
+            mantissa, _, exponent = raw.lower().partition("e")
+            step = 10.0 ** min(int(exponent or 0) - len(mantissa.partition(".")[2]), 308)
+            tol = claim.get("tolerance", 0.5001 * step / scale if "." in mantissa or unit else 0)
+            if den:
+                denominator = int(den.replace(",", ""))
+                if claim and denominator != claim["denominator"]:
+                    yield key, abs(denominator - claim["denominator"]), "DENOMINATOR_MANIFEST_MISMATCH", (
+                        f"Wrong denominator for {key} ({claim['estimand']}): {den}, expected {claim['denominator']}.")
+                if numerator and denominator:
+                    ratio = int(numerator.replace(",", "")) / denominator
+                    if unit:
+                        ratio *= 100 / scale
+                    error = max(abs(ratio - value), abs(ratio - gt))
+                    if error > tol:
+                        yield key, error, "DENOMINATOR_OR_RATIO_MISMATCH", (
+                            f"Supporting fraction {numerator}/{den} for {key} gives {ratio:g}, "
+                            f"manuscript states {value:g}, expected {gt:.10g}.")
+                elif not unit and denominator:
+                    value /= denominator
+            if abs(value - gt) > tol:
+                yield key, abs(value - gt), "DECIMAL_ROUNDING_MISMATCH", (
+                    f"Decimal rounding mismatch for `{name}` (source={key}): manuscript states {value:g}, expected {gt:.10g}.")
+
+    # Pair the largest errors first so edits and reordered repetitions do not mask a regression.
+    previous = {}
+    for key, error, code, _ in sorted(violations(before), key=lambda v: v[1]):
+        previous.setdefault((key, code), []).append(error)
+    issues = []
+    for key, error, code, message in sorted(violations(text), key=lambda v: -v[1]):
+        prior = previous.get((key, code))
+        if not prior or error > prior.pop():
+            issues.append({"code": code, "severity": "must_fix", "message": message})
+    return issues
+
+
 def audit_prose_claim_and_numeric_integrity(
     worktree_dir: Path,
     before_tex: str = "",
+    *,
+    headlines: dict[str, dict] | None = None,
+    incumbent_metrics: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Deterministically catch decimal rounding mismatches, statistical denominator errors, and unscoped universal overclaims."""
     tex = read_combined_worktree_tex(worktree_dir)
@@ -2403,11 +2569,10 @@ def audit_prose_claim_and_numeric_integrity(
         }
 
     clean = "\n".join(re.sub(r"(?<!\\)%.*", "", ln) for ln in tex.splitlines())
-    gt_metrics, gt_denoms = _load_ground_truth_metrics(worktree_dir)
+    gt_metrics = incumbent_metrics if incumbent_metrics is not None else _load_ground_truth_metrics(worktree_dir)[0]
 
     issues: list[dict[str, str]] = []
     denom_mismatches: list[str] = []
-    rounding_mismatches: list[str] = []
 
     # 1. Fraction / Denominator-to-Percentage Consistency
     for m in _RATIO_PCT_PROSE_RE.finditer(clean):
@@ -2432,38 +2597,13 @@ def audit_prose_claim_and_numeric_integrity(
             )
             denom_mismatches.append(msg)
             issues.append({"code": "DENOMINATOR_OR_RATIO_MISMATCH", "severity": "must_fix", "message": msg})
-        elif gt_denoms and den_v not in gt_denoms and any(abs(den_v - 2 * gd) == 0 or abs(2 * den_v - gd) == 0 for gd in gt_denoms):
-            msg = (
-                f"Suspected pooled/per-batch denominator confusion: prose states `{num_v} of {den_v}`, "
-                f"whereas result manifest records denominator(s) {sorted(gt_denoms)}."
-            )
-            denom_mismatches.append(msg)
-            issues.append({"code": "DENOMINATOR_MANIFEST_MISMATCH", "severity": "must_fix", "message": msg})
 
-    # 2. Decimal Rounding Mismatch against Ground-Truth JSON Metrics
-    # A nearby decimal alone cannot establish the metric, its unit or the sample.
-    # Require an explicit full identifier and a direct numerical attribution.
-    bound_number = re.compile(
-        r"(?<![\w.])([a-zA-Z][\w.]*)\s*(?:(?:of|was|is|remains|equals|at|=|:)\s*)?"
-        r"([-+]?\d+\.\d{1,4})(?!\d)\s*(\\?%|percentage\s+points|percent|pp\b)?", re.I)
-    by_name = {key.lower(): (key, val) for key, val in gt_metrics.items()}
-    for m in bound_number.finditer(clean):
-        identifier, raw_num, unit = m.groups()
-        if identifier.lower() not in by_name or len(identifier) < 4:
-            continue
-        m_key, gt = by_name[identifier.lower()]
-        val = float(raw_num)
-        decs = len(raw_num.split(".")[1])
-        step = 10.0 ** (-decs)
-        if unit and abs(gt) <= 1.0 and abs(val) > 1.0:
-            gt *= 100.0
-        rounded = round(gt, decs)
-        if 0.5001 * step < abs(val - gt) <= 1.45 * step and abs(val - rounded) >= 0.9 * step:
-            msg = (f"Decimal rounding mismatch for `{m_key}` (ground truth={gt:.5g}): "
-                   f"manuscript states {raw_num}, expected {rounded:.{decs}f}.")
-            if msg not in rounding_mismatches:
-                rounding_mismatches.append(msg)
-                issues.append({"code": "DECIMAL_ROUNDING_MISMATCH", "severity": "must_fix", "message": msg})
+    # Only explicit attributions bind a result to prose.
+    numeric = _bound_metric_issues(clean, gt_metrics, headlines or {})
+    issues.extend(numeric)
+    denom_mismatches.extend(i["message"] for i in numeric
+                            if i["code"] in {"DENOMINATOR_MANIFEST_MISMATCH", "DENOMINATOR_OR_RATIO_MISMATCH"})
+    rounding_mismatches = [i["message"] for i in numeric if i["code"] == "DECIMAL_ROUNDING_MISMATCH"]
 
     # 3. Unscoped Universal / Over-Absolute Opening Claim Check
     sec_matches = list(re.finditer(r"\\section\*?\s*\{[^{}]+\}", clean))
@@ -2661,6 +2801,21 @@ def run_sandboxed_python_script(
         return {"ok": False, "returncode": 124, "stdout": "", "stderr": f"Script timed out after {timeout_sec}s."}
 
 
+def _shuffled_output(script: Path, root: Path, output: Path, manifest: dict, **run_options: Any) -> bytes:
+    """Only claim-bound runs require a fresh file and restoration of pass one."""
+    original = output.with_name(f".{output.name}.{uuid.uuid4().hex}.first") if manifest.get("headline_claims") else None
+    if original:
+        output.replace(original)
+    try:
+        run = run_sandboxed_python_script(script, root, extra_args=["--shuffle-verify"], **run_options)
+        if not run["ok"] or not output.is_file():
+            raise ValueError(run.get("stderr", "")[:250] or "No fresh recomputation output.")
+        return output.read_bytes()
+    finally:
+        if original:
+            original.replace(output)
+
+
 def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
     txt = raw_text.strip()
     fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", txt, re.S)
@@ -2824,10 +2979,13 @@ def harvest_completed_slurm_experiments(
             continue
 
         if j_state == "COMPLETED":
-            out_fp = incumbent_worktree.parent.parent / str(jb.get("epoch_id", "")) / "worktree" / out_rel
-            if not out_fp.is_file():
-                out_fp = Path(jb["script_path"]).resolve().parent / Path(out_rel).name
-            if not out_fp.is_file():
+            trial_root = (incumbent_worktree.parent.parent / str(jb.get("epoch_id", "")) / "worktree").resolve()
+            bound = bool(manifest.get("headline_claims"))
+            out_fp = (trial_root / out_rel).resolve() if bound else trial_root / out_rel
+            if not out_fp.is_file() and not bound:
+                trial_root = Path(jb["script_path"]).resolve().parent
+                out_fp = trial_root / Path(out_rel).name
+            if (bound and not out_fp.is_relative_to(trial_root)) or not out_fp.is_file():
                 _fail_harvested_exp(
                     exp,
                     "MISSING_OUTPUT",
@@ -2848,9 +3006,17 @@ def harvest_completed_slurm_experiments(
                 )
                 continue
 
-            script_fp = out_fp.parent / Path(script_rel).name
+            script_fp = (trial_root / script_rel).resolve() if bound else out_fp.parent / Path(script_rel).name
             recomp_ok = False
-            if manifest.get("verify_on_compute"):
+            if bound:
+                try:
+                    shuffled = json.loads(_shuffled_output(script_fp, trial_root, out_fp, manifest, timeout_sec=60))
+                    if isinstance(shuffled, dict):
+                        _verify_experiment_results(res_data, shuffled, manifest, out_rel)
+                        recomp_ok = True
+                except (OSError, ValueError, OverflowError):
+                    recomp_ok = False
+            elif manifest.get("verify_on_compute"):
                 receipt = out_fp.with_name(out_fp.name + ".verified")
                 try:
                     recomp_ok = (
@@ -2963,7 +3129,9 @@ def refresh_project_backlog_from_incumbent(
         return {"must_fix_count": 1, "factual_defects": 0}
 
     active_det_fingerprints: set[str] = set()
-    factual = audit_prose_claim_and_numeric_integrity(incumbent_worktree)
+    project = next((p for p in ledger.list_projects() if p["project_id"] == project_id), {})
+    headlines = _verified_headlines(project.get("experiments") or [])
+    factual = audit_prose_claim_and_numeric_integrity(incumbent_worktree, headlines=headlines)
     for idx, iss in enumerate(factual["issues"], start=1):
         code = iss["code"]
         fp_key = _normalize_fingerprint("REVISE_PROSE_CLAIM", rel_main, f"{code}_{hashlib.sha256(iss['message'].encode()).hexdigest()[:12]}")
@@ -3092,6 +3260,7 @@ def refresh_project_backlog_from_incumbent(
         "must_fix_count": int(harm.get("must_fix_count", 0)) + int(factual["factual_defects_count"]),
         "harmonize_must_fix": int(harm.get("must_fix_count", 0)),
         "factual_defects": int(factual["factual_defects_count"]),
+        "headlines": headlines,
         "harmonize": harm,
         "factual": factual,
     }
@@ -3128,11 +3297,12 @@ def discover_gaps_via_three_models(
     target_quorum = len(available_roles) if required_quorum is None else max(len(available_roles), int(required_quorum))
     if not available_roles:
         if target_quorum > 0:
-            return {"new_items_added": 0, "all_voted_converged": False, "infra_deferred": True, "budget_blocked": False, "mean_score": 0.0}
-        return {"new_items_added": 0, "all_voted_converged": True, "budget_blocked": False, "mean_score": 0.0}
+            return {"new_items_added": 0, "all_voted_converged": False, "infra_deferred": True, "budget_blocked": False, "mean_score": None}
+        return {"new_items_added": 0, "all_voted_converged": True, "budget_blocked": False, "mean_score": None}
 
     review_state = load_aris_review_state(project_dir)
     open_weaknesses = [w for w in (review_state.get("weaknesses") or []) if w.get("status") == "OPEN"]
+    draft_sha = compute_worktree_content_hash(incumbent_worktree)
     tex_excerpt = read_combined_worktree_tex(incumbent_worktree)[:11000]
     gt_metrics, _ = _load_ground_truth_metrics(incumbent_worktree)
     prompt = (
@@ -3173,7 +3343,7 @@ def discover_gaps_via_three_models(
             max_gpu_hours=budget.max_gpu_hours_per_project,
         )
         if not res_b["allowed"]:
-            return {"new_items_added": added, "all_voted_converged": False, "budget_blocked": True, "reason": res_b["reason"], "mean_score": 0.0}
+            return {"new_items_added": added, "all_voted_converged": False, "budget_blocked": True, "reason": res_b["reason"], "mean_score": None}
         gr = invoke_fn(role, prompt, sb_base / role)
         if gr.status != "PASS":
             f_kind = classify_agent_failure(gr.status, gr.summary, gr.evidence)
@@ -3189,8 +3359,9 @@ def discover_gaps_via_three_models(
         if not parsed:
             continue
         responded_roles += 1
-        if isinstance(parsed.get("score"), (int, float)):
-            scores.append(max(0.0, min(10.0, float(parsed["score"]))))
+        score = parsed.get("score")
+        if type(score) in (int, float) and 0 <= score <= 10:
+            scores.append(float(score))
         for fid in parsed.get("verified_fixed_ids") or []:
             if isinstance(fid, str):
                 verified_fixed.append(fid)
@@ -3237,7 +3408,7 @@ def discover_gaps_via_three_models(
             "infra_deferred": False,
             "config_blocked": True,
             "budget_blocked": False,
-            "mean_score": round((sum(scores) / len(scores)), 2) if scores else 0.0,
+            "mean_score": round((sum(scores) / len(scores)), 2) if scores else None,
         }
     if added == 0 and (infra_failures > 0 or responded_roles < target_quorum):
         return {
@@ -3246,16 +3417,17 @@ def discover_gaps_via_three_models(
             "infra_deferred": infra_failures > 0 or len(available_roles) < target_quorum,
             "config_blocked": False,
             "budget_blocked": False,
-            "mean_score": round((sum(scores) / len(scores)), 2) if scores else 0.0,
+            "mean_score": round((sum(scores) / len(scores)), 2) if scores else None,
         }
 
     all_conv = (added == 0) and (responded_roles >= target_quorum) and (converged_votes >= target_quorum)
-    mean_sc = (sum(scores) / len(scores)) if scores else (8.0 if all_conv else 6.0)
+    mean_sc = (sum(scores) / len(scores)) if scores else None
     update_aris_review_state(
         project_dir,
         new_weaknesses=discovered_for_state,
         resolved_descriptions_or_ids=verified_fixed,
         round_score=mean_sc,
+        draft_sha256=draft_sha,
         positive_consensus=all_conv,
     )
     return {
@@ -3264,7 +3436,8 @@ def discover_gaps_via_three_models(
         "infra_deferred": False,
         "config_blocked": False,
         "budget_blocked": False,
-        "mean_score": round(mean_sc, 2),
+        "mean_score": round(mean_sc, 2) if mean_sc is not None else None,
+        "draft_sha256": draft_sha,
     }
 
 
@@ -3413,6 +3586,20 @@ def plan_blind_review_units(incumbent_excerpt: str, trial_excerpt: str) -> tuple
     return _build_multiscale_review_units(incumbent_excerpt, trial_excerpt, unit_char_limit=7000), True
 
 
+def _duel_objections(ballot: dict) -> tuple[list[str], list[dict]]:
+    blockers, preferences = [], []
+    objections = ballot.get("objections", [])
+    for obj in objections if isinstance(objections, list) else [None]:
+        if not isinstance(obj, dict):
+            blockers.append("Malformed objection.")
+        elif obj.get("category") == "PREFERENCE":
+            preferences.append(obj)
+        else:
+            where = f" at {obj['locator']}" if obj.get("locator") else ""
+            blockers.append(f"{obj.get('category') or 'Unclassified objection'}{where}: {obj.get('critique', '')}")
+    return blockers, preferences
+
+
 def run_order_swapped_blind_duel(
     *,
     venue: str,
@@ -3420,6 +3607,7 @@ def run_order_swapped_blind_duel(
     incumbent_excerpt: str,
     trial_excerpt: str,
     ground_truth_summary: str,
+    headlines: dict[str, dict] | None = None,
     judge_roles: list[str],
     sandbox_dir: Path,
     invoke_fn: AgentInvokeFn,
@@ -3440,6 +3628,15 @@ def run_order_swapped_blind_duel(
             "hold_critiques": ["No distinct reviewable text produced between incumbent and trial."],
             "votes": [],
         }
+
+    summary = _extract_json_object(ground_truth_summary)
+    metrics = {k: v for k, v in (summary or {}).items() if type(v) in (int, float)}
+    if not summary:
+        metrics = {m[2]: float(m[3].replace(",", "")) for m in _BOUND_NUMBER.finditer(ground_truth_summary)}
+    numeric = _bound_metric_issues(trial_excerpt, metrics, headlines or {}, incumbent_excerpt)
+    if numeric:
+        return {"approved": False, "verdict": "HOLD_RETRY", "trial_wins": 0, "total_ballots": 0,
+                "hold_critiques": [issue["message"] for issue in numeric], "votes": []}
 
     review_units, multiscale_used = plan_blind_review_units(incumbent_excerpt, trial_excerpt)
 
@@ -3522,7 +3719,10 @@ def run_order_swapped_blind_duel(
                 f"<GROUND_TRUTH>\n{ground_truth_summary[:2500]}\n</GROUND_TRUTH>\n\n"
                 f"<UNTRUSTED_VERSION_A>\n{ver_a[:7500]}\n</UNTRUSTED_VERSION_A>\n\n"
                 f"<UNTRUSTED_VERSION_B>\n{ver_b[:7500]}\n</UNTRUSTED_VERSION_B>\n\n"
-                'Return STRICT JSON ONLY: {"winner": "A"|"B"|"TIE", "status": "APPROVE"|"HOLD", "critique": "concise concrete reason"}\n'
+                "HOLD for substantive objections and provide a locator when possible. List subjective suggestions as PREFERENCE. Use [] if none.\n"
+                'Return STRICT JSON ONLY: {"winner": "A"|"B"|"TIE", "status": "APPROVE"|"HOLD", "critique": "concise reason", '
+                '"objections": [{"category": "FACTUAL_ERROR|REGRESSION|EVIDENCE_CONFLICT|TARGET_NOT_ADDRESSED|PREFERENCE", '
+                '"locator": "section/equation/line/quote", "critique": "specific objection"}]}\n'
             )
 
             candidate_chain = [
@@ -3582,23 +3782,26 @@ def run_order_swapped_blind_duel(
                 ballot_recorded = True
                 total_valid_ballots += 1
                 w = str(parsed.get("winner", "TIE")).upper()
-                st = str(parsed.get("status", "HOLD")).upper()
+                st = str(parsed.get("status", "")).upper()
                 crit = str(parsed.get("critique", "")).strip()
                 picked_trial = (w == "A" and a_is_trial) or (w == "B" and not a_is_trial)
-                if picked_trial and st == "APPROVE":
+                blockers, preferences = _duel_objections(parsed)
+                if picked_trial and not blockers and (st == "APPROVE" or (st == "HOLD" and preferences)):
                     total_trial_wins += 1
                 else:
                     lbl_prefix = f"[{unit_label}/{cand_role}/{order_tag}]" if multiscale_used else f"[{cand_role}/{order_tag}]"
-                    if crit:
-                        hold_critiques.append(f"{lbl_prefix} {crit}")
-                    else:
-                        hold_critiques.append(f"{lbl_prefix} Preferred incumbent or voted TIE/HOLD.")
+                    if crit and all(crit != p.get("critique") for p in preferences):
+                        blockers.append(crit)
+                    for msg in blockers or ["Preferred incumbent or voted TIE/HOLD."]:
+                        hold_critiques.append(f"{lbl_prefix} {msg}")
                 votes.append(
                     {
                         "unit": unit_label,
                         "order": order_tag,
                         "judge": cand_role,
                         "picked_trial": picked_trial,
+                        "objections": parsed.get("objections", []),
+                        "preferences": preferences,
                         "status": st,
                         "critique": crit,
                     }
@@ -3644,8 +3847,13 @@ def run_order_swapped_blind_duel(
         "trial_wins": total_trial_wins,
         "total_ballots": total_valid_ballots,
         "hold_critiques": hold_critiques,
+        "optional_suggestions": list(dict.fromkeys(str(p["critique"]) for v in votes
+                                                  for p in v.get("preferences", []) if p.get("critique"))),
         "votes": votes,
     }
+
+
+_OPTIONAL_SUGGESTIONS = "\nOptional suggestions (you may ignore these)\n- "
 
 
 def _build_author_action_prompt(
@@ -3661,13 +3869,18 @@ def _build_author_action_prompt(
     action_type = backlog_item["action_type"]
     canon_brief = build_writer_canon_brief(stage=action_type.lower(), venue=venue, project_dir=project_dir or worktree_dir)
     hold_hist = json.loads(backlog_item.get("hold_history_json") or "[]")
-    hold_block = (
-        "\nPREVIOUS REVIEWER `HOLD` OBJECTIONS YOU MUST RESOLVE COMPLETELY IN THIS ATTEMPT:\n- "
-        + "\n- ".join(hold_hist)
-        + "\n"
-        if hold_hist
-        else ""
-    )
+    required, optional = [], []
+    for note in hold_hist:
+        reason, _, suggestions = note.partition(_OPTIONAL_SUGGESTIONS)
+        if reason:
+            required.append(reason)
+        if suggestions:
+            optional.append(suggestions)
+    hold_block = ""
+    if required:
+        hold_block = "\nPREVIOUS REVIEWER `HOLD` OBJECTIONS YOU MUST RESOLVE COMPLETELY IN THIS ATTEMPT:\n- " + "\n- ".join(required) + "\n"
+    if optional:
+        hold_block += _OPTIONAL_SUGGESTIONS + "\n- ".join(optional) + "\n"
     open_w = [w for w in (review_state.get("weaknesses") or []) if w.get("status") == "OPEN"]
     aris_block = (
         f"\nPERSISTENT ARIS `REVIEW_STATE.json` OPEN WEAKNESSES:\n{json.dumps(open_w, ensure_ascii=False)[:1800]}\n"
@@ -3733,11 +3946,14 @@ def _build_author_action_prompt(
 
     if action_type == "DESIGN_RUN_EXPERIMENT":
         schema_spec = (
-            "You may inspect workspace files directly in the current trial worktree AND return STRICT JSON ONLY:\n"
+            "Preregister each headline value in output_json_rel by JSON pointer, metric, exact denominator and absolute tolerance. "
+            "Write denominator and estimand beside each selected metric in the result object. "
+            "Return STRICT JSON ONLY:\n"
             "{\n"
             '  "preregistration": {\n'
             '    "hypothesis": "...",\n'
             '    "estimand": "...",\n'
+            '    "headline_claims": [{"pointer": "/results/coverage", "metric": "coverage", "denominator": 500, "tolerance": 1e-6}],\n'
             '    "numerator_denominator_spec": "...",\n'
             '    "fixed_seeds": [42, 43, 44, 45, 46],\n'
             '    "null_or_contradiction_rule": "If CI crosses 0, report null honestly and narrow prose claim"\n'
@@ -4041,6 +4257,7 @@ def _record_scientific_failure_with_autonomous_recovery(
     inc_tex: str,
     *,
     source_exp_id: str = "",
+    optional_suggestions: list[str] | None = None,
 ) -> dict[str, Any]:
     """Autonomous reflection on scientific trial failure: split broad multi-section edits or switch strategy before escalating."""
     item_id = str(item["item_id"])
@@ -4063,6 +4280,8 @@ def _record_scientific_failure_with_autonomous_recovery(
         )
         spawned_ids.append(str(ins["item_id"]))
     crit_msg = str(plan["hold_critique"])
+    if optional_suggestions:
+        crit_msg += _OPTIONAL_SUGGESTIONS + "\n- ".join(optional_suggestions)
     if spawned_ids and "{spawned_ids}" in crit_msg:
         crit_msg = crit_msg.replace("{spawned_ids}", str(spawned_ids))
     return ledger.record_backlog_attempt(
@@ -4486,7 +4705,6 @@ def execute_single_closed_loop_step(
     act_str = item["action_type"]
     gt_metrics, _ = _load_ground_truth_metrics(inc_wt)
     review_state = load_aris_review_state(p_dir)
-    latest_score = float(review_state.get("latest_score", 0.0))
     author_prompt = _build_author_action_prompt(venue, item, trial_wt, gt_metrics, review_state, project_dir=p_dir)
     before_trial_sha = compute_worktree_content_hash(trial_wt)
 
@@ -4553,7 +4771,7 @@ def execute_single_closed_loop_step(
             epoch_id=epoch_id,
             action_type=act_str,
             must_fix_count=audit_snap["must_fix_count"],
-            review_score=latest_score,
+            review_score=None,
             status="crash",
             description=f"Author `{author_role}` failed: {author_gate.summary}",
         )
@@ -4609,7 +4827,7 @@ def execute_single_closed_loop_step(
                 epoch_id=epoch_id,
                 action_type=act_str,
                 must_fix_count=audit_snap["must_fix_count"],
-                review_score=latest_score,
+                review_score=None,
                 status="crash",
                 description="Missing JSON pre-registration spec for DESIGN_RUN_EXPERIMENT",
             )
@@ -4635,7 +4853,7 @@ def execute_single_closed_loop_step(
             baseline_orig_sha=baseline_sha,
             git_mgr=git_mgr,
             inc_must_fix=audit_snap["must_fix_count"],
-            review_score=latest_score,
+            review_score=None,
         )
 
     def _reject_and_discard(reason_msg: str, verdict_code: str = "GATE_REJECTED", tsv_status: str = "discard") -> dict[str, Any]:
@@ -4660,7 +4878,7 @@ def execute_single_closed_loop_step(
             epoch_id=epoch_id,
             action_type=act_str,
             must_fix_count=audit_snap["must_fix_count"],
-            review_score=latest_score,
+            review_score=None,
             status=tsv_status,
             description=reason_msg,
         )
@@ -4732,7 +4950,10 @@ def execute_single_closed_loop_step(
             if inc_words >= 400 and trial_words > 1.22 * inc_words and act_str != "INTEGRATE_EXPERIMENT_RESULTS":
                 return _reject_and_discard(f"Anti-bloat gate rejected {trial_words}/{inc_words} word inflation (>22%); edit surgically.")
 
-    trial_factual = audit_prose_claim_and_numeric_integrity(trial_wt, before_tex=inc_tex)
+    headlines = audit_snap.get("headlines", {})
+    trial_factual = audit_prose_claim_and_numeric_integrity(
+        trial_wt, before_tex=inc_tex, headlines=headlines, incumbent_metrics=gt_metrics,
+    )
     inc_factual_cnt = int(audit_snap["factual_defects"])
     if trial_factual["claim_strength_escalated"] or int(trial_factual["factual_defects_count"]) > inc_factual_cnt:
         first_iss = (trial_factual["issues"] or [{"message": "Factual regression"}])[0]["message"]
@@ -4766,7 +4987,8 @@ def execute_single_closed_loop_step(
         backlog_item=item,
         incumbent_excerpt=inc_tex or "(empty greenfield manuscript)",
         trial_excerpt=trial_tex,
-        ground_truth_summary=json.dumps(gt_metrics, ensure_ascii=False),
+        ground_truth_summary=json.dumps({**gt_metrics, **{k: c["value"] for k, c in headlines.items()}}, ensure_ascii=False),
+        headlines=headlines,
         judge_roles=judge_roles,
         sandbox_dir=trial_dir / "blind_duel",
         invoke_fn=reviewer_fn,
@@ -4775,6 +4997,13 @@ def execute_single_closed_loop_step(
         reserve_call_fn=_reserve_calls,
     )
     (trial_dir / "blind_duel_verdict.json").write_text(json.dumps(duel, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    for vote in duel["votes"]:
+        for preference in vote.get("preferences", []):
+            ledger.append_event(project_id, "duel_preference", {
+                "epoch_id": epoch_id, "judge": vote["judge"], "order": vote["order"],
+                "unit": vote["unit"], "objection": preference,
+            })
 
     if duel.get("budget_blocked"):
         git_mgr.discard_reset()
@@ -4966,7 +5195,8 @@ def execute_single_closed_loop_step(
             epoch_id=epoch_id,
             action_type=act_str,
             must_fix_count=total_trial_mf,
-            review_score=latest_score,
+            review_score=None,
+            draft_sha256=trial_sha,
             status="keep",
             description=cas["reason"],
         )
@@ -4985,11 +5215,13 @@ def execute_single_closed_loop_step(
             epoch_id=epoch_id,
             action_type=act_str,
             must_fix_count=audit_snap["must_fix_count"],
-            review_score=latest_score,
+            review_score=None,
             status="discard",
             description=hold_note,
         )
-        upd_bl = _record_scientific_failure_with_autonomous_recovery(ledger, project_id, item, hold_note, full_inc_tex)
+        upd_bl = _record_scientific_failure_with_autonomous_recovery(
+            ledger, project_id, item, hold_note, full_inc_tex, optional_suggestions=duel.get("optional_suggestions"),
+        )
         prov = {}
 
     orig_after = compute_original_tree_digest(p_dir)
@@ -5076,7 +5308,7 @@ def _handle_experiment_execution(
     baseline_orig_sha: str,
     git_mgr: AutoresearchGitRepo,
     inc_must_fix: int,
-    review_score: float,
+    review_score: float | None,
     required_approvals: int | None = None,
     reserve_call_fn: Callable[[int], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -5091,10 +5323,11 @@ def _handle_experiment_execution(
 
     script_fp = (trial_wt / script_rel).resolve()
     out_fp = (trial_wt / out_rel).resolve()
-    if not script_fp.is_relative_to(trial_wt.resolve()) or not out_fp.is_relative_to(trial_wt.resolve()):
+    if (not script_fp.is_relative_to(trial_wt.resolve()) or not out_fp.is_relative_to(trial_wt.resolve())
+            or (prereg.get("headline_claims") and script_fp == out_fp)):
         git_mgr.discard_reset()
         upd = _record_scientific_failure_with_autonomous_recovery(
-            ledger, project_id, item, "Experiment script/output path escapes trial worktree.", cur_tex
+            ledger, project_id, item, "Expected distinct script and JSON output paths inside the trial worktree.", cur_tex
         )
         return {"project_id": project_id, "work_state": "ACTIVE_ITERATING", "promoted": False, "backlog_status": upd["status"]}
 
@@ -5529,6 +5762,9 @@ def _handle_experiment_execution(
         }
 
     try:
+        # A cloned worktree can already contain the previous run's result.
+        if full_manifest.get("headline_claims") and out_fp.is_file():
+            out_fp.unlink()
         run1 = run_sandboxed_python_script(script_fp, trial_wt, read_only_roots=[p_dir], timeout_sec=90, require_rng_seed=True)
         if not run1["ok"] or not out_fp.is_file():
             rc_val = run1["returncode"]
@@ -5542,23 +5778,19 @@ def _handle_experiment_execution(
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             return _fail_local_atomically("MALFORMED_OUTPUT", f"Local experiment `{exp_id}` produced invalid JSON `{out_rel}`: {exc}", {"error": str(exc)})
 
-        run2 = run_sandboxed_python_script(
-            script_fp,
-            trial_wt,
-            extra_args=["--shuffle-verify"],
-            read_only_roots=[p_dir],
-            timeout_sec=90,
-            require_rng_seed=True,
-        )
-        if not run2["ok"] or not out_fp.is_file():
-            err2 = run2.get("stderr", "")[:250]
+        try:
+            second_output = _shuffled_output(
+                script_fp, trial_wt, out_fp, full_manifest, read_only_roots=[p_dir], timeout_sec=90,
+            )
+        except (OSError, ValueError) as exc:
+            err2 = str(exc)[:250]
             return _fail_local_atomically(
                 "RECOMPUTE_MISMATCH",
                 f"Order-shuffled independent recomputation (`--shuffle-verify`) failed: {err2}",
                 {"pass1": res1, "stderr": err2},
             )
         try:
-            res2 = json.loads(out_fp.read_text(encoding="utf-8", errors="ignore"))
+            res2 = json.loads(second_output.decode("utf-8", errors="ignore"))
             if not isinstance(res2, dict):
                 raise ValueError(f"Top-level `--shuffle-verify` JSON result must be an object (`dict`), got `{type(res2).__name__}`.")
         except (OSError, ValueError, json.JSONDecodeError) as exc:
@@ -5568,26 +5800,18 @@ def _handle_experiment_execution(
                 {"pass1": res1, "error": str(exc)},
             )
 
-        for k, v1 in res1.items():
-            if isinstance(v1, (int, float)) and not isinstance(v1, bool):
-                if k not in res2 or not isinstance(res2[k], (int, float)) or isinstance(res2[k], bool):
-                    return _fail_local_atomically(
-                        "RECOMPUTE_MISMATCH",
-                        f"Order-shuffled recomputation missing numeric metric `{k}`!",
-                        {"pass1": res1, "pass2": res2},
-                    )
-                v2_val = res2[k]
-                if not (math.isfinite(float(v1)) and math.isfinite(float(v2_val))) or abs(float(v1) - float(v2_val)) > 1e-6 * max(1.0, abs(float(v1))):
-                    return _fail_local_atomically(
-                        "RECOMPUTE_MISMATCH",
-                        f"Order-shuffled recomputation mismatch on `{k}`: `{v1}` vs `{v2_val}`!",
-                        {"pass1": res1, "pass2": res2},
-                    )
+        try:
+            verified_claims = _verify_experiment_results(res1, res2, full_manifest, out_rel)
+        except (ValueError, OverflowError) as exc:
+            return _fail_local_atomically(
+                "RECOMPUTE_MISMATCH", f"Order-shuffled recomputation failed: {exc}",
+                {"pass1": res1, "pass2": res2},
+            )
 
         is_null = bool(res1.get("null_or_negative_result", False))
         exp_status = "NULL_OR_NEGATIVE_VERIFIED" if is_null else "COMPLETED_VERIFIED"
         promo_reason = f"Verified experiment `{exp_id}` ({exp_status}, shuffled recompute matched) promoted to incumbent."
-        res1_preview = json.dumps(res1, ensure_ascii=False)[:400]
+        res1_preview = json.dumps(verified_claims, ensure_ascii=False) if verified_claims else json.dumps(res1, ensure_ascii=False)[:400]
         integ_msg = (
             f"Verified experiment `{exp_id}` returned NULL/NEGATIVE result {res1_preview} in `{out_rel}`. "
             "Report this negative/boundary finding transparently and narrow prose claims (never drop or rerun)."
@@ -5595,6 +5819,8 @@ def _handle_experiment_execution(
             else f"Verified experiment `{exp_id}` produced `{out_rel}` = {res1_preview}. "
             "Update manuscript prose and tables to integrate these verified numbers accurately."
         )
+        if not verified_claims:
+            integ_msg += " Only numeric consistency was checked. Do not use unbound results for headline claims."
 
         # R16-01, R16-02, R17-01, R17-02 & R17-05: Serialize project-level promotion, validate post-lock `loc_tok` &
         # `backlog_item_id` ownership, journal pending Git promotion, condition rollback on tentative-HEAD ownership,
@@ -5687,6 +5913,7 @@ def _handle_experiment_execution(
                 action_type="DESIGN_RUN_EXPERIMENT",
                 must_fix_count=inc_must_fix,
                 review_score=review_score,
+                draft_sha256=compute_worktree_content_hash(trial_wt),
                 status="keep",
                 description=prom_res["reason"],
             )
