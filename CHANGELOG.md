@@ -4,6 +4,10 @@
 
 ### Added
 
+- Peer reviews can compare each judge's scores with accepted papers, and revision history uses only measurements tied to the draft hash.
+- A trial win on HOLD counts only with a nonempty list of PREFERENCE objections, which retries show as optional suggestions.
+- New or worsened errors in explicit metric attributions block promotion, and registered headline claims require fresh recomputation even with a Slurm receipt.
+
 - Lean project scaffolding and Git commands for inspecting projects and exporting Overleaf copies.
 - A Codex marketplace for installing the bundled skills from a local checkout.
 - Review of long edits in smaller units and retry handling for provider quota interruptions.
