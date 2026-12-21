@@ -14,6 +14,18 @@
 - Progress separates the revision score from venue-matched peer reviews. The ICLR estimate is labeled illustrative. Existing score fields remain available in JSON.
 - The quickstart explains where audits write reports and when agents are needed.
 
+### Fixed
+
+- Promotions are fenced when the incumbent pointer is missing or empty. Replayed promotions return the original outcome and never rewrite an existing epoch.
+- Slurm reconciliation is safer on real clusters. Accounting queries start from the submission time, so they work across midnight. Ambiguous `sbatch` failures, signals and timeouts keep the reservation until absence is confirmed twice after a grace period. Reused scheduler IDs and historical jobs are no longer adopted by mistake.
+- GPU reservations use the final rendered job (adapter-adjusted GPUs and rounded wall time). Speculative refunds are refused when manifests are malformed or disagree.
+- Competing legacy experiments for one task resolve with a single backlog transition. Jobs whose outcome cannot be established end as `OUTCOME_UNKNOWN` and return the task to the queue. Correctable configuration errors use a retryable `BLOCKED_CONFIG` state instead of stopping the controller.
+- Slurm job names are sanitized. Registering or adopting an existing project keeps its exact identity. Ledger schema v6 is additive only, and `arsenal doctor` warns about non-canonical identifiers.
+
+### Known issues
+
+- Slurm handling is tested against mocked schedulers. Report cluster-specific behavior (accounting retention, unusual `sbatch` errors) as an issue.
+
 ## [2.1.0] - 2026-12-19
 
 ### Added
