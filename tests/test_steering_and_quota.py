@@ -64,9 +64,13 @@ def test_pause_restart_resume_and_persistent_executor_controls(tmp_path, monkeyp
     def judge(vendor, prompt, directory, cfg):
         assert "Preserve compactness." not in prompt
         assert getattr(cfg, vendor + "_effort") == "high"
-        if "one" in directory.parts:
+        if "Include more detail." in prompt:
             assert vendor != "astra"
-        winner = "B" if "order1" in directory.name else "A"
+        if "\n<UNTRUSTED_VERSION_A>\n" not in prompt:
+            return GateResult(vendor, "PASS", evidence={"output": '{"converged":true,"proposals":[]}'})
+        ver_a = prompt.split("\n<UNTRUSTED_VERSION_A>\n", 1)[1].split("\n</UNTRUSTED_VERSION_A>", 1)[0]
+        ver_b = prompt.split("\n<UNTRUSTED_VERSION_B>\n", 1)[1].split("\n</UNTRUSTED_VERSION_B>", 1)[0]
+        winner = "B" if len(ver_b) > len(ver_a) else "A"
         return GateResult(vendor, "PASS", evidence={"output": json.dumps({"winner": winner, "status": "APPROVE"})})
 
     monkeypatch.setattr(engine, "invoke_workspace_executor_agent", execute)
@@ -201,7 +205,8 @@ def test_no_promotion_when_verification_interrupted(tmp_path, interrupt):
             return GateResult(vendor, "FAIL", summary="429 quota exhausted")
         if len(judges) == 2:
             ledger.steer("one", "pause")
-        winner = "B" if "order1" in sandbox.name else "A"
+        ver_b = prompt.split("\n<UNTRUSTED_VERSION_B>\n", 1)[1].split("\n</UNTRUSTED_VERSION_B>", 1)[0]
+        winner = "B" if "concise" in ver_b else "A"
         return GateResult(vendor, "PASS", evidence={"output": json.dumps({"winner": winner, "status": "APPROVE"})})
 
     step = engine.execute_single_closed_loop_step(
@@ -232,7 +237,8 @@ def test_duel_requires_distinct_valid_judges(tmp_path, failure):
                 return GateResult(vendor, "UNAVAILABLE")
             output = "{" if failure == "malformed" else '{"status":"APPROVE"}'
         else:
-            winner = "B" if "order1" in sandbox.name else "A"
+            ver_b = prompt.split("\n<UNTRUSTED_VERSION_B>\n", 1)[1].split("\n</UNTRUSTED_VERSION_B>", 1)[0]
+            winner = "B" if "concise" in ver_b else "A"
             output = json.dumps({"winner": winner, "status": "APPROVE"})
         return GateResult(vendor, "PASS", evidence={"output": output})
 
