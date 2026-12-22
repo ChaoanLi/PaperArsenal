@@ -7,10 +7,10 @@ from pathlib import Path
 import sys
 import pytest
 
-from foundry import cli
-from foundry.console.repl import FoundryConsoleSession
-from foundry.ledger.store import FoundryLedger
-from foundry.radar.synthesis import (
+from paper_arsenal import cli
+from paper_arsenal.console.repl import FoundryConsoleSession
+from paper_arsenal.ledger.store import FoundryLedger
+from paper_arsenal.radar.synthesis import (
     _parse_bibtex_records,
     classify_mastery_zone,
     rank_venue_sweet_spots,
@@ -643,11 +643,11 @@ def test_cli_front_door_ordering_no_aris_leak_and_console_synthesize(tmp_path: P
 
 def test_prelaunch_5point_audit_seams_closed(tmp_path: Path) -> None:
     import re
-    from foundry.autopilot.engine import execute_single_closed_loop_step, onboard_project_to_foundry, run_order_swapped_blind_duel
-    from foundry.company.departments import create_department_work_order
-    from foundry.company.rules import evaluate_scoped_rules
-    from foundry.gates import GateResult
-    from foundry.scholar.fts_search import KnowledgeSearchIndex
+    from paper_arsenal.autopilot.engine import execute_single_closed_loop_step, onboard_project_to_foundry, run_order_swapped_blind_duel
+    from paper_arsenal.company.departments import create_department_work_order
+    from paper_arsenal.company.rules import evaluate_scoped_rules
+    from paper_arsenal.gates import GateResult
+    from paper_arsenal.scholar.fts_search import KnowledgeSearchIndex
 
     # 1. Fail-closed policy scope & work-order deliverable guard
     p_dir = tmp_path / "company_proj"
@@ -777,7 +777,7 @@ def test_prelaunch_5point_audit_seams_closed(tmp_path: Path) -> None:
                     "file_globs": ["**/*.tex"],
                     "summary": "Reject author-by-author Related Work laundry lists.",
                     "verifier_kind": "structural",
-                    "verifier_ref": "foundry.scholar.citations:audit_related_work_laundry_list",
+                    "verifier_ref": "paper_arsenal.scholar.citations:audit_related_work_laundry_list",
                     "mandatory": True,
                 }
             ]

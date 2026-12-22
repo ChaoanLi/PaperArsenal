@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from foundry.canon.authority_hierarchy import measure_manuscript_taste_profile
+from paper_arsenal.canon.authority_hierarchy import measure_manuscript_taste_profile
 
 
 def test_browser_checker_matches_style_counts_and_rounds_ratios():

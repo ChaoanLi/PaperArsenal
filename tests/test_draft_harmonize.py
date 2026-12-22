@@ -3,8 +3,8 @@ import subprocess
 
 import pytest
 
-from foundry.agents import runners
-from foundry import integrations
+from paper_arsenal.agents import runners
+from paper_arsenal import integrations
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_carbon_stream(monkeypatch, tmp_path):
 
 
 def test_arr_baseline():
-    from foundry.submission.compliance import audit_submission_compliance
+    from paper_arsenal.submission.compliance import audit_submission_compliance
     assert audit_submission_compliance("Body", "acl").status == "FAIL"
     assert audit_submission_compliance(r"\section*{Limitations}", "acl").status == "PASS"
 
@@ -93,7 +93,7 @@ def test_nested_release_errors_and_peer_coverage():
 def test_dense_page_reports_partial_collision_coverage(tmp_path, monkeypatch):
     import sys
     from types import SimpleNamespace
-    from foundry.visuals.fig_lint import lint_compiled_pdf
+    from paper_arsenal.visuals.fig_lint import lint_compiled_pdf
 
     class Document(list):
         def close(self):
@@ -107,7 +107,7 @@ def test_dense_page_reports_partial_collision_coverage(tmp_path, monkeypatch):
     pdf = tmp_path / "synthetic.pdf"
     pdf.write_bytes(b"%PDF-1.4")
     monkeypatch.setitem(sys.modules, "fitz", SimpleNamespace(open=lambda path: Document([page(2), page(251)])))
-    monkeypatch.setattr("foundry.visuals.fig_lint.shutil.which", lambda cmd: None)
+    monkeypatch.setattr("paper_arsenal.visuals.fig_lint.shutil.which", lambda cmd: None)
     r = lint_compiled_pdf(pdf, waive_ink_density=True)
     assert r["collision_check_skipped_pages"] == [2]
     assert r["collision_check_complete"] is False

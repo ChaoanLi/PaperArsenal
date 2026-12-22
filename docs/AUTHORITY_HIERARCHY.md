@@ -1,6 +1,6 @@
 # Resolving conflicting editing instructions
 
-[The authority module](../foundry/canon/authority_hierarchy.py) assigns priorities to editing guidance. Use this order when preparing a revision.
+[The authority module](../src/paper_arsenal/canon/authority_hierarchy.py) assigns priorities to editing guidance. Use this order when preparing a revision.
 
 | Priority | What to consult |
 |---|---|
@@ -14,4 +14,4 @@ An author's scope restriction takes priority over a stylistic preference. A revi
 
 The automated checks cover selected patterns. For example, `measure_manuscript_taste_profile` counts introduction questions, headings beginning with Why, inline math in abstracts and sentences with multiple semicolons. Inspect the context before editing. These counts cannot determine authorship or scientific quality.
 
-See [the research protocol](../handbook/SUPERVISOR_PLAYBOOK.md) and [the revision checks](LAYERED_WRITING_CONSTRAINTS.md).
+See [the research protocol](SUPERVISOR_PLAYBOOK.md) and [the revision checks](LAYERED_WRITING_CONSTRAINTS.md).

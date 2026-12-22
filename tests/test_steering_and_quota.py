@@ -5,15 +5,15 @@ import time
 
 import pytest
 
-from foundry.agents.runners import AgentRosterConfig, _cli_usage
-from foundry.autopilot import engine
-from foundry.canon.authority_hierarchy import directive_action
-from foundry.cli import main
-from foundry.console.repl import FoundryConsoleSession
-from foundry.gates import GateResult
-from foundry.ledger.store import FoundryLedger
-from foundry.progress import format_progress_report
-from foundry.tui import build_dashboard_snapshot, render_tui_frame
+from paper_arsenal.agents.runners import AgentRosterConfig, _cli_usage
+from paper_arsenal.autopilot import engine
+from paper_arsenal.canon.authority_hierarchy import directive_action
+from paper_arsenal.cli import main
+from paper_arsenal.console.repl import FoundryConsoleSession
+from paper_arsenal.gates import GateResult
+from paper_arsenal.ledger.store import FoundryLedger
+from paper_arsenal.progress import format_progress_report
+from paper_arsenal.tui import build_dashboard_snapshot, render_tui_frame
 
 
 def _open(root):
@@ -321,7 +321,7 @@ def test_focused_chat_respects_pause_and_records_project(tmp_path, monkeypatch):
     session = FoundryConsoleSession(ledger, tmp_path, tmp_path / "scratch", lead_agent="opus")
     session.probed_agents = {"opus": {"installed": True}}
     calls = []
-    monkeypatch.setattr("foundry.console.repl.invoke_headless_vendor_agent",
+    monkeypatch.setattr("paper_arsenal.console.repl.invoke_headless_vendor_agent",
                         lambda *a, **kw: calls.append(a[0]) or GateResult("opus", "PASS", evidence={"output": "ok"}))
     ledger.steer("one", "pause")
     assert "paused" in session.handle_line("Status?")[1].lower()

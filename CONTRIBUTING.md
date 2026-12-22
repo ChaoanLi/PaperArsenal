@@ -15,7 +15,7 @@ python -m pip install pytest
 
 ## Required checks before opening a pull request
 
-1. **Paired positive and negative fixtures**: Any new lint, provenance, or policy check (`foundry/company/rules.py`, `skills/paper-rigor/`, `skills/academic-writing/`) must include at least one defective positive test (verifying `FAIL` / `CONTRADICTED` / `UNBOUND`) and one clean negative control (verifying `PASS` / `0` false positives).
+1. **Paired positive and negative fixtures**: Any new lint, provenance, or policy check (`src/paper_arsenal/company/rules.py`, `skills/paper-rigor/`, `skills/academic-writing/`) must include at least one defective positive test (verifying `FAIL` / `CONTRADICTED` / `UNBOUND`) and one clean negative control (verifying `PASS` / `0` false positives).
 2. **Bundled skill digest synchronization**: Whenever files under `skills/` change, update `skills/bundle_manifest.json` and verify:
    ```sh
    python tools/sync_bundled_skills.py

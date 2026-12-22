@@ -15,6 +15,7 @@ arsenal craft structure paper/main.tex
 arsenal craft math-diet paper/main.tex
 arsenal fig-lint --tex paper/main.tex --pdf paper/main.pdf --venue icml
 arsenal cite audit-bib --tex paper/main.tex --bib paper/refs.bib --venue jasa
+arsenal cite ingest-inbox --project-dir .
 arsenal submission preflight paper/main.tex --venue icml --ai-assisted
 arsenal submission check-reuse --project-dir .
 ```
@@ -100,7 +101,9 @@ arsenal calibrate-tex --peers-dir .foundry/peers/tex_src --venue ICML --candidat
 arsenal formal scaffold paper/main.tex --out-dir formal
 arsenal formal check-lean proofs/MainTheorem.lean --theorems main_thm
 arsenal git status
+arsenal git branch . --name arsenal/revisions
 arsenal git sync-overleaf . --out ../overleaf_tree
+arsenal autopilot --project draft --continuous --lean-mode require --max-agent-calls 100
 arsenal harmonize --project-dir . --venue ICML --draft
 arsenal submission export-release --project-dir . --release-toml release.toml --export-dir ../anonymous_bundle
 ```

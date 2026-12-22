@@ -1,4 +1,4 @@
-"""Wheel packaging hook bundling `skills/*` into `foundry/_bundled_skills/` at build time without duplicating files in Git."""
+"""Wheel packaging hook bundling `skills/*` into `paper_arsenal/_bundled_skills/` at build time without duplicating files in Git."""
 
 from __future__ import annotations
 
@@ -19,18 +19,18 @@ IGNORE_NAMES = {"__pycache__", ".DS_Store", ".pytest_cache"}
 
 
 class BundledSkillsBuildPy(build_py):
-    """Copy single-source `skills/` into wheel `foundry/_bundled_skills/` during non-editable builds."""
+    """Copy single-source `skills/` into wheel `paper_arsenal/_bundled_skills/` during non-editable builds."""
 
     def run(self) -> None:
         super().run()
         repo_root = Path(__file__).resolve().parent
         src_skills = repo_root / "skills"
-        dst_bundled = Path(self.build_lib) / "foundry" / "_bundled_skills"
+        dst_bundled = Path(self.build_lib) / "paper_arsenal" / "_bundled_skills"
         if dst_bundled.exists():
             shutil.rmtree(dst_bundled)
         dst_bundled.mkdir(parents=True, exist_ok=True)
         (dst_bundled / "__init__.py").write_text(
-            '"""Self-contained 6-skill bundle packaged into `research-foundry` wheels at build time."""\n',
+            '"""Self-contained 6-skill bundle packaged into `paper-arsenal` wheels at build time."""\n',
             encoding="utf-8",
             newline="\n",
         )

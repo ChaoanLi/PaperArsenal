@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from foundry.autopilot.engine import (
+from paper_arsenal.autopilot.engine import (
     ClosedLoopBudget,
     _authoritative_reload_after_concurrent,
     _find_active_slurm_for_item,
@@ -23,8 +23,8 @@ from foundry.autopilot.engine import (
     poll_project_slurm_jobs,
     run_continuous_autonomous_team,
 )
-from foundry.gates import GateResult
-from foundry.ledger.store import FoundryLedger
+from paper_arsenal.gates import GateResult
+from paper_arsenal.ledger.store import FoundryLedger
 
 
 @pytest.fixture
@@ -361,7 +361,7 @@ def test_n03_engine_defers_conflicting_absence(ledger, monkeypatch, tmp_path):
     bid = _item(ledger)
     _experiment(ledger, bid, key="p:e", status="RUNNING")
     ledger.upsert_slurm_job("p:e", "p", "job.sh", "RUNNING", backlog_item_id=_item(ledger, "other"))
-    monkeypatch.setattr("foundry.autopilot.engine._lookup_slurm_job", lambda name, *_: ("CONFIRMED_ABSENT", ""))
+    monkeypatch.setattr("paper_arsenal.autopilot.engine._lookup_slurm_job", lambda name, *_: ("CONFIRMED_ABSENT", ""))
     before = _snapshot(ledger)
     result = _reconcile_outstanding_slurm_intents(
         ledger=ledger, project_id="p", item_id_str=bid, inc_epoch_id="base", trial_dir=tmp_path,
@@ -779,7 +779,7 @@ def test_r09_conflict_never_adopts_foreign_job(ledger, monkeypatch, tmp_path, pr
     bid, other = _item(ledger), _item(ledger, "other")
     _experiment(ledger, bid, key="p:e", status="INTENT_RECORDED")
     ledger.upsert_slurm_job("p:e", "p", "job.sh", "RUNNING", "12", backlog_item_id=other)
-    monkeypatch.setattr("foundry.autopilot.engine._lookup_slurm_job", lambda name, *_: (probe, ""))
+    monkeypatch.setattr("paper_arsenal.autopilot.engine._lookup_slurm_job", lambda name, *_: (probe, ""))
     before = _snapshot(ledger)
     result = _reconcile_outstanding_slurm_intents(
         ledger=ledger, project_id="p", item_id_str=bid, inc_epoch_id="base", trial_dir=tmp_path,
@@ -1243,8 +1243,8 @@ def test_g7_02_controller_waits_and_continues_after_config_block(cluster, tmp_pa
         if summary:
             waits.append(summary)
 
-    monkeypatch.setattr("foundry.autopilot.engine.execute_single_closed_loop_step", advance)
-    monkeypatch.setattr("foundry.autopilot.engine._controller_poll_sleep", _record_wait)
+    monkeypatch.setattr("paper_arsenal.autopilot.engine.execute_single_closed_loop_step", advance)
+    monkeypatch.setattr("paper_arsenal.autopilot.engine._controller_poll_sleep", _record_wait)
     result = run_continuous_autonomous_team(
         c.db, tmp_path, tmp_path, budget=ClosedLoopBudget(max_cycles=3, poll_interval_sec=0.05),
     )

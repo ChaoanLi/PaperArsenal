@@ -7,16 +7,16 @@ import time
 
 import pytest
 
-from foundry.config import load_cluster_profile
-from foundry.hpc.deploy import (
+from paper_arsenal.config import load_cluster_profile
+from paper_arsenal.hpc.deploy import (
     find_stale_home_tool_versions,
     init_cluster_workspace,
     parse_lfs_quota_output,
     parse_showquota_output,
     run_cluster_doctor,
 )
-from foundry.hpc.slurm import SlurmJobSpec, check_gpu_budget, plan_array_chunks, render_sbatch_script
-from foundry.hpc.storage import (
+from paper_arsenal.hpc.slurm import SlurmJobSpec, check_gpu_budget, plan_array_chunks, render_sbatch_script
+from paper_arsenal.hpc.storage import (
     CleanupPlan,
     adopt_legacy_workspace,
     apply_cleanup_plan,

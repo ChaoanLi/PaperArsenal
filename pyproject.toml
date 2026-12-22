@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "paper-arsenal"
 version = "2.2.0"
-description = "Audit LaTeX papers against CSV/JSON results, explore mastery-calibrated research directions, review revisions side by side, and prepare reproducible research code."
+description = "Autonomous research and verification toolkit for quantitative papers: idea discovery, Lean 4 & data checks, and blind multi-agent Git revision."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -19,16 +19,16 @@ Repository = "https://github.com/ChaoanLi/PaperArsenal"
 Documentation = "https://github.com/ChaoanLi/PaperArsenal/blob/main/AGENT_GUIDE.md"
 
 [project.scripts]
-arsenal = "arsenal.cli:main"
-paper-arsenal = "arsenal.cli:main"
-foundry = "foundry.cli:main"
+arsenal = "paper_arsenal.cli:main"
+paper-arsenal = "paper_arsenal.cli:main"
+foundry = "paper_arsenal.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["."]
-include = ["arsenal*", "foundry*"]
+where = ["src"]
+include = ["paper_arsenal*", "arsenal*", "foundry*"]
 
 [tool.setuptools.package-data]
-foundry = ["profiles/*.toml", "contracts/*.json", "contracts/*.jsonl", "_bundled_skills/*.json", "_bundled_skills/**/*", "demo/**/*"]
+paper_arsenal = ["profiles/*.toml", "contracts/*.json", "contracts/*.jsonl", "_bundled_skills/*.json", "_bundled_skills/**/*", "demo/**/*"]
 
 [tool.setuptools.exclude-package-data]
 "*" = ["__pycache__/*", "*.pyc", "*.pyo"]

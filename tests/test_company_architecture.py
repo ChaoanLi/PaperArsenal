@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from foundry.cli import main
-from foundry.company import rd_scout as rd
-from foundry.company.artifacts import digest
-from foundry.company.departments import (
+from paper_arsenal.cli import main
+from paper_arsenal.company import rd_scout as rd
+from paper_arsenal.company.artifacts import digest
+from paper_arsenal.company.departments import (
     DepartmentHandoffPacket,
     DepartmentWorkOrder,
     HandoffPlayback,
@@ -19,17 +19,17 @@ from foundry.company.departments import (
     validate_playback,
     verify_department_handoff,
 )
-from foundry.company.rules import (
+from paper_arsenal.company.rules import (
     BUILTIN_RULE_CARDS,
     RuleReceipt,
     evaluate_scoped_rules,
     resolve_applicable_rules,
     validate_rule_registry_integrity,
 )
-from foundry.mcp_server import serve_stdio
-from foundry.scholar.evidence_matrix import EvidenceMatrixManager
-from foundry.scholar.fts_search import KnowledgeSearchIndex
-from foundry.scholar.vault import ScholarVault
+from paper_arsenal.mcp_server import serve_stdio
+from paper_arsenal.scholar.evidence_matrix import EvidenceMatrixManager
+from paper_arsenal.scholar.fts_search import KnowledgeSearchIndex
+from paper_arsenal.scholar.vault import ScholarVault
 
 
 EDITOR = "editorial_math_craft"
@@ -54,8 +54,8 @@ def test_registry_and_scoping(tmp_path):
     assert validate_rule_registry_integrity()["rule_count"] == 12
     first = BUILTIN_RULE_CARDS[0]
     for card in (
-        replace(first, verifier_ref="foundry.gates:missing"),
-        replace(first, verifier_ref="foundry.gates:VALID_GATE_STATUSES"),
+        replace(first, verifier_ref="paper_arsenal.gates:missing"),
+        replace(first, verifier_ref="paper_arsenal.gates:VALID_GATE_STATUSES"),
         replace(first, verifier_kind="judgment_audit", verifier_ref="audit_contract:"),
         replace(first, authority_tier="T5"),
         replace(first, stages=()),
@@ -239,7 +239,7 @@ def test_query_and_offline(tmp_path, monkeypatch):
     assert not rd.rd_status(tmp_path)["agent_reach_available"]
     result = rd.scout_external_signals(tmp_path, "citation hygiene", runner_fn=lambda _: pytest.fail("offline"))
     assert result["status"] == "OFFLINE" and not list(tmp_path.iterdir())
-    monkeypatch.setattr("foundry.company.public_sources._public_api", lambda c, q: [{"title": c}])
+    monkeypatch.setattr("paper_arsenal.company.public_sources._public_api", lambda c, q: [{"title": c}])
     assert rd.scout_external_signals(tmp_path, "citation hygiene", allow_network=True)["count"] == 2
 
 
@@ -495,10 +495,10 @@ def test_cli_policy_lifecycle(tmp_path, capsys):
 
 
 def test_review_hardening_r1_through_r11(tmp_path, monkeypatch):
-    from foundry.company import rules as company_rules
-    from foundry.company.public_sources import validate_public_rd_query
-    from foundry.radar.pitch import probe_community_pain_points
-    from foundry.scholar.fts_search import search_knowledge_fts
+    from paper_arsenal.company import rules as company_rules
+    from paper_arsenal.company.public_sources import validate_public_rd_query
+    from paper_arsenal.radar.pitch import probe_community_pain_points
+    from paper_arsenal.scholar.fts_search import search_knowledge_fts
     import shutil
 
     # R1: unapproved verifier_ref rejected BEFORE module import
@@ -544,7 +544,7 @@ def test_review_hardening_r1_through_r11(tmp_path, monkeypatch):
     search_knowledge_fts(paper_sub, "coverage")
     assert (paper_sub / ".foundry" / "knowledge.sqlite").is_file()
     assert not (tmp_path / "isolated_host" / ".foundry" / "knowledge.sqlite").exists()
-    from foundry.mcp_server import get_project_progress
+    from paper_arsenal.mcp_server import get_project_progress
 
     prog = get_project_progress(paper_sub)
     assert all("Sibling leak" not in s for s in prog.get("remaining_steps", []))

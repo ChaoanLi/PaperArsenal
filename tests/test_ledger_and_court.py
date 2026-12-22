@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from foundry.agents.blind_court import (
+from paper_arsenal.agents.blind_court import (
     build_astra_phase1_blind_prompt,
     evaluate_playbook_a_gate,
     evaluate_playbook_b_gate,
     run_blind_phase1_audit,
 )
-from foundry.ledger.store import FoundryLedger
+from paper_arsenal.ledger.store import FoundryLedger
 
 
 def test_ledger_hash_chain_spool_and_immutable_holdout_lock(tmp_path: Path) -> None:

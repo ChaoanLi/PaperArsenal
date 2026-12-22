@@ -1,6 +1,6 @@
 # Reviewing a major revision
 
-Start with the [archive and evidence protocol](../handbook/SUPERVISOR_PLAYBOOK.md). Identify which claims, reviewer requests and source files must survive the revision.
+Start with the [archive and evidence protocol](SUPERVISOR_PLAYBOOK.md). Identify which claims, reviewer requests and source files must survive the revision.
 
 1. Inspect `arsenal lifecycle policy pre_submit_overhaul` for a new draft. For a decision letter, use `arsenal lifecycle classify-letter` and check the proposed mode against the actual decision.
 2. Run `arsenal lifecycle reverse-outline` on the original TeX. Identify the question, main claim, supporting result and limitation in each section. Keep a copy of the original outline.

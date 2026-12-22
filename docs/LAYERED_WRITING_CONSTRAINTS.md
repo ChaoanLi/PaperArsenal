@@ -1,6 +1,6 @@
 # Checking revisions for regressions
 
-Use the [layer definitions](../foundry/contracts/layered_constraints.json) to decide what a pass may change. The [monitor](../foundry/ratchet/monitor.py) tracks selected checks across revisions.
+Use the [layer definitions](../src/paper_arsenal/contracts/layered_constraints.json) to decide what a pass may change. The [monitor](../src/paper_arsenal/ratchet/monitor.py) tracks selected checks across revisions.
 
 | Layer | Review focus |
 |---|---|

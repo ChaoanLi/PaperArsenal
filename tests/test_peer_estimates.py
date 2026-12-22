@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from foundry.progress import compute_project_progress_and_history, lookup_venue_base_rate
+from paper_arsenal.progress import compute_project_progress_and_history, lookup_venue_base_rate
 
 
 def test_peer_model_is_separate_from_revision_history(tmp_path):
@@ -122,7 +122,7 @@ def test_judge_harshness_is_shift_invariant_and_separate_from_rankings(monkeypat
 
 
 def test_revision_curve_joins_only_measurements_on_the_same_draft(tmp_path):
-    from foundry.autopilot.worktree import update_aris_review_state
+    from paper_arsenal.autopilot.worktree import update_aris_review_state
 
     update_aris_review_state(tmp_path, round_score=9, draft_sha256="old")
     state = update_aris_review_state(tmp_path, resolved_epoch_id="new")

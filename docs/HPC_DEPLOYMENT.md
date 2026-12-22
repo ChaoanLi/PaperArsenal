@@ -1,6 +1,6 @@
 # Running on a Slurm cluster
 
-Install the CLI in a virtual environment visible to the relevant nodes. Review the [generic profile](../foundry/profiles/slurm-generic.toml) or [Lustre and Enroot example](../foundry/profiles/hpc-lustre-enroot.toml). Their paths, quotas, limits and partition names are examples. Pass a local TOML file with `--profile` before the command.
+Install the CLI in a virtual environment visible to the relevant nodes. Review the [generic profile](../src/paper_arsenal/profiles/slurm-generic.toml) or [Lustre and Enroot example](../src/paper_arsenal/profiles/hpc-lustre-enroot.toml). Their paths, quotas, limits and partition names are examples. Pass a local TOML file with `--profile` before the command.
 
 ```sh
 arsenal --profile slurm-generic doctor

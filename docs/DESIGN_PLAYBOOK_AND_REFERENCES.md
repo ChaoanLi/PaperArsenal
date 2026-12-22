@@ -4,7 +4,7 @@
 
 `arsenal progress` summarizes the checklist and the seed and kept trials in `.foundry/results.tsv`. Discarded trials do not become milestones. Readiness counts passed or executed checks as one and partial or drafted checks as 0.6. It excludes checks skipped by scope. With no applicable checks the uncapped value is 100%. Blockers cap readiness at the larger of 20 and 90 minus eight points per blocker. Review the scope even when the bar is full.
 
-The **revision score** is a heuristic for inspecting one project's history. [The implementation](../foundry/progress.py) starts with a fixed venue prior (0.24 for unknown venues), converts it to log odds, subtracts 0.38 per blocker and adds one of two terms.
+The **revision score** is a heuristic for inspecting one project's history. [The implementation](../src/paper_arsenal/progress.py) starts with a fixed venue prior (0.24 for unknown venues), converts it to log odds, subtracts 0.38 per blocker and adds one of two terms.
 
 - With a measured review score `r` for that exact draft hash, add `0.48 * (r - 6.2)`. Ignore inherited, imputed and untraceable ratings.
 - Otherwise add `0.11 * (passed_checks - 5)`. Historical rows lack check counts, so their adjustment is zero. Without trial rows the current checklist supplies the count.

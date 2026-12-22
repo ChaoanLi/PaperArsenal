@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 import re
 
-from foundry import __version__
-from foundry.config import parse_toml_text
+from paper_arsenal import __version__
+from paper_arsenal.config import parse_toml_text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

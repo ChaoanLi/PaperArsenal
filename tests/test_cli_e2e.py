@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from foundry.cli import main
+from paper_arsenal.cli import main
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from foundry.autopilot.engine import (
+from paper_arsenal.autopilot.engine import (
     ClosedLoopBudget,
     _build_author_action_prompt,
     _handle_experiment_execution,
@@ -18,8 +18,8 @@ from foundry.autopilot.engine import (
     refresh_project_backlog_from_incumbent,
     run_order_swapped_blind_duel,
 )
-from foundry.autopilot.worktree import load_aris_review_state
-from foundry.gates import GateResult
+from paper_arsenal.autopilot.worktree import load_aris_review_state
+from paper_arsenal.gates import GateResult
 
 
 def _response(payload):
@@ -261,7 +261,7 @@ def test_verified_selector_binds_prose_before_slurm_result_is_copied(tmp_path, m
     exp = dict(status="NULL_OR_NEGATIVE_VERIFIED", manifest_json=json.dumps(MANIFEST),
                result_json=json.dumps(_result(0.6)))
     ledger.list_projects.return_value = [dict(project_id="paper", experiments=[exp])]
-    monkeypatch.setattr("foundry.autopilot.engine.run_harmonized_cross_repo_check", lambda *_a, **_kw: {})
+    monkeypatch.setattr("paper_arsenal.autopilot.engine.run_harmonized_cross_repo_check", lambda *_a, **_kw: {})
     for value, expected in (("0.90", 1), ("0.6009", 0), ("0.602", 1)):
         (tmp_path / "main.tex").write_text(f"Effect was {value}.")
         audit = refresh_project_backlog_from_incumbent(ledger, "paper", tmp_path, "ICML")

@@ -2,8 +2,8 @@ import json
 from pathlib import Path
 import threading
 from types import SimpleNamespace
-import foundry.autopilot.engine as loop
-import foundry.autopilot.engine as ex
+import paper_arsenal.autopilot.engine as loop
+import paper_arsenal.autopilot.engine as ex
 
 def test_large_paper_and_swapped_diff(tmp_path: Path):
     path=tmp_path / 'paper/main.tex'

@@ -2,19 +2,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from foundry.lifecycle.engine import (
+from paper_arsenal.lifecycle.engine import (
     adopt_existing_draft,
     parse_decision_letter,
     retarget_manuscript,
     verify_response_promise_ledger,
 )
-from foundry.radar.pitch import extract_collaborator_hooks, generate_pitch_cards
-from foundry.scholar.citations import (
+from paper_arsenal.radar.pitch import extract_collaborator_hooks, generate_pitch_cards
+from paper_arsenal.scholar.citations import (
     audit_bibliography_hygiene,
     protect_bib_title_case,
     verify_claim_against_source,
 )
-from foundry.visuals.fig_lint import (
+from paper_arsenal.visuals.fig_lint import (
     audit_manuscript_visuals_and_tells,
     export_matplotlib_style_py,
     lint_compiled_pdf,
