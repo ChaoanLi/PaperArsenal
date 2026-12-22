@@ -401,6 +401,28 @@ def _has_affirmative_match(text: str, pattern: re.Pattern[str]) -> bool:
     return False
 
 
+def directive_action(text: str) -> str:
+    """Keep coordinated objects and verbs under the same negation until a new request."""
+    stop = re.compile(r"\b(?:stop|halt|pause|cancel|avoid|skip|without|never|no|not|don['’]t|refrain from)\b|不要|停止|暂停|禁止|不再|取消", re.I)
+    boundary = (r"[;:!?。；]|\.(?=\s|$)|转而|改为|\b(?:but|instead|while|whereas|yet|then|however)\b"
+                r"|(?:[,，]\s*|\b(?:and|or)\s+)(?=(?:focus\s+on|redraw|replot|revise|clarify)\b)")
+    clauses = [stop.split(part, 1)[0] for part in re.split(boundary, text, flags=re.I)]
+    for action, pattern in (
+        ("DESIGN_RUN_EXPERIMENT", r"实验|重跑|对照|\b(?:experiments?|ablations?|simulat\w*|recomput\w*)\b"),
+        ("REDRAW_FIGURE_TABLE", r"画图|图表|\b(?:figures?|tables?|plots?|plotting)\b"),
+    ):
+        if _has_affirmative_match(";".join(clauses), re.compile(pattern, re.I)):
+            return action
+    return "REVISE_PROSE_CLAIM"
+
+
+def pi_guidance(text: str) -> str:
+    if not enforce_authority_precedence("T1", [text]):
+        return ""
+    return ("PI standing guidance (subject to all T0 scientific-integrity rules):\n"
+            + "\n".join(AUTHORITY_PYRAMID[0]["rules"]) + "\nPI preference: " + json.dumps(text, ensure_ascii=False) + "\n\n")
+
+
 def _tiers_overriding(target_tier: str) -> set[str]:
     """Evaluate `AUTHORITY_PYRAMID` `overrides` graph to return all higher tiers dominating `target_tier`."""
     t_norm = target_tier.strip().upper()

@@ -259,7 +259,7 @@ def test_7_stage_autopilot_lease_blind_sandbox_and_4view_macros(tmp_path: Path) 
     assert auto_res["reached_stage"] == "completed"
     assert auto_res["portfolio_trials"]["total_hypothesis_trials_M"] == 2
     proj_state = ledger.list_projects()[0]
-    assert proj_state["directives"][0]["status"] == "applied"
+    assert proj_state["directives"][0]["status"] == "EFFECTIVE"
 
     ctrl_sbatch = render_self_resubmitting_controller_sbatch("auto-p1", proj_dir, load_cluster_profile("hpc-lustre-enroot"))
     assert "FOUNDRY_CTRL_HOP" in ctrl_sbatch and 'if [ "$EXIT_CODE" -eq 75 ]' in ctrl_sbatch

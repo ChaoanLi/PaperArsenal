@@ -458,6 +458,12 @@ def _render_live_web_app_html(initial_lang: str = "en") -> str:
           <div class="metric-val">${{esc(pg.current_version || 'v0')}}</div>
           <div class="metric-sub">${{esc(pg.work_state_human || p.work_state)}}</div>
         </div>
+      </div>
+      <div class="metric-sub">PI ${{p.controls?.paused ? 'PAUSED' : 'enabled'}} ·
+        executor=${{esc(p.controls?.executor || 'auto')}} · effort=${{esc(p.controls?.effort || 'default')}} ·
+        pending=${{(p.pending_directives || []).length}}
+        <div>${{esc(p.controls?.guidance || '')}}</div>
+        ${{(p.pending_directives || []).map(d => `<div>#${{esc(d.directive_id)}} ${{esc(d.status)}} ${{esc(d.message)}}</div>`).join('')}}
       </div>`;
 
     const pane = document.getElementById("pane-content");

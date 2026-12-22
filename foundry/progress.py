@@ -138,6 +138,7 @@ ACTION_HUMAN_LABELS: dict[str, tuple[str, str]] = {
 }
 
 WORK_STATE_LABELS: dict[str, tuple[str, str]] = {
+    "PAUSED": ("Paused by PI", "负责人已暂停"),
     "IDLE": ("Ready (idle)", "就绪待命"),
     "ACTIVE_ITERATING": ("Iterating candidate revision", "正在推进候选改稿"),
     "CANDIDATE_READY": ("Candidate revision ready for review", "候选新稿已就绪待审阅"),
@@ -671,6 +672,29 @@ def compute_project_progress_and_history(
     }
 
 
+def format_steering(project: dict[str, Any], lang: str = "en") -> list[str]:
+    controls = project.get("controls") or {}
+    pending = project.get("pending_directives") or []
+    if not controls and not pending:
+        return []
+
+    def clean(value: str) -> str:
+        return "".join(c if c.isprintable() else " " for c in value)
+
+    if lang == "zh":
+        state = "已暂停" if controls.get("paused") else "未暂停"
+        lines = [f"  PI {state} | 执行模型={controls.get('executor') or '自动'} | "
+                 f"推理强度={controls.get('effort') or '默认'} | 待处理={len(pending)}"]
+    else:
+        state = "PAUSED" if controls.get("paused") else "enabled"
+        lines = [f"  PI {state} | executor={controls.get('executor') or 'auto'} | "
+                 f"effort={controls.get('effort') or 'default'} | pending={len(pending)}"]
+    if controls.get("guidance"):
+        lines.append(("  PI 指导  " if lang == "zh" else "  PI guidance  ") + clean(controls["guidance"]))
+    lines.extend(f"  #{d['directive_id']} {d['status']}  {clean(d['message'])}" for d in pending)
+    return lines
+
+
 def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", lang: str = "en", ascii_only: bool = False) -> str:
     """Render a crisp, zero-jargon executive progress & version history summary (`arsenal progress` / `arsenal history`)."""
     ui_lang = "zh" if lang == "zh" else "en"
@@ -732,6 +756,7 @@ def format_progress_report(snapshot: dict[str, Any], project_filter: str = "", l
                 last_r = (prog.get("taste_echo_events") or [{}])[-1].get("rule_id", "T0")
                 lines.append(f"    (PI Taste Ratchet intercepted {prog['taste_echo_total']} style regression(s); latest: `{last_r}`)")
 
+        lines[2:2] = format_steering(p, ui_lang)
         peer = prog.get("peer_comparison")
         if peer:
             label = "同行综合排名分数" if ui_lang == "zh" else "Peer composite standing"

@@ -21,6 +21,7 @@ from foundry.align import discover_environment_and_workspace, write_alignment_co
 from foundry.agents.runners import AgentRosterConfig, invoke_headless_vendor_agent, probe_agent_clis
 from foundry.autopilot.engine import (
     ClosedLoopBudget,
+    VendorHealthRegistry,
     discover_and_fetch_peer_tex_cohort,
     execute_project_active_cycle,
     get_daemon_status,
@@ -31,7 +32,7 @@ from foundry.autopilot.engine import (
 from foundry.briefing.dashboard import CHECKLIST_SPEC, render_multi_project_portal_html
 from foundry.craft.structure_and_math import audit_macro_structure_and_supplement, audit_math_cognitive_load
 from foundry.integrations import discover_sibling_scripts, locate_active_manuscript_tex
-from foundry.ledger.store import FoundryLedger
+from foundry.ledger.store import FoundryLedger, ProjectPaused
 from foundry.progress import format_progress_report, render_progress_bar, resolve_ui_lang, save_ui_lang_preference
 from foundry.tui import build_dashboard_snapshot, render_tui_frame
 
@@ -51,6 +52,8 @@ HELP_TEXT_EN = """Commands (or ask directly in natural language):
   /peers <project_id>                  Fetch matched target-venue arXiv .tex exemplars & calibrate
   /structure <project_id>              Check section flow, proof navigator & trailing orphan floats
   /math-diet <project_id>              Audit symbol density & verify theorem preservation
+  /steer <project_id> <option>         Set --pause, --resume, --guidance, --executor or --effort
+  /steer --reset-vendor <vendor>       Clear shared auth and configuration blocks
   /directive <project_id> <text>       Queue an author steering instruction
   /daemon start|stop|status            Manage background autonomous research daemon
   /portal                              Export single-file offline HTML reading portal
@@ -76,6 +79,7 @@ HELP_TEXT_ZH = """可用命令 (也可直接输入自然语言对话):
   /structure <项目ID>                  检查章节拆分、生成 <=5 入口的补充材料证明导航、排查孤立末页图表
   /math-diet <项目ID>                  执行数学认知负担体检 (符号爆发率/多层下标/无过渡公式链)
   /roundtable <项目ID> <问题>          并行召集 Carbon + Astra 6.3 + Opus 5.5 独立盲评并汇总共识与分歧
+  /steer <项目ID> <选项>               设置 --pause、--resume、--guidance、--executor 或 --effort
   /directive <项目ID> <指令内容>       向指定项目写入持久化 PI 指导意见 (自动转入最高优 Tier-1 任务池)
   /daemon start|stop|status            启动断线常驻全闭环自主科研团队 (默认 100 轮 + 预算上限 + 自动自愈推进)
   /portal                              生成离线单文件《多项目总控与候选稿对照阅读门户》HTML
@@ -83,6 +87,30 @@ HELP_TEXT_ZH = """可用命令 (也可直接输入自然语言对话):
   /help                                显示本帮助
   /quit                                退出终端控制台 (后台常驻 daemon 不受影响)
 """
+
+
+def add_steer_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("project_id", nargs="?")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--reset-vendor", choices=("astra", "opus", "carbon"),
+                       help="Clear this vendor's auth/config blocks across projects, preserving quota cooldowns")
+    for action in ("pause", "resume"):
+        group.add_argument("--" + action, dest="control", action="store_const", const=action)
+    group.add_argument("--guidance")
+    group.add_argument("--executor", choices=("astra", "opus", "carbon"))
+    group.add_argument("--effort", choices=("low", "medium", "high"))
+
+
+def apply_steer(ledger: FoundryLedger, args: argparse.Namespace) -> dict[str, Any]:
+    if args.reset_vendor:
+        if args.project_id:
+            raise ValueError("--reset-vendor applies across projects and takes no project ID")
+        return {"vendor": args.reset_vendor, "blocks_cleared": ledger.reset_vendor_config(args.reset_vendor)}
+    if not args.project_id:
+        raise ValueError("A project ID is required for project controls")
+    kind = args.control or next(k for k in ("guidance", "executor", "effort") if getattr(args, k) is not None)
+    receipt = ledger.steer_with_receipt(args.project_id, kind, getattr(args, kind, ""))
+    return {"project_id": args.project_id, **receipt, "controls": ledger.effective_controls(args.project_id)}
 
 
 def _pick_default_lead(probed: dict[str, dict[str, Any]], requested: str = "") -> str:
@@ -298,6 +326,14 @@ class FoundryConsoleSession:
             return True, self._cmd_math_diet(line)
         if line.startswith("/roundtable"):
             return True, self._cmd_roundtable(line)
+        if line.split()[0] == "/steer":
+            parser = argparse.ArgumentParser(prog="/steer", add_help=False)
+            add_steer_arguments(parser)
+            try:
+                args = parser.parse_args(shlex.split(line)[1:])
+                return True, json.dumps(apply_steer(self.ledger, args), ensure_ascii=False)
+            except (ValueError, SystemExit):
+                return True, parser.format_usage()
         if line.startswith("/directive"):
             return True, self._cmd_directive(line)
         if line.startswith("/daemon"):
@@ -461,7 +497,7 @@ class FoundryConsoleSession:
             f"Project `{pid}` (venue={proj['target_venue']}). PI Question: {question}",
             sandbox_dir=sb_dir,
             untrusted_manuscript_excerpt=tex_s[:10000],
-            cfg=self.agent_cfg,
+            cfg=self.agent_cfg, ledger=self.ledger, project_id=pid, project_dir=p_dir,
         )
         lines = [f"=== 三模型独立圆桌评议 (`{pid}`, quorum={rt['quorum_reached']}) ==="]
         for role, r_obj in rt["responses"].items():
@@ -618,7 +654,13 @@ class FoundryConsoleSession:
         chat_sb = self.home_dir / ".foundry" / "traces" / "console_chat_sandbox"
         chat_sb.mkdir(parents=True, exist_ok=True)
         if self.probed_agents.get(self.lead_agent, {}).get("installed"):
-            res = invoke_headless_vendor_agent(self.lead_agent, prompt, chat_sb, cfg=self.agent_cfg)
+            registry = VendorHealthRegistry(self.home_dir / ".foundry" / "vendor_health.json",
+                                            ledger=self.ledger, cfg=self.agent_cfg)
+            try:
+                res = registry.invoke(self.focused_project_id, self.lead_agent, "console", prompt, chat_sb,
+                                      lambda v, q, d: invoke_headless_vendor_agent(v, q, d, cfg=self.agent_cfg))
+            except ProjectPaused:
+                return f"Project {self.focused_project_id} is paused."
             if res.status == "PASS":
                 reply = str((res.evidence or {}).get("output", "")).strip()
                 self.recent_turns.append((user_message, reply))

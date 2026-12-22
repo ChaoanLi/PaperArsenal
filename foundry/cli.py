@@ -44,7 +44,7 @@ from foundry.briefing.dashboard import (
 )
 from foundry.canon.knowledge_packs import build_writer_canon_brief, discover_or_build_project_peer_fingerprint
 from foundry.canon.tex_fingerprint import build_peer_tex_fingerprint, compare_candidate_to_peer_fingerprint
-from foundry.console.repl import run_interactive_console
+from foundry.console.repl import add_steer_arguments, apply_steer, run_interactive_console
 from foundry.craft.structure_and_math import (
     audit_macro_structure_and_supplement,
     audit_math_cognitive_load,
@@ -698,6 +698,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--out", default="")
     p_ui.add_argument("--launch", action="store_true")
 
+    add_steer_arguments(sub.add_parser("steer", help="Change persistent PI controls for a project"))
     p_dir = sub.add_parser("directive", help="Drop a non-disruptive PI steering directive into a project inbox")
     p_dir.add_argument("project_id")
     p_dir.add_argument("message")
@@ -1603,10 +1604,17 @@ def main(argv: list[str] | None = None) -> int:
         _print_out({"marimo_app": written, "launch_hint": f"marimo run {written}"}, as_json=True)
         return 0
 
+    if args.cmd == "steer":
+        try:
+            _print_out(apply_steer(_open_default_ledger(home, scratch), args), as_json=True)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return 0
+
     if args.cmd == "directive":
         ledger = _open_default_ledger(home, scratch)
         did = ledger.queue_directive(args.project_id, args.message)
-        _print_out({"directive_id": did, "project_id": args.project_id, "status": "queued"}, as_json=True)
+        _print_out({"directive_id": did, "project_id": args.project_id, "status": "RECEIVED"}, as_json=True)
         return 0
 
     if args.cmd == "status":

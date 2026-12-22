@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -91,6 +92,44 @@ def materialize_phase1_blind_bundle(
     }
 
 
+def _cli_usage(proc: subprocess.CompletedProcess) -> dict[str, Any]:
+    """Keep CLI counters separate from the model's answer."""
+    metadata: dict[str, Any] = {}
+    tokens = re.search(r"(?im)^tokens used:?\s*(\d[\d,]*)", proc.stderr or "")
+    if tokens:
+        metadata["usage"] = {"total_tokens": int(tokens[1].replace(",", ""))}
+    for line in (proc.stdout or "").splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("event") == "result" and isinstance(event.get("result"), dict):
+            event = event["result"]
+        elif event.get("type") not in ("turn.completed", "result"):
+            continue
+        usage = event.get("usage") or event.get("token_usage")
+        if isinstance(usage, dict):
+            metadata["usage"] = usage
+        if type(event.get("retries")) is int:
+            metadata["retries"] = event["retries"]
+    return metadata
+
+
+def _opus_response(text: str) -> str:
+    """Unwrap the CLI envelope without passing its usage or session metadata to a reviewer."""
+    try:
+        envelope = json.loads(text)
+    except ValueError:
+        return text
+    if isinstance(envelope, dict) and envelope.get("type") == "result":
+        return str(envelope.get("result") or "")
+    return text
+
+
 def invoke_headless_vendor_agent(
     role: str,
     prompt: str,
@@ -144,7 +183,7 @@ def invoke_headless_vendor_agent(
             )
         out_file = None
         cmd = [exe, "-p", "--model", c.opus_model, "--effort", c.opus_effort,
-               "--no-session-persistence", "--tools", ""]
+               "--output-format", "json", "--no-session-persistence", "--tools", ""]
     else:
         exe = shutil.which(c.carbon_cmd)
         if not exe:
@@ -221,7 +260,7 @@ def invoke_headless_vendor_agent(
             gate_name=f"agent_{role}",
             status="BLOCKED" if is_quota_or_auth else "FAIL",
             summary=sum_msg,
-            evidence={"stderr": (proc.stderr or "")[:600], "stdout_tail": (proc.stdout or "")[-600:]},
+            evidence={"stderr": (proc.stderr or "")[:600], "stdout_tail": (proc.stdout or "")[-600:], **_cli_usage(proc)},
             remediation="Reconnect API credentials / wait for quota reset / check compute-node egress before resuming autopilot.",
         )
 
@@ -230,6 +269,8 @@ def invoke_headless_vendor_agent(
         if (out_file is not None and out_file.is_file())
         else (proc.stdout or "")
     )
+    if role == "opus":
+        text_out = _opus_response(text_out)
     if role == "carbon":
         raw_stream = text_out
         try:
@@ -251,7 +292,7 @@ def invoke_headless_vendor_agent(
                 gate_name="agent_carbon",
                 status="BLOCKED" if stream_quota else "FAIL",
                 summary="Invalid agy stream, unsuccessful result or unexpected model.",
-                evidence={"stdout_tail": raw_stream[-600:]},
+                evidence={"stdout_tail": raw_stream[-600:], **_cli_usage(proc)},
             )
     if not text_out.strip():
         return GateResult(
@@ -263,7 +304,7 @@ def invoke_headless_vendor_agent(
         gate_name=f"agent_{role}",
         status="PASS",
         summary=f"{role} completed headless review.",
-        evidence={"output": text_out},
+        evidence={"output": text_out, **_cli_usage(proc)},
     )
 
 
@@ -351,6 +392,7 @@ def invoke_workspace_executor_agent(
             c.opus_model,
             "--effort",
             c.opus_effort,
+            "--output-format", "json",
             "--no-session-persistence",
             "--permission-mode",
             "acceptEdits",
@@ -446,7 +488,7 @@ def invoke_workspace_executor_agent(
             gate_name=f"executor_{role}",
             status="BLOCKED" if is_quota_or_auth else "FAIL",
             summary=sum_msg,
-            evidence={"stderr": (proc.stderr or "")[:600], "stdout_tail": (proc.stdout or "")[-600:]},
+            evidence={"stderr": (proc.stderr or "")[:600], "stdout_tail": (proc.stdout or "")[-600:], **_cli_usage(proc)},
         )
 
     text_out = (
@@ -454,6 +496,8 @@ def invoke_workspace_executor_agent(
         if (out_file is not None and out_file.is_file())
         else (proc.stdout or "")
     )
+    if role == "opus":
+        text_out = _opus_response(text_out)
     if role == "carbon":
         raw_stream = text_out
         try:
@@ -475,12 +519,12 @@ def invoke_workspace_executor_agent(
                 gate_name="executor_carbon",
                 status="BLOCKED" if stream_quota else "FAIL",
                 summary="Invalid agy stream, unsuccessful result or unexpected model.",
-                evidence={"stdout_tail": raw_stream[-600:]},
+                evidence={"stdout_tail": raw_stream[-600:], **_cli_usage(proc)},
             )
 
     return GateResult(
         gate_name=f"executor_{role}",
         status="PASS",
         summary=f"{role} completed workspace trial execution.",
-        evidence={"output": text_out},
+        evidence={"output": text_out, **_cli_usage(proc)},
     )

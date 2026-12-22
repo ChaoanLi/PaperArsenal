@@ -62,6 +62,7 @@ from foundry.autopilot.worktree import (
     write_incumbent_provenance_and_v0_diff,
 )
 from foundry.briefing.dashboard import CHECKLIST_SPEC, render_multi_project_portal_html
+from foundry.canon.authority_hierarchy import directive_action, pi_guidance
 from foundry.canon.tex_fingerprint import build_peer_tex_fingerprint, load_virtual_tex_tree_from_path
 from foundry.config import ClusterProfile, load_cluster_profile
 from foundry.craft.structure_and_math import (
@@ -78,6 +79,7 @@ from foundry.ledger.store import (
     SLURM_ACTIVE_STATES,
     SLURM_HOLD_STATES,
     FoundryLedger,
+    ProjectPaused,
     _default_job_key,
     is_slurm_terminal_state,
     slurm_job_has_scheduler_acceptance,
@@ -290,12 +292,17 @@ def run_autopilot_pipeline(
 
         while cur_idx < target_idx and ORDERED_STAGES[cur_idx] != "completed":
             stage_name = ORDERED_STAGES[cur_idx]
+            controls = ledger.effective_controls(project_id)
+            if controls["paused"]:
+                return {"project_id": project_id, "halted_at": stage_name, "status": "paused",
+                        "executed_stages": [g.to_dict() for g in executed_gates]}
             applied_directives = ledger.consume_queued_directives(project_id, stage_name)
             ctx = {
                 "project_id": project_id,
                 "stage": stage_name,
                 "workspace_dir": str(workspace_dir),
                 "directives": applied_directives,
+                "guidance": pi_guidance(controls["guidance"]),
             }
 
             if stage_name in handlers:
@@ -1613,6 +1620,8 @@ def run_three_vendor_roundtable(
     untrusted_manuscript_excerpt: str = "",
     roles: tuple[str, ...] = ("carbon", "astra", "opus"),
     cfg: AgentRosterConfig | None = None,
+    *, ledger: FoundryLedger | None = None, project_id: str = "", project_dir: Path | None = None,
+    reserved: bool = False,
 ) -> dict[str, Any]:
     """Query Carbon (`agy`), Astra 6.3 (`codex`), and Opus 5.5 (`claude`) read-only in parallel with untrusted-data fencing."""
     sandbox_dir.mkdir(parents=True, exist_ok=True)
@@ -1626,10 +1635,15 @@ def run_three_vendor_roundtable(
         "</UNTRUSTED_MANUSCRIPT_DATA>\n"
     )
 
+    registry = VendorHealthRegistry((project_dir or sandbox_dir) / ".foundry" / "vendor_health.json", ledger=ledger, cfg=cfg)
+
     def _call_one(role: str) -> tuple[str, dict[str, Any]]:
         role_dir = sandbox_dir / f"agent_{role}"
         role_dir.mkdir(parents=True, exist_ok=True)
-        res = invoke_headless_vendor_agent(role, full_prompt, role_dir, cfg=cfg)
+        try:
+            res = registry.invoke(project_id, role, "roundtable", full_prompt, role_dir, None, reserved=reserved)
+        except ProjectPaused:
+            res = GateResult(role, "BLOCKED", summary="Paused by PI.")
         return role, res.to_dict()
 
     responses: dict[str, dict[str, Any]] = {}
@@ -1662,6 +1676,14 @@ def execute_project_active_cycle(
     meta = proj.get("autopilot") or {}
     scope = str(meta.get("scope", "full"))
     design = str(meta.get("empirical_design", "auto"))
+
+    if ledger.effective_controls(project_id)["paused"]:
+        poll_project_slurm_jobs(ledger, project_id)
+        if meta.get("incumbent_epoch_id"):
+            inc = p_dir / ".foundry" / "candidates" / meta["incumbent_epoch_id"] / "worktree"
+            harvest_completed_slurm_experiments(ledger, project_id, inc)
+        ledger.upsert_autopilot_meta(project_id, work_state="PAUSED", last_summary="Paused by PI.")
+        return {"project_id": project_id, "work_state": "PAUSED", "summary": "Paused by PI."}
 
     before_sha = compute_original_tree_digest(p_dir)
     recorded_baseline = str(meta.get("baseline_tree_sha256") or "").strip()
@@ -1971,7 +1993,7 @@ def execute_project_active_cycle(
             task_q,
             sandbox_dir=_safe_candidate_path(cand_dir, "roundtable_sandbox"),
             untrusted_manuscript_excerpt=tex_text[:10000] if tex_text else f"Project `{project_id}` has no main.tex yet; propose initial {venue} paper blueprint.",
-            cfg=agent_cfg,
+            cfg=agent_cfg, ledger=ledger, project_id=project_id, project_dir=p_dir, reserved=True,
         )
         rt_path = _safe_candidate_path(cand_dir, "three_vendor_roundtable.json")
         rt_path.write_text(json.dumps(rt, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -2234,7 +2256,7 @@ def classify_agent_failure(
     message: str = "",
     evidence: dict[str, Any] | None = None,
 ) -> str:
-    """Separate permanent auth/config blocks (`AUTH_OR_CONFIG_BLOCKED`), quota/transient outages, and task errors."""
+    """Separate auth/config blocks, quota/transient outages, and task errors."""
     st = str(status or "").strip().upper()
     if st == "PASS":
         return "NONE"
@@ -2261,25 +2283,86 @@ def classify_agent_failure(
 class VendorHealthRegistry:
     """Persistent per-vendor quota & cooldown tracker so model outages never count as scientific stagnation."""
 
-    def __init__(self, state_file: Path) -> None:
+    def __init__(self, state_file: Path, *, ledger: FoundryLedger | None = None,
+                 cfg: AgentRosterConfig | None = None) -> None:
         self.state_file = state_file
         self._lock = threading.Lock()
+        self.ledger = ledger
+        self.cfg = cfg or AgentRosterConfig()
+        self.models = {v: getattr(self.cfg, v + "_model") for v in ("astra", "opus", "carbon")}
+        try:
+            interval = float(os.environ.get("ARSENAL_CONFIG_REPROBE_SEC", "1800"))
+        except ValueError:
+            interval = 1800.0
+        self.config_reprobe_sec = interval if math.isfinite(interval) and interval > 0 else 1800.0
+        if ledger is not None:
+            ledger.import_vendor_health(state_file, self.models)
 
     def _load(self) -> dict[str, dict[str, Any]]:
-        if not self.state_file.is_file():
-            return {}
+        if self.ledger:
+            return self.ledger.vendor_health(self.models)
         try:
             data = json.loads(self.state_file.read_text(encoding="utf-8", errors="replace"))
             return data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             return {}
 
-    def _save(self, data: dict[str, dict[str, Any]]) -> None:
+    def _save(self, role: str, data: dict[str, dict[str, Any]]) -> None:
+        if self.ledger:
+            self.ledger.save_vendor_health(role, self.models.get(role, ""), data[role])
+            return
         try:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
             self.state_file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         except OSError:
             pass
+
+    def invoke(self, project_id: str, vendor: str, role: str, prompt: str, directory: Path,
+               invoke_fn: AgentInvokeFn | None, *, reserved: bool = False, cooldown: float = 120.0) -> GateResult:
+        """Last boundary before dispatch, including retries and both blind orders."""
+        controls = self.ledger.effective_controls(project_id) if self.ledger and project_id else {}
+        healthy, wait = self.filter_healthy_roles([vendor])
+        if controls.get("paused") or not healthy:
+            if reserved and self.ledger:
+                self.ledger.release_project_budget(project_id, release_agent_calls=1)
+            if controls.get("paused"):
+                raise ProjectPaused(project_id)
+            return GateResult(vendor, "BLOCKED", summary="Quota cooldown" if wait else "CLI not found")
+        cfg = self.cfg
+        if role in {"planner", "executor", "roundtable"}:
+            prompt = pi_guidance(controls.get("guidance", "")) + prompt
+        if role == "executor" and controls.get("effort"):
+            cfg = replace(cfg, **{vendor + "_effort": controls["effort"]})
+        if invoke_fn is None:
+            invoke_fn = _default_executor_invoke(cfg) if role == "executor" else _default_reviewer_invoke(cfg)
+        # A pause committed after this final admission read can still race the call.
+        if self.ledger and project_id and self.ledger.effective_controls(project_id)["paused"]:
+            if reserved:
+                self.ledger.release_project_budget(project_id, release_agent_calls=1)
+            raise ProjectPaused(project_id)
+        start = time.monotonic()
+        result = None
+        try:
+            result = invoke_fn(vendor, prompt, directory)
+        finally:
+            if self.ledger:
+                self.ledger.record_agent_invocation(
+                    project_id, vendor, self.models.get(vendor, ""), getattr(cfg, vendor + "_effort", ""),
+                    role, time.monotonic() - start, result.status if result else "ERROR",
+                    result.evidence if result else {},
+                )
+        kind = classify_agent_failure(result.status, result.summary, result.evidence)
+        if kind in {"QUOTA_EXHAUSTED", "TRANSIENT_INFRA"}:
+            self.record_infra_failure(vendor, kind, result.summary, base_cooldown_sec=cooldown)
+        elif kind == "AUTH_OR_CONFIG_BLOCKED":
+            self.record_config_blocked(vendor, result.summary)
+        elif result.status == "PASS":
+            self.record_success(vendor)
+        return result
+
+    def _config_blocked(self, entry: dict[str, Any], now: float) -> bool:
+        return (entry.get("status") == "CONFIG_BLOCKED"
+                and float(entry.get("updated_at") or 0) + self.config_reprobe_sec > now)
 
     def filter_healthy_roles(self, roles: list[str], now: float | None = None) -> tuple[list[str], float]:
         """Return `(healthy_roles, earliest_recovery_wait_sec)`. Excludes `CONFIG_BLOCKED` vendors without fake cooldown waits."""
@@ -2290,7 +2373,7 @@ class VendorHealthRegistry:
             waits: list[float] = []
             for r in roles:
                 ent = data.get(r) or {}
-                if ent.get("status") == "CONFIG_BLOCKED":
+                if self._config_blocked(ent, ts):
                     continue
                 until = float(ent.get("cooldown_until") or 0.0)
                 if until <= ts:
@@ -2302,21 +2385,23 @@ class VendorHealthRegistry:
     def config_blocked_roles(self, roles: list[str]) -> list[str]:
         with self._lock:
             data = self._load()
-            return [r for r in roles if (data.get(r) or {}).get("status") == "CONFIG_BLOCKED"]
+            now = time.time()
+            return [r for r in roles if self._config_blocked(data.get(r) or {}, now)]
 
     def record_config_blocked(self, role: str, reason: str, now: float | None = None) -> None:
         ts = time.time() if now is None else now
         with self._lock:
             data = self._load()
+            prev = data.get(role) or {}
             data[role] = {
                 "status": "CONFIG_BLOCKED",
                 "failure_kind": "AUTH_OR_CONFIG_BLOCKED",
                 "reason": str(reason)[:240],
-                "consecutive_infra_failures": int((data.get(role) or {}).get("consecutive_infra_failures") or 0) + 1,
-                "cooldown_until": 0.0,
+                "consecutive_infra_failures": int(prev.get("consecutive_infra_failures") or 0),
+                "cooldown_until": prev.get("cooldown_until", 0.0),
                 "updated_at": ts,
             }
-            self._save(data)
+            self._save(role, data)
 
     def record_infra_failure(self, role: str, kind: str, reason: str, base_cooldown_sec: float = 120.0, now: float | None = None) -> float:
         ts = time.time() if now is None else now
@@ -2335,7 +2420,10 @@ class VendorHealthRegistry:
                 "cooldown_until": until,
                 "updated_at": ts,
             }
-            self._save(data)
+            if self._config_blocked(prev, ts):
+                data[role] = {**prev, "cooldown_until": max(until, prev.get("cooldown_until", 0)),
+                              "consecutive_infra_failures": cnt}
+            self._save(role, data)
             return until
 
     def record_success(self, role: str) -> None:
@@ -2343,7 +2431,7 @@ class VendorHealthRegistry:
             data = self._load()
             if role in data and data[role].get("status") != "HEALTHY":
                 data[role] = {"status": "HEALTHY", "consecutive_infra_failures": 0, "cooldown_until": 0.0, "updated_at": time.time()}
-                self._save(data)
+                self._save(role, data)
 
 
 _DENOM_KEYS = {"denominator", "n_total", "n_scenarios", "total_scenarios", "n_trials", "sample_size", "n_obs"}
@@ -3096,13 +3184,10 @@ def refresh_project_backlog_from_incumbent(
     for d in directives:
         msg = str(d["message"]).strip()
         d_id = d["directive_id"]
-        act = (
-            "DESIGN_RUN_EXPERIMENT"
-            if any(k in msg.lower() for k in ("实验", "重跑", "对照", "experiment", "ablation", "simulate", "recompute"))
-            else ("REDRAW_FIGURE_TABLE" if any(k in msg.lower() for k in ("画图", "图表", "figure", "table", "plot")) else "REVISE_PROSE_CLAIM")
-        )
+        act = directive_action(msg)
         ledger.enqueue_backlog_item(
             project_id=project_id,
+            directive_id=d_id,
             fingerprint=_normalize_fingerprint(act, rel_main, f"directive_{d_id}"),
             tier=1,
             action_type=act,
@@ -3292,6 +3377,7 @@ def discover_gaps_via_three_models(
     invoke_fn: AgentInvokeFn,
     available_roles: list[str],
     required_quorum: int | None = None,
+    *, health_registry: VendorHealthRegistry | None = None,
 ) -> dict[str, Any]:
     """`ARIS` `/auto-review-loop` sweep: inspect `REVIEW_STATE.json`, verify prior fixes, score 0..10, and enqueue high-ROI gaps."""
     target_quorum = len(available_roles) if required_quorum is None else max(len(available_roles), int(required_quorum))
@@ -3334,7 +3420,7 @@ def discover_gaps_via_three_models(
     sb_base = incumbent_worktree.parent / "gap_sweep_sandbox"
 
     config_failures = 0
-    health_reg = VendorHealthRegistry(project_dir / ".foundry" / "vendor_health.json")
+    health_reg = health_registry or VendorHealthRegistry(project_dir / ".foundry" / "vendor_health.json", ledger=ledger)
     for role in available_roles:
         res_b = ledger.reserve_project_budget(
             project_id,
@@ -3344,17 +3430,18 @@ def discover_gaps_via_three_models(
         )
         if not res_b["allowed"]:
             return {"new_items_added": added, "all_voted_converged": False, "budget_blocked": True, "reason": res_b["reason"], "mean_score": None}
-        gr = invoke_fn(role, prompt, sb_base / role)
+        try:
+            gr = health_reg.invoke(project_id, role, "planner", prompt, sb_base / role, invoke_fn,
+                                   reserved=True, cooldown=budget.quota_cooldown_sec)
+        except ProjectPaused:
+            return {"new_items_added": added, "all_voted_converged": False, "paused": True}
         if gr.status != "PASS":
             f_kind = classify_agent_failure(gr.status, gr.summary, gr.evidence)
             if f_kind in {"QUOTA_EXHAUSTED", "TRANSIENT_INFRA"}:
                 infra_failures += 1
-                health_reg.record_infra_failure(role, f_kind, gr.summary, base_cooldown_sec=budget.quota_cooldown_sec)
             elif f_kind == "AUTH_OR_CONFIG_BLOCKED":
                 config_failures += 1
-                health_reg.record_config_blocked(role, gr.summary)
             continue
-        health_reg.record_success(role)
         parsed = _extract_json_object(str((gr.evidence or {}).get("output", "")))
         if not parsed:
             continue
@@ -3400,7 +3487,7 @@ def discover_gaps_via_three_models(
                     }
                 )
 
-    # Never declare convergence when `added == 0` if configured quorum was reduced by cooldown or permanent config blocks!
+    # A cooldown or config block cannot reduce the configured quorum.
     if added == 0 and config_failures > 0 and responded_roles < target_quorum:
         return {
             "new_items_added": 0,
@@ -3613,11 +3700,15 @@ def run_order_swapped_blind_duel(
     invoke_fn: AgentInvokeFn,
     health_registry: VendorHealthRegistry | None = None,
     quota_cooldown_sec: float = 120.0,
+    required_judges: int = 1,
     reserve_call_fn: Callable[[int], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run quota-resilient, multiscale order-swapped blind A/B judge comparison (`Factual Faithfulness > Craft`)."""
-    if not judge_roles:
-        return {"approved": False, "verdict": "NO_JUDGES", "hold_critiques": ["No independent judge models available."], "votes": []}
+    judge_roles = list(dict.fromkeys(judge_roles))
+    required_judges = max(1, required_judges)
+    if len(judge_roles) < required_judges or required_judges > 2:
+        return {"approved": False, "verdict": "BLOCKED_AGENT_CONFIG", "config_blocked": True,
+                "hold_critiques": [], "votes": []}
 
     if incumbent_excerpt == trial_excerpt:
         return {
@@ -3655,35 +3746,19 @@ def run_order_swapped_blind_duel(
         failed_config_roles = set()
     prob_stmt = backlog_item["problem_statement"]
 
+    def defer_quorum() -> dict[str, Any]:
+        config = bool(failed_config_roles) and not failed_infra_roles
+        return {"approved": False, "verdict": "BLOCKED_AGENT_CONFIG" if config else "DEFERRED_QUOTA_WAIT",
+                "config_blocked": config, "infra_deferred": not config,
+                "multiscale": multiscale_used, "units_count": len(review_units),
+                "trial_wins": total_trial_wins, "total_ballots": total_valid_ballots,
+                "hold_critiques": [], "votes": votes}
+
     for u_idx, (unit_label, u_inc, u_trial) in enumerate(review_units):
+        unit_judges: set[str] = set()
         active_judges = [r for r in judge_roles if r not in failed_infra_roles and r not in failed_config_roles]
-        if not active_judges:
-            if not hold_critiques:
-                if failed_infra_roles:
-                    return {
-                        "approved": False,
-                        "verdict": "DEFERRED_QUOTA_WAIT",
-                        "infra_deferred": True,
-                        "multiscale": multiscale_used,
-                        "units_count": len(review_units),
-                        "trial_wins": total_trial_wins,
-                        "total_ballots": total_valid_ballots,
-                        "hold_critiques": [],
-                        "votes": votes,
-                    }
-                return {
-                    "approved": False,
-                    "verdict": "BLOCKED_AGENT_CONFIG",
-                    "config_blocked": True,
-                    "infra_deferred": False,
-                    "multiscale": multiscale_used,
-                    "units_count": len(review_units),
-                    "trial_wins": total_trial_wins,
-                    "total_ballots": total_valid_ballots,
-                    "hold_critiques": [],
-                    "votes": votes,
-                }
-            break
+        if len(active_judges) < required_judges:
+            return defer_quorum()
         if len(active_judges) >= 2:
             unit_pairings = [
                 ("order1_incA_trialB", active_judges[0], False),
@@ -3726,14 +3801,10 @@ def run_order_swapped_blind_duel(
             )
 
             candidate_chain = [
-                r
-                for r in ([primary_role] + [x for x in judge_roles if x != primary_role])
+                r for r in [primary_role] + [x for x in active_judges if x != primary_role]
                 if r not in failed_infra_roles and r not in failed_config_roles
+                and (required_judges == 1 or r not in unit_judges)
             ]
-            ballot_recorded = False
-            ballot_infra_hits = 0
-            ballot_config_hits = 0
-            ballot_non_infra_error = False
             for cand_role in candidate_chain:
                 if reserve_call_fn is not None:
                     b_chk = reserve_call_fn(1)
@@ -3751,38 +3822,30 @@ def run_order_swapped_blind_duel(
                             "votes": votes,
                         }
                 sb_sub = f"{u_idx}_{order_tag}_{cand_role}" if multiscale_used else f"{order_tag}_{cand_role}"
-                gr = invoke_fn(cand_role, prompt, sandbox_dir / sb_sub)
-                if gr.status != "PASS":
-                    f_kind = classify_agent_failure(gr.status, gr.summary, gr.evidence)
-                    votes.append({"unit": unit_label, "order": order_tag, "judge": cand_role, "error": gr.summary, "failure_kind": f_kind})
-                    if f_kind in {"QUOTA_EXHAUSTED", "TRANSIENT_INFRA"}:
-                        ballot_infra_hits += 1
-                        failed_infra_roles.add(cand_role)
-                        if health_registry is not None:
-                            health_registry.record_infra_failure(cand_role, f_kind, gr.summary, base_cooldown_sec=quota_cooldown_sec)
-                        continue
-                    if f_kind == "AUTH_OR_CONFIG_BLOCKED":
-                        ballot_config_hits += 1
+                if health_registry is None:
+                    gr = invoke_fn(cand_role, prompt, sandbox_dir / sb_sub)
+                else:
+                    gr = health_registry.invoke(
+                        str(backlog_item.get("project_id", "")), cand_role, "blind_judge", prompt, sandbox_dir / sb_sub,
+                        invoke_fn, reserved=reserve_call_fn is not None, cooldown=quota_cooldown_sec,
+                    )
+                parsed = _extract_json_object(str((gr.evidence or {}).get("output", ""))) if gr.status == "PASS" else None
+                w = str((parsed or {}).get("winner", "")).upper()
+                st = str((parsed or {}).get("status", "")).upper()
+                if w not in {"A", "B", "TIE"} or st not in {"APPROVE", "HOLD"}:
+                    kind = classify_agent_failure(gr.status, gr.summary, gr.evidence) if gr.status != "PASS" else "MALFORMED_JSON"
+                    votes.append({"unit": unit_label, "order": order_tag, "judge": cand_role,
+                                  "error": gr.summary if gr.status != "PASS" else "Malformed JSON verdict", "failure_kind": kind})
+                    if kind == "AUTH_OR_CONFIG_BLOCKED":
                         failed_config_roles.add(cand_role)
-                        if health_registry is not None:
-                            health_registry.record_config_blocked(cand_role, gr.summary)
-                        continue
-                    ballot_non_infra_error = True
-                    hold_critiques.append(f"[{unit_label}/{cand_role}/{order_tag}] Judge execution error ({f_kind}): {gr.summary}")
-                    break
-
-                if health_registry is not None:
-                    health_registry.record_success(cand_role)
-                parsed = _extract_json_object(str((gr.evidence or {}).get("output", "")))
-                if not parsed:
-                    ballot_non_infra_error = True
-                    votes.append({"unit": unit_label, "order": order_tag, "judge": cand_role, "error": "Malformed JSON verdict", "failure_kind": "MALFORMED_JSON"})
+                    else:
+                        failed_infra_roles.add(cand_role)
+                    if len(set(judge_roles) - failed_infra_roles - failed_config_roles) < required_judges:
+                        return defer_quorum()
                     continue
 
-                ballot_recorded = True
+                unit_judges.add(cand_role)
                 total_valid_ballots += 1
-                w = str(parsed.get("winner", "TIE")).upper()
-                st = str(parsed.get("status", "")).upper()
                 crit = str(parsed.get("critique", "")).strip()
                 picked_trial = (w == "A" and a_is_trial) or (w == "B" and not a_is_trial)
                 blockers, preferences = _duel_objections(parsed)
@@ -3808,34 +3871,10 @@ def run_order_swapped_blind_duel(
                 )
                 break
 
-            if not ballot_recorded and not ballot_non_infra_error and not hold_critiques:
-                if ballot_infra_hits > 0 or (not candidate_chain and failed_infra_roles):
-                    return {
-                        "approved": False,
-                        "verdict": "DEFERRED_QUOTA_WAIT",
-                        "infra_deferred": True,
-                        "multiscale": multiscale_used,
-                        "units_count": len(review_units),
-                        "trial_wins": total_trial_wins,
-                        "total_ballots": total_valid_ballots,
-                        "hold_critiques": [],
-                        "votes": votes,
-                    }
-                if ballot_config_hits > 0 or (not candidate_chain and failed_config_roles):
-                    return {
-                        "approved": False,
-                        "verdict": "BLOCKED_AGENT_CONFIG",
-                        "config_blocked": True,
-                        "infra_deferred": False,
-                        "multiscale": multiscale_used,
-                        "units_count": len(review_units),
-                        "trial_wins": total_trial_wins,
-                        "total_ballots": total_valid_ballots,
-                        "hold_critiques": [],
-                        "votes": votes,
-                    }
-            if not ballot_recorded and ballot_non_infra_error and not hold_critiques:
-                hold_critiques.append(f"[{unit_label}/{order_tag}] Judge returned malformed JSON verdict.")
+            else:
+                return defer_quorum()
+        if len(unit_judges) < required_judges:
+            return defer_quorum()
 
     approved = (total_valid_ballots == expected_ballots) and (total_trial_wins == expected_ballots)
     return {
@@ -4307,10 +4346,31 @@ def execute_single_closed_loop_step(
     available_roles_override: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run one complete `autoresearch` + `ARIS` closed-loop step on `project_id`."""
+    try:
+        return _execute_step(ledger, project_id, budget=budget, profile=profile, agent_cfg=agent_cfg,
+                             agent_invoke_fn=agent_invoke_fn, executor_invoke_fn=executor_invoke_fn,
+                             available_roles_override=available_roles_override)
+    except ProjectPaused:
+        ledger.upsert_autopilot_meta(project_id, work_state="PAUSED", last_summary="Paused by PI.")
+        return {"project_id": project_id, "work_state": "PAUSED", "promoted": False}
+
+
+def _execute_step(
+    ledger: FoundryLedger,
+    project_id: str,
+    *,
+    budget: ClosedLoopBudget | None = None,
+    profile: ClusterProfile | None = None,
+    agent_cfg: AgentRosterConfig | None = None,
+    agent_invoke_fn: AgentInvokeFn | None = None,
+    executor_invoke_fn: AgentInvokeFn | None = None,
+    available_roles_override: list[str] | None = None,
+) -> dict[str, Any]:
+    """Run one complete `autoresearch` + `ARIS` closed-loop step on `project_id`."""
     b_cfg = budget or ClosedLoopBudget()
     c_prof = profile or load_cluster_profile("hpc-lustre-enroot")
     reviewer_fn = agent_invoke_fn or _default_reviewer_invoke(agent_cfg)
-    exec_fn = executor_invoke_fn or agent_invoke_fn or _default_executor_invoke(agent_cfg)
+    exec_fn = executor_invoke_fn or agent_invoke_fn
 
     projects = {p["project_id"]: p for p in ledger.list_projects()}
     if project_id not in projects:
@@ -4391,7 +4451,7 @@ def execute_single_closed_loop_step(
     inc_wt = Path(inc_ptr["worktree_dir"]).resolve()
     v0_wt = p_dir / ".foundry" / "candidates" / "epoch_000_v0" / "worktree"
     git_mgr = AutoresearchGitRepo(p_dir)
-    health_reg = VendorHealthRegistry(p_dir / ".foundry" / "vendor_health.json")
+    health_reg = VendorHealthRegistry(p_dir / ".foundry" / "vendor_health.json", ledger=ledger, cfg=agent_cfg)
 
     # Self-heal any half-persisted post-crash active Slurm experiments (`WAITING_SLURM`/`RUNNING` with `OPEN` backlog, missing job row, or empty `slurm_job_id`) BEFORE polling!
     _proj_cur = ([p for p in ledger.list_projects() if p["project_id"] == project_id] or [{}])[0]
@@ -4454,6 +4514,8 @@ def execute_single_closed_loop_step(
 
     slurm_poll = _poll_slurm_jobs(ledger, project_id, b_cfg)
     harvested = harvest_completed_slurm_experiments(ledger, project_id, inc_wt)
+    if ledger.effective_controls(project_id)["paused"]:
+        raise ProjectPaused(project_id)
     if slurm_poll.get("unknown_jobs"):
         msg = f"Slurm OUTCOME_UNKNOWN for {', '.join(slurm_poll['unknown_jobs'])}. GPU reservation retained."
         ledger.upsert_autopilot_meta(project_id, work_state="ACTIVE_ITERATING", last_summary=msg)
@@ -4515,6 +4577,7 @@ def execute_single_closed_loop_step(
             "project_id": project_id,
             "work_state": "BLOCKED_AGENT_CONFIG",
             "config_blocked": True,
+            "insufficient_installed_roles": True,
             "promoted": False,
             "summary": cfg_msg,
         }
@@ -4531,12 +4594,15 @@ def execute_single_closed_loop_step(
                 "action": "QUOTA_COOLDOWN_WAIT",
                 "retry_after_sec": round(earliest_wait_s, 2),
                 "promoted": False,
+                "infra_deferred": True,
                 "summary": wait_msg,
             }
         cfg_msg = f"Configured models {cfg_blocked_roles or installed_roles} blocked by missing CLI or API credentials (0 scientific attempts charged)."
         ledger.upsert_autopilot_meta(project_id, work_state="BLOCKED_AGENT_CONFIG", last_summary=cfg_msg)
         return {"project_id": project_id, "work_state": "BLOCKED_AGENT_CONFIG", "config_blocked": True, "promoted": False, "summary": cfg_msg}
 
+    if ledger.effective_controls(project_id)["paused"]:
+        raise ProjectPaused(project_id)
     item = revalidate or ledger.next_open_backlog_item(project_id)
     if item is None:
         # Retry validation after a configuration fix without starving other open work.
@@ -4568,12 +4634,15 @@ def execute_single_closed_loop_step(
             invoke_fn=reviewer_fn,
             available_roles=avail_roles,
             required_quorum=len(installed_roles),
+            health_registry=health_reg,
         )
+        if sweep.get("paused") or ledger.effective_controls(project_id)["paused"]:
+            raise ProjectPaused(project_id)
         if sweep.get("budget_blocked"):
             ledger.upsert_autopilot_meta(project_id, work_state="BUDGET_EXHAUSTED", last_summary=str(sweep.get("reason", "")))
             return {"project_id": project_id, "work_state": "BUDGET_EXHAUSTED", "action": "GAP_SWEEP", "promoted": False}
         if sweep.get("config_blocked"):
-            msg = "Gap review halted by permanent agent CLI/auth configuration failure (0 scientific attempts charged)."
+            msg = "Gap review deferred by agent CLI/auth configuration failure (0 scientific attempts charged)."
             ledger.upsert_autopilot_meta(project_id, work_state="BLOCKED_AGENT_CONFIG", last_summary=msg)
             return {"project_id": project_id, "work_state": "BLOCKED_AGENT_CONFIG", "config_blocked": True, "action": "GAP_SWEEP", "promoted": False, "summary": msg}
         if sweep.get("infra_deferred"):
@@ -4660,8 +4729,8 @@ def execute_single_closed_loop_step(
         return {"project_id": project_id, "work_state": "WAITING_AGENTS", "backlog_item": item["item_id"], "promoted": False, "summary": msg}
 
     # Quorum & Author != Judge Preservation: never let a sole remaining author judge its own work, nor shrink experiment quorum during cooldown!
-    required_exp_approvals = min(2, max(1, len(installed_roles) - 1))
-    min_healthy_needed = (1 + required_exp_approvals) if item["action_type"] == "DESIGN_RUN_EXPERIMENT" and len(installed_roles) >= 2 else (2 if len(installed_roles) >= 2 else 1)
+    required_reviewers = min(2, len(installed_roles) - 1)
+    min_healthy_needed = 1 + required_reviewers
     if len(avail_roles) < min_healthy_needed:
         if earliest_wait_s > 0:
             q_msg = (
@@ -4690,10 +4759,22 @@ def execute_single_closed_loop_step(
         }
 
     rot_idx = (int(meta.get("promotions_count", 0)) + int(item.get("attempt_count", 0))) % len(avail_roles)
-    author_role = avail_roles[rot_idx]
+    controls = ledger.effective_controls(project_id)
+    if controls["paused"]:
+        raise ProjectPaused(project_id)
+    author_role = controls["executor"] or avail_roles[rot_idx]
+    if author_role not in avail_roles:
+        _, wait = health_reg.filter_healthy_roles([author_role])
+        state = "WAITING_QUOTA_RECOVERY" if wait else "BLOCKED_AGENT_CONFIG"
+        msg = f"PI-selected executor {author_role} unavailable."
+        ledger.upsert_autopilot_meta(project_id, work_state=state, last_summary=msg)
+        return {"project_id": project_id, "work_state": state, "promoted": False,
+                "infra_deferred": bool(wait), "retry_after_sec": wait, "summary": msg}
     judge_roles = [r for r in avail_roles if r != author_role]
 
     def _reserve_calls(n: int = 1) -> dict[str, Any]:
+        if ledger.effective_controls(project_id)["paused"]:
+            raise ProjectPaused(project_id)
         return ledger.reserve_project_budget(
             project_id,
             add_agent_calls=n,
@@ -4718,7 +4799,10 @@ def execute_single_closed_loop_step(
 
     # Pass `trial_wt` directly so tool-enabled workspace executors (`codex -s workspace-write`, `claude --allowedTools`) operate inside `trial_wt`!
     try:
-        author_gate = exec_fn(author_role, author_prompt, trial_wt)
+        author_gate = health_reg.invoke(project_id, author_role, "executor", author_prompt, trial_wt, exec_fn,
+                                        reserved=True, cooldown=b_cfg.quota_cooldown_sec)
+        if ledger.effective_controls(project_id)["paused"]:
+            raise ProjectPaused(project_id)
     except Exception:
         git_mgr.discard_reset()
         raise
@@ -4727,7 +4811,6 @@ def execute_single_closed_loop_step(
         f_kind = classify_agent_failure(author_gate.status, author_gate.summary, author_gate.evidence)
         git_sha = git_mgr.discard_reset()
         if f_kind in {"QUOTA_EXHAUSTED", "TRANSIENT_INFRA"}:
-            health_reg.record_infra_failure(author_role, f_kind, author_gate.summary, base_cooldown_sec=b_cfg.quota_cooldown_sec)
             rem_healthy, wait_s = health_reg.filter_healthy_roles(installed_roles)
             next_ws = "ACTIVE_ITERATING" if len(rem_healthy) >= min_healthy_needed else "WAITING_QUOTA_RECOVERY"
             note = f"[INFRA_DEFERRED:{author_role}:{f_kind}] {author_gate.summary} (0 scientific attempts charged)"
@@ -4747,7 +4830,6 @@ def execute_single_closed_loop_step(
                 "reason": note,
             }
         if f_kind == "AUTH_OR_CONFIG_BLOCKED":
-            health_reg.record_config_blocked(author_role, author_gate.summary)
             rem_healthy, _ = health_reg.filter_healthy_roles(installed_roles)
             next_ws = "ACTIVE_ITERATING" if len(rem_healthy) >= min_healthy_needed else "BLOCKED_AGENT_CONFIG"
             note = f"[CONFIG_BLOCKED:{author_role}] {author_gate.summary} (0 scientific attempts charged)"
@@ -4779,8 +4861,6 @@ def execute_single_closed_loop_step(
             ledger, project_id, item, f"Author `{author_role}` failed: {author_gate.summary}", read_combined_worktree_tex(inc_wt)
         )
         return {"project_id": project_id, "work_state": "ACTIVE_ITERATING", "backlog_item": item_id_str, "backlog_status": upd["status"], "promoted": False}
-
-    health_reg.record_success(author_role)
 
     raw_out = str((author_gate.evidence or {}).get("output", ""))
     spec = _extract_json_object(raw_out) or {}
@@ -4845,7 +4925,8 @@ def execute_single_closed_loop_step(
             trial_wt=trial_wt,
             spec=spec,
             judge_roles=judge_roles,
-            required_approvals=required_exp_approvals,
+            required_approvals=required_reviewers,
+            health_registry=health_reg,
             reserve_call_fn=_reserve_calls,
             invoke_fn=reviewer_fn,
             budget=b_cfg,
@@ -4994,6 +5075,7 @@ def execute_single_closed_loop_step(
         invoke_fn=reviewer_fn,
         health_registry=health_reg,
         quota_cooldown_sec=b_cfg.quota_cooldown_sec,
+        required_judges=required_reviewers,
         reserve_call_fn=_reserve_calls,
     )
     (trial_dir / "blind_duel_verdict.json").write_text(json.dumps(duel, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -5066,7 +5148,7 @@ def execute_single_closed_loop_step(
 
     if duel.get("infra_deferred"):
         git_sha = git_mgr.discard_reset()
-        defer_msg = "Blind judge quorum deferred due to model quota/transient unavailability (0 scientific attempts or streak charged)."
+        defer_msg = "Blind judge quorum deferred because valid ballots were unavailable (0 scientific attempts or streak charged)."
         ledger.cas_promote_or_rollback_trial(
             project_id=project_id,
             trial_epoch_id=epoch_id,
@@ -5086,7 +5168,7 @@ def execute_single_closed_loop_step(
         if fin_bl is not None:
             return fin_bl
         rem_h, wait_s = health_reg.filter_healthy_roles(installed_roles)
-        ws_after = "ACTIVE_ITERATING" if len(rem_h) >= 2 else "WAITING_QUOTA_RECOVERY"
+        ws_after = "ACTIVE_ITERATING" if len(rem_h) >= min_healthy_needed else "WAITING_QUOTA_RECOVERY"
         ledger.upsert_autopilot_meta(project_id, work_state=ws_after, last_summary=defer_msg)
         return {
             "project_id": project_id,
@@ -5111,6 +5193,8 @@ def execute_single_closed_loop_step(
     )
     if duel["approved"]:
         with git_mgr.promotion_lock():
+            if ledger.effective_controls(project_id)["paused"]:
+                raise ProjectPaused(project_id)
             inc_wt_m = p_dir / ".foundry" / "candidates" / inc_epoch_id / "worktree"
             git_mgr.ensure_initialized(inc_wt_m)
             prev_git_full_m = git_mgr.head_full_sha()
@@ -5310,6 +5394,7 @@ def _handle_experiment_execution(
     inc_must_fix: int,
     review_score: float | None,
     required_approvals: int | None = None,
+    health_registry: VendorHealthRegistry | None = None,
     reserve_call_fn: Callable[[int], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     prereg = spec.get("preregistration") or {}
@@ -5368,7 +5453,7 @@ def _handle_experiment_execution(
         'Return STRICT JSON ONLY: {"approved": true|false, "critique": "exact methodology fix if rejected"}\n\n'
         f"<EXPERIMENT_SPEC>\nPREREGISTRATION: {json.dumps(prereg, ensure_ascii=False)}\n\nCODE:\n{script_code[:9000]}\n</EXPERIMENT_SPEC>\n"
     )
-    health_reg = VendorHealthRegistry(p_dir / ".foundry" / "vendor_health.json")
+    health_reg = health_registry or VendorHealthRegistry(p_dir / ".foundry" / "vendor_health.json", ledger=ledger)
     target_approvals = int(required_approvals) if required_approvals is not None else min(2, max(1, len(judge_roles)))
     approved_judges = 0
     infra_judge_failures = 0
@@ -5387,22 +5472,20 @@ def _handle_experiment_execution(
                     return fin_mb
                 ledger.upsert_autopilot_meta(project_id, work_state="BUDGET_EXHAUSTED", last_summary=b_reason)
                 return {"project_id": project_id, "work_state": "BUDGET_EXHAUSTED", "promoted": False, "summary": b_reason}
-        jr = invoke_fn(j_role, rev_prompt, trial_dir / f"exp_audit_{j_role}")
+        jr = health_reg.invoke(project_id, j_role, "methodology", rev_prompt, trial_dir / f"exp_audit_{j_role}",
+                               invoke_fn, reserved=reserve_call_fn is not None, cooldown=budget.quota_cooldown_sec)
         if jr.status != "PASS":
             f_kind = classify_agent_failure(jr.status, jr.summary, jr.evidence)
             if f_kind in {"QUOTA_EXHAUSTED", "TRANSIENT_INFRA"}:
                 infra_judge_failures += 1
-                health_reg.record_infra_failure(j_role, f_kind, jr.summary, base_cooldown_sec=budget.quota_cooldown_sec)
                 continue
             if f_kind == "AUTH_OR_CONFIG_BLOCKED":
                 config_judge_failures += 1
-                health_reg.record_config_blocked(j_role, jr.summary)
                 continue
             crit = f"Methodology judge {j_role} execution error: {jr.summary}. Dispatch withheld."
             git_mgr.discard_reset()
             upd = _record_scientific_failure_with_autonomous_recovery(ledger, project_id, item, crit, cur_tex)
             return {"project_id": project_id, "work_state": "ACTIVE_ITERATING", "promoted": False, "reason": crit, "backlog_status": upd["status"]}
-        health_reg.record_success(j_role)
         jp = _extract_json_object(str((jr.evidence or {}).get("output", "")))
         if not jp or jp.get("approved") is not True:
             j_crit = (jp or {}).get("critique", "unapproved")
@@ -5422,6 +5505,8 @@ def _handle_experiment_execution(
             return {"project_id": project_id, "work_state": "ACTIVE_ITERATING", "promoted": False, "reason": crit, "backlog_status": upd["status"]}
         approved_judges += 1
 
+    if ledger.effective_controls(project_id)["paused"]:
+        raise ProjectPaused(project_id)
     if approved_judges < target_approvals:
         git_mgr.discard_reset()
         if infra_judge_failures > 0:
@@ -5825,6 +5910,8 @@ def _handle_experiment_execution(
         # R16-01, R16-02, R17-01, R17-02 & R17-05: Serialize project-level promotion, validate post-lock `loc_tok` &
         # `backlog_item_id` ownership, journal pending Git promotion, condition rollback on tentative-HEAD ownership,
         # and commit CAS promotion + experiment finalization + backlog resolution + follow-up in ONE SQLite transaction!
+        if ledger.effective_controls(project_id)["paused"]:
+            raise ProjectPaused(project_id)
         if not ledger.begin_local_promotion_phase(
             exp_id=exp_id,
             project_id=project_id,
@@ -5997,6 +6084,7 @@ def run_continuous_autonomous_team(
     history: list[dict[str, Any]] = []
     cycles_run = 0
     stop_reason = "MAX_CYCLES_REACHED"
+    retry_config: set[str] = set()
 
     for cycle in range(1, max(1, b_cfg.max_cycles) + 1):
         if stop_fp.is_file():
@@ -6046,8 +6134,9 @@ def run_continuous_autonomous_team(
                 ledger.upsert_autopilot_meta(pid, work_state="FAILED", last_summary=reason)
                 return {"project_id": pid, "work_state": "FAILED", "reason": reason}
 
-        ready = [str(p["project_id"]) for p in projects if cycle == 1 or
+        ready = [str(p["project_id"]) for p in projects if cycle == 1 or p["project_id"] in retry_config or
                  (p.get("autopilot") or {}).get("work_state") not in terminal_states | {"FAILED"}]
+        retry_config.clear()
         if b_cfg.parallel_projects > 1:
             with ThreadPoolExecutor(max_workers=b_cfg.parallel_projects) as pool:
                 results = list(pool.map(advance, ready))
@@ -6063,8 +6152,12 @@ def run_continuous_autonomous_team(
                 active_progressed += 1
             elif new_st == "BLOCKED_SLURM_CONFIG" and ledger.next_open_backlog_item(step_res["project_id"]):
                 active_progressed += 1
-            elif new_st in {"WAITING_SLURM", "BLOCKED_SLURM_CONFIG"}:
+            elif new_st in {"WAITING_SLURM", "BLOCKED_SLURM_CONFIG", "PAUSED"}:
                 waiting_slurm += 1
+            elif new_st == "BLOCKED_AGENT_CONFIG" and step_res.get("config_blocked") and not step_res.get("insufficient_installed_roles"):
+                # Poll for a reset or expiry. Registry admission still gates paid re-probes.
+                retry_config.add(step_res["project_id"])
+                waiting_quota += 1
             elif new_st == "WAITING_QUOTA_RECOVERY":
                 waiting_quota += 1
                 if isinstance(step_res.get("retry_after_sec"), (int, float)) and float(step_res["retry_after_sec"]) > 0:

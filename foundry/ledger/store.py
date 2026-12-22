@@ -13,6 +13,8 @@ import time
 from typing import Any
 import uuid
 
+from foundry.canon.authority_hierarchy import enforce_authority_precedence
+
 SLURM_HOLD_STATES: frozenset[str] = frozenset({"INTENT_RECORDED", "SUBMISSION_UNCERTAIN"})
 SLURM_ACTIVE_STATES: frozenset[str] = frozenset(
     {
@@ -167,6 +169,10 @@ def slurm_job_has_scheduler_acceptance(jrow: Any) -> bool:
     return bool(jst) and (jst not in SLURM_HOLD_STATES) and (jst not in SLURM_ABORT_STATES)
 
 
+class ProjectPaused(Exception):
+    """A PI pause fenced an in-progress controller step."""
+
+
 class FoundryLedger:
     """Deterministic research state machine with immutable sealed holdouts, blind-audit locks, and `$HOME` snapshots."""
 
@@ -276,7 +282,22 @@ class FoundryLedger:
                     status TEXT NOT NULL DEFAULT 'queued',
                     receipt TEXT DEFAULT '',
                     created_at REAL NOT NULL,
-                    applied_at REAL DEFAULT 0.0
+                    applied_at REAL DEFAULT 0.0,
+                    kind TEXT NOT NULL DEFAULT 'task',
+                    backlog_item_id TEXT NOT NULL DEFAULT '',
+                    reason TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS vendor_health (
+                    vendor TEXT NOT NULL, model TEXT NOT NULL, state_json TEXT NOT NULL,
+                    PRIMARY KEY (vendor, model)
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_invocations (
+                    invocation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL, vendor TEXT NOT NULL, model TEXT NOT NULL,
+                    effort TEXT NOT NULL, role TEXT NOT NULL, latency_sec REAL NOT NULL,
+                    retries INTEGER NOT NULL, usage_json TEXT, status TEXT NOT NULL, created_at REAL NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS project_autopilot_meta (
@@ -406,6 +427,23 @@ class FoundryLedger:
                 cols = {r["name"] for r in conn.execute("PRAGMA table_info(directives)").fetchall()}
                 if "receipt" not in cols:
                     conn.execute("ALTER TABLE directives ADD COLUMN receipt TEXT DEFAULT '';")
+                for name, default in (("kind", "task"), ("backlog_item_id", ""), ("reason", "")):
+                    if name not in cols:
+                        conn.execute(f"ALTER TABLE directives ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+                conn.execute("CREATE INDEX IF NOT EXISTS directive_controls ON directives(project_id, status, kind)")
+                # All resolution paths (including CAS and Slurm harvest) settle receipts in the same transaction.
+                conn.execute("""
+                    CREATE TRIGGER IF NOT EXISTS settle_directive AFTER UPDATE OF status ON research_backlog
+                    WHEN NEW.status IN ('RESOLVED','ESCALATED_TO_PI','AGENT_EXHAUSTED','SPLIT_INTO_SUBTASKS')
+                    BEGIN
+                        UPDATE directives SET
+                            status = CASE WHEN NEW.status = 'RESOLVED' THEN 'COMPLETED' ELSE 'REJECTED' END,
+                            receipt = NEW.status || ' ' || NEW.item_id,
+                            reason = CASE WHEN NEW.status = 'RESOLVED' THEN ''
+                                     ELSE NEW.status || ': ' || NEW.hold_history_json END
+                        WHERE project_id = NEW.project_id AND backlog_item_id = NEW.item_id AND status = 'EFFECTIVE';
+                    END
+                """)
                 meta_cols = {r["name"] for r in conn.execute("PRAGMA table_info(project_autopilot_meta)").fetchall()}
                 for col_name, col_def in (
                     ("incumbent_epoch_id", "TEXT NOT NULL DEFAULT ''"),
@@ -1033,6 +1071,130 @@ class FoundryLedger:
         )
         return seal_id
 
+    def import_vendor_health(self, path: Path, models: dict[str, str]) -> None:
+        """Import live legacy cooldowns once. A stale hint must never replace newer ledger state."""
+        if not path.is_file():
+            return
+        key = "vendor_hint_" + hashlib.sha256(str(path.resolve()).encode()).hexdigest()
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM schema_meta WHERE key=?", (key,)).fetchone():
+                return
+            try:
+                hints = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return
+            if not isinstance(hints, dict):
+                return
+            for vendor, model in models.items():
+                entry = hints.get(vendor)
+                if not isinstance(entry, dict):
+                    continue
+                until = entry.get("cooldown_until")
+                if type(until) in (int, float) and math.isfinite(until) and until > time.time():
+                    row = conn.execute("SELECT state_json FROM vendor_health WHERE vendor=? AND model=?",
+                                       (vendor, model)).fetchone()
+                    state = json.loads(row[0]) if row else {}
+                    if until > state.get("cooldown_until", 0):
+                        state["cooldown_until"] = until
+                        if state.get("status") != "CONFIG_BLOCKED":
+                            state["status"] = "COOLDOWN"
+                        conn.execute("INSERT OR REPLACE INTO vendor_health VALUES (?,?,?)",
+                                     (vendor, model, json.dumps(state)))
+            conn.execute("INSERT INTO schema_meta(key,value) VALUES (?, '1')", (key,))
+            conn.execute("COMMIT")
+
+    def vendor_health(self, models: dict[str, str]) -> dict[str, dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            return {v: json.loads(state) for v, m, state in conn.execute("SELECT * FROM vendor_health")
+                    if models.get(v, "") == m}
+
+    def save_vendor_health(self, vendor: str, model: str, state: dict[str, Any]) -> None:
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT state_json FROM vendor_health WHERE vendor=? AND model=?", (vendor, model)).fetchone()
+            # A concurrent success from an already running call cannot clear a newer cooldown.
+            previous = json.loads(row[0]) if row else {}
+            if previous.get("cooldown_until", 0) > max(time.time(), state["cooldown_until"]):
+                if state["status"] != "CONFIG_BLOCKED":
+                    return
+                state = {**state, "cooldown_until": previous["cooldown_until"]}
+            conn.execute("INSERT OR REPLACE INTO vendor_health VALUES (?,?,?)", (vendor, model, json.dumps(state)))
+            conn.execute("COMMIT")
+
+    def reset_vendor_config(self, vendor: str) -> int:
+        """Clear auth/config blocks for this vendor's models without changing quota expiry."""
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            count = 0
+            rows = conn.execute("SELECT model, state_json FROM vendor_health WHERE vendor=?", (vendor,)).fetchall()
+            for model, raw in rows:
+                state = json.loads(raw)
+                if state.get("status") != "CONFIG_BLOCKED":
+                    continue
+                state["status"] = "COOLDOWN" if state.get("cooldown_until", 0) > time.time() else "HEALTHY"
+                state.pop("failure_kind", None)
+                state.pop("reason", None)
+                conn.execute("UPDATE vendor_health SET state_json=? WHERE vendor=? AND model=?",
+                             (json.dumps(state), vendor, model))
+                count += 1
+            conn.execute("COMMIT")
+            return count
+
+    def record_agent_invocation(self, project_id: str, vendor: str, model: str, effort: str, role: str,
+                                latency_sec: float, status: str, evidence: dict[str, Any]) -> None:
+        usage = evidence.get("usage") or evidence.get("token_usage")
+        retries = evidence.get("retries", 0)
+        with closing(self._connect()) as conn:
+            conn.execute("""INSERT INTO agent_invocations
+                         (project_id,vendor,model,effort,role,latency_sec,retries,usage_json,status,created_at)
+                         VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                         (project_id, vendor, model, effort, role, latency_sec, retries if type(retries) is int else 0,
+                          json.dumps(usage) if usage is not None else None, status, time.time()))
+
+    @staticmethod
+    def _controls(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
+        rows = conn.execute("SELECT kind, message FROM directives WHERE project_id=? AND status='EFFECTIVE' AND kind!='task'",
+                            (project_id,))
+        values = dict(rows)
+        return {"paused": values.get("paused") == "pause", **{k: values.get(k, "") for k in ("guidance", "executor", "effort")}}
+
+    def effective_controls(self, project_id: str) -> dict[str, Any]:
+        with closing(self._connect()) as conn:
+            return self._controls(conn, self._project_ref(project_id))
+
+    def steer(self, project_id: str, kind: str, value: str = "") -> int:
+        return self.steer_with_receipt(project_id, kind, value)["directive_id"]
+
+    def steer_with_receipt(self, project_id: str, kind: str, value: str = "") -> dict[str, Any]:
+        """Only accepted controls supersede the previous effective directive."""
+        if kind in ("pause", "resume"):
+            kind, value = "paused", kind
+        choices = {"paused": ("pause", "resume"), "executor": ("astra", "opus", "carbon"),
+                   "effort": ("low", "medium", "high")}
+        value = value.strip()
+        if not value or (kind != "guidance" and value not in choices.get(kind, ())):
+            raise ValueError("Invalid steering control or value")
+        reason = ""
+        if kind == "guidance" and not enforce_authority_precedence("T1", [value]):
+            reason = "Guidance conflicts with T0 integrity rules."
+        status = "REJECTED" if reason else "EFFECTIVE"
+        project_id = self._project_ref(project_id)
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute("SELECT 1 FROM projects WHERE project_id=?", (project_id,)).fetchone():
+                raise ValueError(f"Unknown project {project_id!r}")
+            now = time.time()
+            if not reason:
+                conn.execute("""UPDATE directives SET status='COMPLETED', reason='Superseded'
+                                WHERE project_id=? AND kind=? AND status='EFFECTIVE'""", (project_id, kind))
+            did = conn.execute("""INSERT INTO directives(project_id, kind, message, status, created_at, applied_at, receipt, reason)
+                                  VALUES (?,?,?,?,?,?,'steer',?)""",
+                               (project_id, kind, value, status, now, 0 if reason else now, reason)).lastrowid
+            conn.execute("COMMIT")
+        self.append_event(project_id, "pi_control_" + status.lower(), {"directive_id": did, "kind": kind, "value": value})
+        return {"directive_id": int(did), "status": status, **({"reason": reason} if reason else {})}
+
     def queue_directive(self, project_id: str, message: str) -> int:
         """Queue a non-disruptive PI steering note/idea for the next safe stage checkpoint."""
         project_id = self._project_ref(project_id)
@@ -1041,7 +1203,7 @@ class FoundryLedger:
             conn.execute("BEGIN IMMEDIATE")
             now = time.time()
             cur = conn.execute(
-                "INSERT INTO directives (project_id, message, status, created_at) VALUES (?, ?, 'queued', ?)",
+                "INSERT INTO directives (project_id, message, status, created_at, receipt) VALUES (?, ?, 'RECEIVED', ?, 'queued')",
                 (project_id, message, now),
             )
             did = int(cur.lastrowid)
@@ -1061,17 +1223,18 @@ class FoundryLedger:
         try:
             conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
-                "SELECT directive_id, message FROM directives WHERE project_id = ? AND status = 'queued' ORDER BY directive_id ASC",
-                (project_id,),
+                """SELECT directive_id, message FROM directives WHERE project_id=? AND kind='task'
+                   AND (status IN ('queued','RECEIVED') OR (? AND status='EFFECTIVE' AND backlog_item_id=''))
+                   ORDER BY directive_id""", (project_id, stage_name == "closed_loop_backlog_sync"),
             ).fetchall()
             for r in rows:
                 did = int(r["directive_id"])
-                receipt = f"applied_at_{stage_name}_{int(now)}"
+                receipt = f"effective_at_{stage_name}_{int(now)}"
                 conn.execute(
-                    "UPDATE directives SET status = 'applied', receipt = ?, applied_at = ? WHERE directive_id = ?",
+                    "UPDATE directives SET status = 'EFFECTIVE', receipt = ?, applied_at = ? WHERE directive_id = ?",
                     (receipt, now, did),
                 )
-                consumed.append({"directive_id": did, "message": str(r["message"]), "receipt": receipt})
+                consumed.append({"directive_id": did, "message": str(r["message"]), "status": "EFFECTIVE", "receipt": receipt})
             conn.execute("COMMIT")
         except Exception:
             try:
@@ -1083,7 +1246,7 @@ class FoundryLedger:
             conn.close()
 
         for item in consumed:
-            self.append_event(project_id, "pi_directive_applied", item)
+            self.append_event(project_id, "pi_directive_effective", item)
         return consumed
 
     def update_project_stage(self, project_id: str, new_stage: str, status: str = "active") -> None:
@@ -1138,10 +1301,11 @@ class FoundryLedger:
                 ).fetchall()
                 d["hypotheses"] = [dict(h) for h in hyps]
                 dirs = conn.execute(
-                    "SELECT directive_id, message, status FROM directives WHERE project_id = ? ORDER BY directive_id DESC",
+                    "SELECT directive_id, kind, message, status, receipt, reason, backlog_item_id FROM directives WHERE project_id = ? ORDER BY directive_id DESC",
                     (r["project_id"],),
                 ).fetchall()
                 d["directives"] = [dict(x) for x in dirs]
+                d["controls"] = self._controls(conn, r["project_id"])
                 meta_row = conn.execute(
                     "SELECT * FROM project_autopilot_meta WHERE project_id = ?",
                     (r["project_id"],),
@@ -1519,6 +1683,8 @@ class FoundryLedger:
             if replay is not None:
                 conn.execute("COMMIT")
                 return replay
+            if promote and self._controls(conn, project_id)["paused"]:
+                raise ProjectPaused(project_id)
 
             if not cur_inc:
                 final_promote = False
@@ -2990,6 +3156,7 @@ class FoundryLedger:
         target_rel_path: str = "",
         anchor_locator: str = "",
         max_attempts: int = 3,
+        directive_id: int | None = None,
     ) -> dict[str, Any]:
         """Insert or deduplicate an EV-ranked backlog item by structural `(project_id, fingerprint)`."""
         project_id = self._project_ref(project_id)
@@ -3001,6 +3168,10 @@ class FoundryLedger:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
+            if directive_id is not None:
+                conn.execute("""UPDATE directives SET backlog_item_id=? WHERE directive_id=? AND project_id=?
+                                AND status='EFFECTIVE' AND kind='task' AND backlog_item_id=''""",
+                             (item_id, directive_id, project_id))
             existing = conn.execute(
                 "SELECT * FROM research_backlog WHERE project_id = ? AND fingerprint = ?",
                 (project_id, fingerprint),
@@ -3837,6 +4008,8 @@ class FoundryLedger:
             if replay is not None:
                 conn.execute("COMMIT")
                 return replay
+            if self._controls(conn, project_id)["paused"]:
+                raise ProjectPaused(project_id)
             erow = conn.execute(
                 "SELECT * FROM preregistered_experiments WHERE exp_id = ? AND project_id = ?",
                 (exp_id, project_id),

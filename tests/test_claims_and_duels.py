@@ -28,6 +28,8 @@ def _response(payload):
 
 def test_gap_sweep_does_not_impute_missing_scores(tmp_path):
     ledger = Mock()
+    ledger.vendor_health.return_value = {}
+    ledger.effective_controls.return_value = {"paused": False}
     ledger.reserve_project_budget.return_value = {"allowed": True}
     worktree = tmp_path / "worktree"
     worktree.mkdir()
@@ -321,6 +323,8 @@ def test_legacy_verification_only_compares_first_pass_top_level_numbers(first, s
 
 def test_legacy_local_verifier_can_read_first_output(tmp_path):
     ledger = Mock()
+    ledger.vendor_health.return_value = {}
+    ledger.effective_controls.return_value = {"paused": False}
     ledger.list_projects.return_value = []
     ledger.can_apply_backlog_failure.return_value = (True, {})
     ledger.claim_local_experiment_execution.return_value = {"allowed": True, "claim_token": "token"}

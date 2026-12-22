@@ -26,6 +26,7 @@ from foundry.briefing.dashboard import CHECKLIST_SPEC
 from foundry.ledger.store import FoundryLedger
 from foundry.progress import (
     compute_project_progress_and_history,
+    format_steering,
     format_gate_label,
     render_progress_bar,
     resolve_ui_lang,
@@ -272,6 +273,10 @@ def build_dashboard_snapshot(
                     pass
 
         work_st = str(meta.get("work_state") or "IDLE")
+        if (p.get("controls") or {}).get("paused"):
+            work_st = "PAUSED"
+        elif work_st == "PAUSED":
+            work_st = "IDLE"
         ven_str = str(p.get("target_venue") or "ICML")
         prog_summary = compute_project_progress_and_history(
             venue=ven_str,
@@ -287,6 +292,9 @@ def build_dashboard_snapshot(
         projects_out.append(
             {
                 "project_id": str(p["project_id"]),
+                "controls": p.get("controls", {}),
+                "pending_directives": [d for d in p.get("directives", []) if d.get("kind", "task") == "task"
+                                       and d["status"] in {"queued", "RECEIVED", "EFFECTIVE"}],
                 "title": str(p.get("title") or p["project_id"]),
                 "target_venue": ven_str,
                 "workspace_dir": str(w_dir) if raw_ws_str else "",
@@ -723,6 +731,8 @@ def render_tui_frame(
             f"|  Readiness: {full_bar}  |  Revision score: {p_chain} ({d_sign}{d_tot:.1f}%)  |  ETA: {eta_disp}"
         )
     lines.append(pal.bold(_clip(hdr_detail, w)))
+    for line in format_steering(sel, ui_lang)[:3]:
+        lines.append(_clip(line, w))
 
     remaining_rows = max(8, height - len(lines) - 3)
 
