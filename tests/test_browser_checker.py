@@ -28,9 +28,13 @@ Why? $x?;y;z$ \cite{pivotal}
 190/200 (94.8\%) and 95.0\% (190 out of 200)
 1/8 (13\%) and 1/8 (12\%) and 1/0 (0\%)
 \label{a}\label{a}\cref{a,b}"""
-    code = script + "\nconsole.log(JSON.stringify([audit(example), audit(" + json.dumps(tex) + "), audit('')]))"
-    demo, hits, empty = json.loads(subprocess.check_output([node, "-"], input=code.encode()))
+    code = script + "\nconsole.log(JSON.stringify([audit(example), audit(example, {allowAbstractMath: true}), audit(" + json.dumps(tex) + "), audit('')]))"
+    demo, demo_stats, hits, empty = json.loads(subprocess.check_output([node, "-"], input=code.encode()))
     assert demo and not empty
+    assert any(h["rule"] == "ratio" and "95.0%" in h["en"] for h in demo), "Preloaded example MUST detect 19 of 20 cases (94.8%)"
+    assert demo[0]["severity"] == "error"
+    assert not any(h["rule"] == "math" for h in demo_stats), "Stats/Math venue profile must not flag inline math in abstract"
+    assert any(h["rule"] == "ratio" for h in demo_stats)
     counts = Counter(h["rule"] for h in hits)
     profile = measure_manuscript_taste_profile(tex)
     for rule, metric in [

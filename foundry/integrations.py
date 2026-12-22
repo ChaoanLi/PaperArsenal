@@ -124,6 +124,18 @@ def _sibling_verdict(key: str, run: dict[str, Any]) -> tuple[str, str]:
             design = data["empirical_design_audit"]
             if not isinstance(design["passed"], bool):
                 raise ValueError
+            bad_manifest_states = {"CONTRADICTED", "SOURCE_MISSING", "UNBOUND", "AMBIGUOUS"}
+            verdicts_raw = data.get("verdicts") if isinstance(data.get("verdicts"), list) else []
+            if run.get("manifest_mode") and len(verdicts_raw) == 0:
+                return "FAIL", "Numerical provenance manifest produced 0 verified items (empty or invalid trace.json)."
+            bad_v = next((v for v in verdicts_raw if isinstance(v, dict) and v.get("status") in bad_manifest_states), None)
+            if bad_v is not None and run.get("manifest_mode"):
+                if not design["passed"]:
+                    return "FAIL", (
+                        f"Numerical provenance [{bad_v.get('status')}] {bad_v.get('item_id')}; and empirical design "
+                        f"{design.get('detected_or_requested_design', 'unknown')} missing {design.get('missing_identification_obligations', [])}."
+                    )
+                return "FAIL", f"Numerical provenance [{bad_v.get('status')}] {bad_v.get('item_id')}: {bad_v.get('detail')}"
             if not design["passed"]:
                 return "FAIL", (f"Review inferred design {design.get('detected_or_requested_design', 'unknown')} "
                                 f"and missing obligations {design.get('missing_identification_obligations', [])}.")
@@ -133,6 +145,10 @@ def _sibling_verdict(key: str, run: dict[str, Any]) -> tuple[str, str]:
                 raise ValueError
             if any(str(item.get("severity")).lower() in {"error", "critical"} for item in items):
                 return "FAIL", f"Verifier {key} reported errors."
+            if key == "academic_writing_audit":
+                ref_err = next((it for it in items if str(it.get("rule_id")) in {"AW902", "AW903"}), None)
+                if ref_err is not None:
+                    return "FAIL", f"[{ref_err.get('rule_id')}] {ref_err.get('message')}"
         if data.get("passed") is False:
             return "FAIL", f"Verifier {key} reported failure."
     except (TypeError, ValueError, KeyError):
@@ -246,11 +262,13 @@ def run_harmonized_cross_repo_check(
     draft: bool = False,
     peers_dir: Path | None = None,
     design: str = "auto",
+    manifest_path: Path | None = None,
+    results_paths: list[Path] | None = None,
 ) -> dict[str, Any]:
-    """Run one-command end-to-end harmonization across `research-foundry`, `academic-writing`, and `peer-anchor`.
+    """Run one-command end-to-end deterministic audit across `PaperArsenal` (`arsenal check`).
 
     Writes all machine reports and `workbench.html` strictly outside `paper/` (under `.foundry/reports/`)
-    so Overleaf git-sync stays 100% clean, plus an `ARIS`-style Markdown checkpoint summary.
+    without polluting parent folders, plus a Markdown checkpoint summary.
     """
     from foundry.canon.tex_fingerprint import _select_main_virtual_tex, flatten_virtual_tex, load_virtual_tex_tree_from_path
     from foundry.craft.structure_and_math import audit_macro_structure_and_supplement, audit_math_cognitive_load
@@ -275,8 +293,17 @@ def run_harmonized_cross_repo_check(
 
     p_dir, paper_dir, main_tex = locate_active_manuscript_tex(project_dir)
     reports_dir = p_dir / ".foundry" / "reports"
-    if paper_dir == p_dir and (any(paper_dir.glob("*.tex")) or (paper_dir / ".latexmkrc").exists()):
-        reports_dir = p_dir.parent / f".foundry_{p_dir.name}" / "reports"
+    git_cfg = p_dir / ".git" / "config"
+    is_overleaf_root = (
+        paper_dir == p_dir
+        and git_cfg.is_file()
+        and "overleaf.com" in git_cfg.read_text(encoding="utf-8", errors="ignore").lower()
+    )
+    if is_overleaf_root:
+        import hashlib as _hashlib
+
+        p_hash = _hashlib.sha256(str(p_dir).encode("utf-8")).hexdigest()[:8]
+        reports_dir = Path.home() / ".foundry" / "reports" / f"{p_dir.name}_{p_hash}"
     reports_dir.mkdir(parents=True, exist_ok=True)
     if main_tex is not None:
         vtree = load_virtual_tex_tree_from_path(main_tex)
@@ -423,15 +450,38 @@ def run_harmonized_cross_repo_check(
     )
 
     sibling_results: dict[str, Any] = {}
+    resolved_manifest: Path | None = None
+    discovered_res_files: list[Path] = []
+    if manifest_path is not None:
+        resolved_manifest = manifest_path.expanduser().resolve()
+    elif results_paths:
+        discovered_res_files = [Path(rp).expanduser().resolve() for rp in results_paths]
+    else:
+        for cand_m in (p_dir / "trace.json", p_dir / ".foundry" / "trace.json"):
+            if cand_m.is_file():
+                resolved_manifest = cand_m
+                break
+        if resolved_manifest is None:
+            for res_sub in ("results", "outputs"):
+                sub_fp = p_dir / res_sub
+                if sub_fp.is_dir():
+                    discovered_res_files.extend(sorted(sub_fp.rglob("*.csv")))
+                    discovered_res_files.extend(sorted(sub_fp.rglob("*.json")))
+
+    scanned_res_files = discovered_res_files[:24]
     if main_tex is not None:
         sibling_results["academic_writing_audit"] = run_sibling_script(
             "academic_writing_audit",
             [str(main_tex), "--follow-inputs", "--json", "--venue", venue, *peer_args],
         )
-        sibling_results["paper_rigor_design"] = run_sibling_script(
-            "paper_rigor_trace",
-            [str(main_tex), "--follow-inputs", "--design", design, "--json"],
-        )
+        rigor_args = [str(main_tex), "--follow-inputs", "--design", design, "--project-root", str(p_dir), "--json"]
+        if resolved_manifest is not None:
+            rigor_args.extend(["--manifest", str(resolved_manifest)])
+        elif scanned_res_files:
+            rigor_args.extend(["--results", *[str(rf) for rf in scanned_res_files]])
+        rigor_run = run_sibling_script("paper_rigor_trace", rigor_args)
+        rigor_run["manifest_mode"] = resolved_manifest is not None
+        sibling_results["paper_rigor_design"] = rigor_run
     code_args = [str(p_dir), "--json"] + (["--paper", str(main_tex)] if main_tex is not None else [])
     sibling_results["code_release_audit"] = run_sibling_script("code_release_audit", code_args)
     if has_peers and main_tex is not None:
@@ -482,13 +532,85 @@ def run_harmonized_cross_repo_check(
     blocked = compliance["status"] == "BLOCKED"
     if blocked:
         triage_items.append({"category": "prerequisite", "severity": "must_fix", "why": compliance["summary"]})
+    numerical_provenance: dict[str, Any] = {
+        "mode": "manifest_failed" if resolved_manifest is not None else ("discovery_scan" if scanned_res_files else "design_only"),
+        "manifest_path": str(resolved_manifest) if resolved_manifest is not None else "",
+        "results_scanned": [str(rf) for rf in scanned_res_files],
+        "results_skipped_count": max(0, len(discovered_res_files) - len(scanned_res_files)),
+        "verdicts": [],
+    }
+    rigor_stdout = (sibling_results.get("paper_rigor_design") or {}).get("stdout") or ""
+    if rigor_stdout.strip().startswith("{"):
+        try:
+            rigor_json = json.loads(rigor_stdout)
+            v_list = rigor_json.get("verdicts") if isinstance(rigor_json.get("verdicts"), list) else []
+            numerical_provenance["verdicts"] = v_list
+            if resolved_manifest is not None:
+                bad_cnt = 0
+                for v_it in v_list:
+                    if isinstance(v_it, dict) and v_it.get("status") in {"CONTRADICTED", "SOURCE_MISSING", "UNBOUND", "AMBIGUOUS"}:
+                        bad_cnt += 1
+                        triage_items.append(
+                            {
+                                "category": "number_provenance",
+                                "severity": "must_fix",
+                                "why": f"[{v_it.get('status')}] {v_it.get('item_id')} ({v_it.get('displayed')}): {v_it.get('detail')}",
+                            }
+                        )
+                if len(v_list) > 0 and bad_cnt == 0:
+                    numerical_provenance["mode"] = "manifest_certified"
+            elif scanned_res_files:
+                for v_it in v_list:
+                    if isinstance(v_it, dict) and v_it.get("status") in {"UNMATCHED", "AMBIGUOUS"}:
+                        triage_items.append(
+                            {
+                                "category": "number_provenance",
+                                "severity": "should_fix",
+                                "why": f"[{v_it.get('status')}] {v_it.get('displayed')} in {v_it.get('path')}: {v_it.get('detail')}",
+                            }
+                        )
+            ed_audit = rigor_json.get("empirical_design_audit")
+            if isinstance(ed_audit, dict) and ed_audit.get("passed") is False:
+                triage_items.append(
+                    {
+                        "category": "empirical_design",
+                        "severity": "must_fix",
+                        "why": (
+                            f"Review inferred design {ed_audit.get('detected_or_requested_design', 'unknown')} "
+                            f"and missing obligations {ed_audit.get('missing_identification_obligations', [])}."
+                        ),
+                    }
+                )
+        except json.JSONDecodeError:
+            pass
+
+    aw_stdout = (sibling_results.get("academic_writing_audit") or {}).get("stdout") or ""
+    if aw_stdout.strip().startswith("{"):
+        try:
+            aw_json = json.loads(aw_stdout)
+            for aw_f in aw_json.get("findings") or []:
+                if isinstance(aw_f, dict) and str(aw_f.get("rule_id")) in {"AW902", "AW903"}:
+                    triage_items.append(
+                        {
+                            "category": "broken_reference",
+                            "severity": "must_fix",
+                            "why": f"[{aw_f.get('rule_id')}] Line {aw_f.get('line')}: {aw_f.get('message')}",
+                        }
+                    )
+        except json.JSONDecodeError:
+            pass
+
     coverage = {}
     for key, run in sibling_results.items():
         status, reason = _sibling_verdict(key, run)
         coverage[key] = status
         if status == "BLOCKED":
             blocked = True
-        if reason:
+        already_surfaced = (
+            (key == "paper_rigor_design" and any(it["category"] in {"number_provenance", "empirical_design"} and it["severity"] == "must_fix" for it in triage_items))
+            or (key == "academic_writing_audit" and any(it["category"] == "broken_reference" and it["severity"] == "must_fix" for it in triage_items))
+        )
+        if reason and not already_surfaced:
             triage_items.append({"category": key, "severity": "must_fix", "why": reason})
     peer_status = coverage.get("peer_anchor_tex_fingerprint", "NOT_RUN" if has_peers else "NO_SOURCES")
     triage_items.sort(key=lambda x: x["severity"] != "must_fix")
@@ -504,9 +626,9 @@ def run_harmonized_cross_repo_check(
                 "section": rel_tex,
                 "title": f"[{item['category']}] {item['why'][:78]}",
                 "why": item["why"],
-                "evidence": f"Detected by `foundry harmonize` ({venue}) deterministic gate.",
+                "evidence": f"Detected by `arsenal check` ({venue}) deterministic gate.",
                 "consequences": ["Resolve before final submission release sign-off."],
-                "triage_action": "Fix upstream source / math / figure / evidence row and re-run `foundry harmonize`.",
+                "triage_action": "Fix upstream source / math / figure / evidence row and re-run `arsenal check`.",
                 "edits": [],
             }
         )
@@ -584,6 +706,7 @@ def run_harmonized_cross_repo_check(
         "peer_calibration": peer_status,
         "doi_online_verified": False,
         "verifier_statuses": coverage,
+        "numerical_provenance": numerical_provenance,
         "reports": {
             "review_json": str(review_json_path),
             "workbench_html": str(workbench_html_path) if workbench_html_path.is_file() else "",

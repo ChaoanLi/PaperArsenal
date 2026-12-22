@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "Use this metadata to cite PaperArsenal."
 title: PaperArsenal
 type: software
-version: 2.1.0
-date-released: "2026-12-19"
+version: 2.2.0
+date-released: "2026-12-21"
 license: MIT
 authors:
   - family-names: Li

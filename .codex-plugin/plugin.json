@@ -1,7 +1,7 @@
 {
   "name": "paper-arsenal",
-  "version": "2.1.0",
-  "description": "Review LaTeX drafts, trace claims to evidence and prepare research code for release.",
+  "version": "2.2.0",
+  "description": "Audit LaTeX papers against CSV/JSON results, explore mastery-calibrated research directions, review revisions side by side, and prepare reproducible research code.",
   "author": {
     "name": "Chaoan Li"
   },

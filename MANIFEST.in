@@ -1,0 +1,6 @@
+include README.md README.zh-CN.md RESULTS.md CHANGELOG.md LICENSE CITATION.cff plugin.json
+recursive-include skills *
+recursive-include foundry/demo *
+recursive-include foundry/profiles *.toml
+recursive-include foundry/contracts *.json *.jsonl
+global-exclude __pycache__ *.py[cod] .DS_Store

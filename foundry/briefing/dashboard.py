@@ -105,7 +105,7 @@ def render_mission_control_html(
 <div class="wrap">
   <div class="top">
     <div>
-      <strong style="font-size:19px;">research-foundry · 多项目与超算空间总控后台</strong>
+      <strong style="font-size:19px;">PaperArsenal · 多项目与超算空间总控后台</strong>
       <div style="font-size:13px;color:#94a3b8;margin-top:4px;">支持 Open OnDemand / VS Code 端口转发 · 零公网暴露</div>
     </div>
     <div style="font-size:13px;background:#1e293b;padding:8px 14px;border-radius:8px;">{quota_badge}</div>
@@ -218,12 +218,12 @@ def render_multi_project_portal_html(
             f"<tbody>{joined_rows}</tbody></table></section>"
         )
 
-    body = "\n".join(proj_cards) if proj_cards else "<p>暂无已注册项目。请在终端运行 <code>foundry</code> 输入 <code>/register &lt;项目路径&gt; --venue JASA</code>。</p>"
+    body = "\n".join(proj_cards) if proj_cards else "<p>暂无已注册项目。请在终端运行 <code>arsenal register &lt;项目路径&gt; --venue JASA</code>。</p>"
     chain_ok = "OK" if ledger.verify_chain_integrity() else "BROKEN"
     esc_badge = html_mod.escape(d_badge)
     html_doc = (
         "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
-        "<title>Research Foundry v2.0 — 多项目总控与候选稿阅读门户</title>"
+        "<title>PaperArsenal — 多项目总控与候选稿阅读门户</title>"
         "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:1120px;margin:1.8rem auto;padding:0 1.2rem;background:#f6f5f0;color:#1a1a18}"
         "header{background:#182b24;color:#f8faf9;padding:18px 22px;border-radius:10px;margin-bottom:20px}"
         ".proj{background:#fff;border:1px solid #dcd9ce;border-radius:10px;padding:16px 20px;margin-bottom:18px}"
@@ -234,7 +234,7 @@ def render_multi_project_portal_html(
         "table{width:100%;border-collapse:collapse;font-size:0.9rem;margin-top:10px}"
         "th,td{border-bottom:1px solid #eceae2;padding:7px 8px;text-align:left}"
         ".ok{color:#15803d}.skip{color:#6b7280}.pend{color:#b45309}a{color:#1f5c4b;font-weight:600}</style></head>"
-        "<body><header><h1>Research Foundry v2.0 · 多项目科研总控与阅读门户</h1>"
+        "<body><header><h1>PaperArsenal · 多项目科研总控与阅读门户</h1>"
         f"<p>后台巡航进程状态 (Controller Liveness): <strong>{esc_badge}</strong> · "
         f"账本哈希链完整性: <strong>{chain_ok}</strong> · "
         f"已纳管项目数: <strong>{len(projects)}</strong>（所有原稿 100% 零修改锁死）</p></header>"

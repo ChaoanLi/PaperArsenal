@@ -47,7 +47,7 @@
       "scripts/_vendor/aw_lint/ratchet.py": "a39acfcb241f85a9db05fbf4a24bb0b6bf8baef6073d261377c4f2ebb91b31ea",
       "scripts/_vendor/aw_lint/rules.py": "9d7304c3f7a6a1a4588eb732ff3803f476271649844b74a499a899865cee0090",
       "scripts/_vendor/aw_lint/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30",
-      "scripts/number_trace.py": "55a052167192c851482f4d12ffc0f33beca9ce62d2af173c7e8117013550f350"
+      "scripts/number_trace.py": "b3c9b383918aa615c3e8b0cac312508a3c7d6cec1a34bd1568c145235166e15d"
     },
     "paper-workbench": {
       "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",

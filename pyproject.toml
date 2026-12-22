@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paper-arsenal"
-version = "2.1.0"
-description = "Review LaTeX manuscripts, track revisions and check research code for release."
+version = "2.2.0"
+description = "Audit LaTeX papers against CSV/JSON results, explore mastery-calibrated research directions, review revisions side by side, and prepare reproducible research code."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Chaoan Li" }]
@@ -27,7 +27,10 @@ where = ["."]
 include = ["arsenal*", "foundry*"]
 
 [tool.setuptools.package-data]
-foundry = ["profiles/*.toml", "contracts/*.json", "contracts/*.jsonl", "_bundled_skills/*.json", "_bundled_skills/**/*"]
+foundry = ["profiles/*.toml", "contracts/*.json", "contracts/*.jsonl", "_bundled_skills/*.json", "_bundled_skills/**/*", "demo/**/*"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["__pycache__/*", "*.pyc", "*.pyo"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

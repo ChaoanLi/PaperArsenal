@@ -56,26 +56,33 @@ class EvidenceMatrixManager:
 
     def __init__(self, project_dir: Path, global_litdb_path: Path | None = None) -> None:
         raw_p = project_dir.resolve()
-        is_overleaf_root = (
-            raw_p.name.lower() == "paper"
-            or (
-                not (raw_p / "paper").is_dir()
-                and ((raw_p / ".latexmkrc").is_file() or any(r"\documentclass" in tf.read_text(encoding="utf-8", errors="ignore")[:500] for tf in list(raw_p.glob("*.tex"))[:3]))
-            )
+        git_cfg = raw_p / ".git" / "config"
+        is_actual_overleaf_git = (
+            git_cfg.is_file()
+            and "overleaf.com" in git_cfg.read_text(encoding="utf-8", errors="ignore").lower()
         )
         if raw_p.name.lower() == "paper":
             self.project_dir = raw_p.parent.resolve()
             self.paper_dir = raw_p
             self.evidence_dir = (self.project_dir / ".foundry" / "evidence").resolve()
-        elif is_overleaf_root:
+        elif is_actual_overleaf_git and not (raw_p / "paper").is_dir():
+            import hashlib as _hashlib
+
+            p_hash = _hashlib.sha256(str(raw_p).encode("utf-8")).hexdigest()[:8]
             self.project_dir = raw_p
             self.paper_dir = raw_p
-            self.evidence_dir = (raw_p.parent / f".foundry_{raw_p.name}" / "evidence").resolve()
+            self.evidence_dir = (Path.home() / ".foundry" / "overleaf_evidence" / f"{raw_p.name}_{p_hash}").resolve()
+        elif not (raw_p / "paper").is_dir():
+            self.project_dir = raw_p
+            self.paper_dir = raw_p
+            self.evidence_dir = (self.project_dir / ".foundry" / "evidence").resolve()
         else:
             self.project_dir = raw_p
             self.paper_dir = (self.project_dir / "paper").resolve()
             self.evidence_dir = (self.project_dir / ".foundry" / "evidence").resolve()
-        if self.paper_dir.exists() and (self.evidence_dir == self.paper_dir or self.evidence_dir.is_relative_to(self.paper_dir)):
+        if (self.paper_dir.name.lower() == "paper" or is_actual_overleaf_git) and self.paper_dir.exists() and (
+            self.evidence_dir == self.paper_dir or self.evidence_dir.is_relative_to(self.paper_dir)
+        ):
             raise ValueError("Evidence directory must reside outside Overleaf `paper/`!")
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
 
@@ -565,8 +572,8 @@ class EvidenceMatrixManager:
 
         violations: list[str] = []
 
-        # 1. Blocking `[EVIDENCE NEEDED]` markers remaining in manuscript
-        ev_needed = len(re.findall(r"\[\s*EVIDENCE\s+NEEDED\s*\]", clean, re.I))
+        # 1. Blocking `[EVIDENCE NEEDED]` or `[EVIDENCE NEEDED: ...]` markers remaining in manuscript
+        ev_needed = len(re.findall(r"\[\s*EVIDENCE\s+NEEDED(?:\s*:[^\]]*)?\]", clean, re.I))
         if ev_needed > 0:
             violations.append(f"{ev_needed} unresolved `[EVIDENCE NEEDED]` placeholder(s) remain in manuscript.")
 

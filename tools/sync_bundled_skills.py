@@ -112,26 +112,32 @@ def _hash_skill_tree(skill_dir: Path) -> dict[str, str]:
     }
 
 
-def sync_bundled_skills(sibling_parent: Path | None = None, check_only: bool = False) -> list[str]:
+def sync_bundled_skills(
+    sibling_parent: Path | None = None,
+    check_only: bool = False,
+    pull_upstream: bool = False,
+) -> list[str]:
     parent = (sibling_parent or REPO_ROOT.parent).resolve()
     drifts: list[str] = []
 
     if not check_only:
         if LEGACY_DUP_DIR.exists():
             shutil.rmtree(LEGACY_DUP_DIR)
-        upstream_commits: dict[str, str] = {}
-        for skill_name, (repo_name, upstream_skill_name) in UPSTREAM_SIBLING_SKILLS.items():
-            src_repo = parent / repo_name
-            src_skill = src_repo / "skills" / upstream_skill_name
-            if src_skill.is_dir():
-                _copy_clean_tree(src_skill, REPO_SKILLS_DIR / skill_name)
-                upstream_commits[repo_name] = _git_head_sha(src_repo)
-                lic = src_repo / "LICENSE"
-                if lic.is_file():
-                    shutil.copy2(lic, REPO_SKILLS_DIR / skill_name / "LICENSE")
-            elif not (REPO_SKILLS_DIR / skill_name).is_dir():
-                drifts.append(f"Missing upstream skill source `{src_skill}` and no local `skills/{skill_name}` present.")
-                return drifts
+        existing_manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8")) if MANIFEST_PATH.is_file() else {}
+        upstream_commits: dict[str, str] = dict(existing_manifest.get("upstream_commits") or {})
+        if pull_upstream:
+            for skill_name, (repo_name, upstream_skill_name) in UPSTREAM_SIBLING_SKILLS.items():
+                src_repo = parent / repo_name
+                src_skill = src_repo / "skills" / upstream_skill_name
+                if src_skill.is_dir():
+                    _copy_clean_tree(src_skill, REPO_SKILLS_DIR / skill_name)
+                    upstream_commits[repo_name] = _git_head_sha(src_repo)
+                    lic = src_repo / "LICENSE"
+                    if lic.is_file():
+                        shutil.copy2(lic, REPO_SKILLS_DIR / skill_name / "LICENSE")
+                elif not (REPO_SKILLS_DIR / skill_name).is_dir():
+                    drifts.append(f"Missing upstream skill source `{src_skill}` and no local `skills/{skill_name}` present.")
+                    return drifts
 
         skills_manifest: dict[str, dict[str, str]] = {}
         for skill_name in ALL_SIX_SKILLS:
@@ -189,12 +195,13 @@ def check_upstream_drift(sibling_parent: Path | None = None) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Synchronize or verify all 6 bundled skills inside research-foundry.")
     parser.add_argument("--check", action="store_true", help="Verify LF-normalized SHA-256 parity without modifying files")
+    parser.add_argument("--pull-legacy-siblings", action="store_true", help="Explicitly pull from archived ../academic-writing and ../peer-anchor directories")
     parser.add_argument("--check-upstream", action="store_true", help="Also verify parity against ../academic-writing and ../peer-anchor if present")
     parser.add_argument("--sibling-parent", default="", help="Optional parent directory containing sibling skill repos")
     args = parser.parse_args(argv)
 
     sib = Path(args.sibling_parent).resolve() if args.sibling_parent else None
-    drifts = sync_bundled_skills(sibling_parent=sib, check_only=args.check)
+    drifts = sync_bundled_skills(sibling_parent=sib, check_only=args.check, pull_upstream=args.pull_legacy_siblings)
     if args.check and args.check_upstream:
         drifts.extend(check_upstream_drift(sibling_parent=sib))
     if drifts:

@@ -34,11 +34,13 @@ from foundry.craft.structure_and_math import audit_macro_structure_and_supplemen
 from foundry.integrations import discover_sibling_scripts, locate_active_manuscript_tex
 from foundry.ledger.store import FoundryLedger, ProjectPaused
 from foundry.progress import format_progress_report, render_progress_bar, resolve_ui_lang, save_ui_lang_preference
+from foundry.radar.synthesis import format_synthesis_report, run_multi_anchor_synthesis
 from foundry.tui import build_dashboard_snapshot, render_tui_frame
 
 
 HELP_TEXT_EN = """Commands (or ask directly in natural language):
   /progress [project_id]               Show completion %, Revision score curve, remaining steps & v0->vk version summary
+  /synthesize <topic> [--venue auto]   Explore research intersections, capability/mastery fit & venue sweet spots
   /history [project_id]                Show clean major version changelog (what changed & how verified)
   /lang en|zh                          Switch console language cleanly between pure English and pure Chinese
   /align [dir]                         Auto-discover workspace & write alignment contract (ALIGNMENT.md)
@@ -64,10 +66,11 @@ HELP_TEXT_EN = """Commands (or ask directly in natural language):
 
 HELP_TEXT_ZH = """可用命令 (也可直接输入自然语言对话):
   /progress [项目ID]                   查看投稿完成度 %、修订评分 曲线、距完稿待办与大版本摘要
+  /synthesize <方向> [--venue auto]    多锚点选题孵化、驾驭度评估（直接驾驭 vs 1-2周补学）与刊会甜点导航
   /history [项目ID]                    查看干净的 v0->v1->v2 大版本演进记录（改了什么、怎么验证的）
-  /lang en|zh                          一键切换纯英文 / 纯中文界面（严格单语隔离）
+  /lang en|zh                          一键切换纯英文 / 纯中文界面
   /align [目录]                        零死板自动探测环境与课题并写入安全对齐契约 (ALIGNMENT.md)
-  /top [1-5]                           在终端直接渲染 5 标签看板快照 (Overview / Trajectory / ARIS / Diff / Compute)
+  /top [1-5]                           在终端直接渲染 5 标签看板快照 (Progress / Versions / Reviews / Diff / Compute)
   /status [项目ID]                     查看后台进程存活状态 + 各项目主干晋升次数、预算消耗与 10 项门禁
   /backlog [项目ID]                    查看按研究价值(EV)排序的待办池 (含 HOLD 自愈重试与新实验任务)
   /loop [项目ID|all] [--cycles 20]     在前台运行全闭环自主迭代 (改稿/重画图/跑新实验 -> 换序盲审晋升或变差回退)
@@ -272,6 +275,40 @@ class FoundryConsoleSession:
             target = parts[1] if len(parts) > 1 else ""
             snap = build_dashboard_snapshot(self.ledger, self.home_dir, self.scratch_dir, lang=self.lang)
             return True, format_progress_report(snap, project_filter=target, lang=self.lang)
+        if line.startswith("/synthesize"):
+            parts = shlex.split(line)[1:]
+            p_s = argparse.ArgumentParser(prog="/synthesize", add_help=False)
+            p_s.add_argument("topic_words", nargs="*")
+            p_s.add_argument("--topic", default="")
+            p_s.add_argument("--venue", default="auto")
+            p_s.add_argument("--me", default="")
+            p_s.add_argument("--me-bib", default="")
+            p_s.add_argument("--me-dir", default="")
+            p_s.add_argument("--my-skills", default="")
+            p_s.add_argument("--scholar", action="append", default=[])
+            p_s.add_argument("--paper", action="append", default=[])
+            p_s.add_argument("--has-real-dataset", action="store_true")
+            p_s.add_argument("--no-gpu", action="store_true")
+            p_s.add_argument("--online", action="store_true")
+            try:
+                ns_s = p_s.parse_args(parts)
+                topic_q = ns_s.topic or " ".join(ns_s.topic_words)
+                rep_s = run_multi_anchor_synthesis(
+                    topic=topic_q,
+                    venue=ns_s.venue,
+                    me=ns_s.me,
+                    me_bib=Path(ns_s.me_bib).expanduser().resolve() if ns_s.me_bib else None,
+                    me_dir=Path(ns_s.me_dir).expanduser().resolve() if ns_s.me_dir else None,
+                    my_skills=ns_s.my_skills,
+                    scholars=list(ns_s.scholar or []),
+                    liked_papers=list(ns_s.paper or []),
+                    has_real_dataset=bool(ns_s.has_real_dataset),
+                    has_hpc_gpu=not bool(ns_s.no_gpu),
+                    online=bool(ns_s.online),
+                )
+                return True, format_synthesis_report(rep_s, lang=self.lang)
+            except (ValueError, FileNotFoundError, SystemExit) as exc:
+                return True, f"Usage: `/synthesize <topic> [--venue auto|JASA|ICML] [--me-bib file.bib] [--my-skills \"...\"] [--scholar \"Name\"]` ({exc})"
         if line.startswith("/align"):
             parts = shlex.split(line)
             t_dir = Path(parts[1]).resolve() if len(parts) > 1 else Path.cwd().resolve()
@@ -642,7 +679,7 @@ class FoundryConsoleSession:
             f"PI: {u}\nAssistant: {a[:500]}" for u, a in self.recent_turns[-4:]
         )
         prompt = (
-            "You are the built-in Chief-of-Staff inside `research-foundry` v1.0 terminal console.\n"
+            f"You are the built-in Chief-of-Staff inside `PaperArsenal` v{__version__} terminal console.\n"
             "Respond concisely in the user's language (plain, direct Chinese when asked in Chinese).\n"
             "Ground every answer strictly in FOUNDRY_PERSISTENT_STATE below so zero checklist items are ever forgotten.\n"
             "Never claim background research is running unless `Background daemon running: True` or a project is `ACTIVE_WORK`.\n"

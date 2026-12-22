@@ -1,130 +1,125 @@
 # PaperArsenal
 
-Revise a LaTeX paper, trace its claims to data, and see how it compares with recent work at your target venue.
+**Check your LaTeX paper against your data. Explore tractable research gaps. Review every revision.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
   <img alt="PaperArsenal" src="docs/assets/hero-light.svg" width="100%">
 </picture>
 
-[Chinese](README.zh-CN.md) · [Try the browser checker](https://chaoanli.com/PaperArsenal/#checker) · [Install](#install) · [CLI reference](docs/CLI_REFERENCE.md)
+[Chinese](README.zh-CN.md) · [Browser checker (no install)](https://chaoanli.com/PaperArsenal/#checker) · [10-second demo](#try-the-10-second-demo) · [Detection benchmark (`RESULTS.md`)](RESULTS.md) · [CLI reference](docs/CLI_REFERENCE.md)
 
-## What it does
+## A simulation was rerun. Did every table cell in `main.tex` update?
 
-[Research departments](docs/COMPANY_ARCHITECTURE.md) share scoped checks, verified handoffs, local evidence search and PI-approved improvements through the CLI and MCP.
+| Exhibit | Reported in `paper/main.tex` | Ground truth in `results/coverage.csv` | `arsenal check` verdict |
+| --- | ---: | ---: | --- |
+| Table 1, `OLS (scale-contaminated)` | `64.2%` | `0.5800` (`58.0%`, `290/500`) | **`CONTRADICTED`** (stale rerun cell, exit `2`) |
+| Table 1, `Huber` vs `Trimmed mean` | `95.2%` / `94.8%` | `0.9480` (`94.8%`) / `0.9520` (`95.2%`) | **`CONTRADICTED`** (swapped rows, exit `2`) |
+| Section 1 cross-reference | `Figure~\ref{fig:missing_diagnostics}` | missing `\label` | **`must_fix`** (broken reference `[AW903]`, exit `2`) |
 
-### Write & revise
+PaperArsenal is a local-first toolkit for quantitative researchers in **statistics, machine learning, econometrics, operations research, and uncertainty quantification**. Its Python CLI uses **zero third-party runtime dependencies**, never modifies your original manuscript files in place, and separates offline deterministic checks from optional multi-agent research workflows.
 
-Clarify notation and proof steps. Review edits side by side offline, apply approved changes and generate a point-by-point response to reviewers.
+## Choose how much of PaperArsenal to use
 
-### Verify evidence
+| Operating mode | LLM / API key required? | External network calls? | What it does |
+| --- | --- | --- | --- |
+| **1. Browser checker** ([chaoanli.com/PaperArsenal](https://chaoanli.com/PaperArsenal/#checker)) | No | **None** (`connect-src 'none'`) | Instant in-browser percentage rounding, missing `\ref` check, and venue-aware (`ML` vs `Stats/Math`) prose lint |
+| **2. Local CLI audit** (`arsenal check`) | No | **None** by default | Cell-coordinate CSV/JSON-to-LaTeX provenance, theorem non-vacuity, bibliography hygiene, figure/code leak checks, and offline HTML audit report (exits `2` on blockers) |
+| **3. Research synthesis & revision loop** (`arsenal synthesize`, `autopilot`, 6 skills) | Optional (`--online` / configured agent CLIs) | Opt-in only (OpenAlex/arXiv/NSF or configured providers) | Multi-anchor research gap synthesis, proximal-mastery & venue sweet-spot routing, side-by-side diff workbench, order-swapped blind duels, and Slurm job reconciliation |
 
-Trace a table entry to a CSV row or JSON value, including rounding. Record quotations and source locations with `arsenal lit`. Check structure, references, figures and code together with `arsenal check`.
+## Try the 10-second demo
 
-### Review & iterate
-
-`peer-anchor` builds a frozen cohort of recent papers from **your target venue**. Compare revisions against the same papers from journals such as JASA, AoS, Management Science and SIAM/ASA JUQ or conferences such as ICML, NeurIPS and ICLR. For proposals, use awards from the target NSF or NIH program.
-
-Your agent host runs blind reviews. **Peer win-share** is the fraction of peers your draft outranks, measured separately for scientific value and evidence credibility. Pairwise comparisons in both orders reveal which objections tipped the decision.
-
-For venues with a calibration model, `peer-anchor` also estimates P(Accept). The current [ICLR model](docs/DESIGN_PLAYBOOK_AND_REFERENCES.md) is illustrative. [P-Accept](https://github.com/mikutyan4/P-Accept) inspired the comparison method.
-
-### Release & observe
-
-Check reuse instructions with `arsenal submission check-reuse --project-dir .`. Export selected files and scan for identifying paths and secrets. Track reviews, diffs and Slurm jobs from a terminal or browser.
-
-## Bundled skills
-
-| Skill | What it does | When to use it |
-| --- | --- | --- |
-| [academic-writing](skills/academic-writing/SKILL.md) | Refines prose, notation and proof structure | Drafting a theorem or explaining an experiment |
-| [paper-workbench](skills/paper-workbench/SKILL.md) | Shows diffs and applies approved edits | Responding to reviewers |
-| [paper-rigor](skills/paper-rigor/SKILL.md) | Checks reported numbers against results and code | After rerunning an analysis |
-| [peer-anchor](skills/peer-anchor/SKILL.md) | Compares drafts against a fixed cohort | Assessing venue fit or measuring a revision |
-| [code-release](skills/code-release/SKILL.md) | Audits Python and R code and builds a leak-checked ZIP | Packaging a double-blind supplement |
-| [paper-arsenal](skills/paper-arsenal/SKILL.md) | Coordinates project setup, revisions and experiments | Managing a research workspace |
-
-## Install
-
-### CLI with pip
-
-Use a Python 3.10+ virtual environment with Git on your path.
+Install into a Python 3.10+ virtual environment and run the bundled robust-statistics Monte Carlo audit (no API keys, no LLM, and no edits to your working directory):
 
 ```sh
 python -m pip install git+https://github.com/ChaoanLi/PaperArsenal.git
+arsenal check --demo
+arsenal check --demo --demo-fixed
 ```
 
-The CLI works on its own. Add a plugin for the six agent skills.
+- `arsenal check --demo` audits [examples/simulation-demo](examples/simulation-demo/README.md) in disposable scratch space, flags the stale cell, swapped table rows, and broken figure reference, writes an offline **HTML Audit Report**, and exits with `2`.
+- `arsenal check --demo --demo-fixed` verifies the corrected counterpart and exits with `0`.
+- See [RESULTS.md](RESULTS.md) for the full planted-defect and negative-control verification matrix.
+
+## Multi-anchor research synthesis & venue routing (`arsenal synthesize`)
+
+Starting from any combination of your own prior papers/skills (`--me-bib`, `--my-skills`), collaborator portfolios (`--scholar`), favorite seed papers (`--paper`), or a broad topic (`--topic`), `arsenal synthesize` builds:
+
+1. **Chronological Chain-of-Ideas**: Orders resolved papers from foundational baseline to open methodological bottleneck (inspired by `CoI-Agent` and `SciMuse`), using OpenAlex 4-tier `Topics` when `--online` is enabled.
+2. **Proximal Mastery & Science-of-Science Fit**: Computes portfolio relatedness density ($\omega$), cross-cluster structural bridges, Swanson `A-B-C` literature-based discovery sketches, and a targeted 1-2 week ramp-up reading list (`DIRECT_MASTERY`, `STRETCH_LEARNABLE`, or `COAUTHOR_COMPLEMENT`).
+3. **Bibliometric Venue Sweet-Spot Router**: Ranks target journals and conferences (`JASA (T&M)`, `JASA (ACS)`, `AoS`, `Biometrika`, `Technometrics`, `SIAM/ASA JUQ`, `Management Science`, `Operations Research`, `AISTATS`, `ICML`, `NeurIPS`, `ACL`, `EJS`) across proof depth, real-data expectations, compute scale, and historical venue affinity.
+4. **Verified Working-Paper Seed Workspace (`--scaffold 1|2|3`)**: Materializes `protocol.md`, a JASA-standard `ACC_FORM.md` reproducibility checklist, a seeded pilot falsification script (`code/run_pilot.py`), row-bound `trace.json`, a venue-styled `paper/main.tex` (with real-only citations and explicit `[EVIDENCE NEEDED]` slots), and a 20-minute mastery `briefing.html` under private gitignored storage.
+
+```sh
+arsenal synthesize --topic "conformal prediction under covariate shift" \
+  --my-skills "empirical process, R, Python" --venue auto --scaffold 2
+```
+
+## SSH terminal & web observability
+
+When working over bare SSH on university Slurm clusters where opening remote HTML ports is inconvenient, `arsenal top` renders a zero-dependency 5-tab ANSI dashboard (`arsenal top --demo --once` previews immediately):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/arsenal-top-preview-dark.svg">
+  <img alt="arsenal top terminal dashboard preview" src="docs/assets/arsenal-top-preview.svg" width="100%">
+</picture>
+
+| Command | What you see |
+| --- | --- |
+| `arsenal top` | Live 5-tab terminal dashboard over SSH (`Progress`, `Versions`, `Review Critique`, `Manuscript Diff`, `Compute & Slurm`). |
+| `arsenal serve` | Token-protected local web dashboard bound strictly to `127.0.0.1` by default. |
+| `arsenal progress` | Checklist readiness, blockers, `v0 -> v1 -> v2` milestones, and venue-matched peer win-share. |
+| `arsenal chat` | Interactive conversational terminal console backed by persistent SQLite project checklists. |
+
+## Install agent skills (Claude Code, Codex & universal `skills` CLI)
+
+The Python CLI works standalone. Add the six bundled skills to your coding agent host if desired:
 
 ### Claude Code plugin
-
-Run inside Claude Code.
 
 ```text
 /plugin marketplace add ChaoanLi/PaperArsenal
 /plugin install paper-arsenal@paper-arsenal
 ```
 
-### Codex plugin
-
-From a checkout of this repository, use a Codex CLI that supports `codex plugin add`.
+### Codex plugin (from a local checkout)
 
 ```sh
 codex plugin marketplace add .
 codex plugin add paper-arsenal@paper-arsenal
-codex plugin list
 ```
 
-## Quickstart
-
-In a trusted project containing `paper/main.tex` or `main.tex`, run the local audit. No agent or cluster is needed.
+### Universal agent skills (`npx skills`)
 
 ```sh
-arsenal --version
-arsenal check
+npx skills add ChaoanLi/PaperArsenal
 ```
 
-1. Open the printed **HTML Diff** path. For `paper/main.tex`, it’s `.foundry/reports/workbench.html`. For `main.tex` at the root, look in the sibling `.foundry_<project>/reports/` directory.
-2. Check the inferred venue. The fallback is ICML. Override it with `arsenal check --venue JASA`. A completed audit exits with `0` on pass or `2` for blockers or failed checks.
-3. To track revisions, run `arsenal register --venue JASA` with your venue, then `arsenal progress`. Registration records a baseline snapshot and a SQLite ledger entry.
+| Bundled skill | What it does | When to use it |
+| --- | --- | --- |
+| [paper-rigor](skills/paper-rigor/SKILL.md) | Cell-coordinate CSV/JSON numerical provenance & empirical design checks | After rerunning simulations or regressions |
+| [academic-writing](skills/academic-writing/SKILL.md) | Refines mathematical prose, notation scoping, and proof organization | Clarifying dense proofs or introductions |
+| [paper-workbench](skills/paper-workbench/SKILL.md) | Offline side-by-side KaTeX diff viewer, context-hashed patching & response letters | Major revisions and R&R replies |
+| [peer-anchor](skills/peer-anchor/SKILL.md) | Freezes a target-venue peer cohort and measures blind pairwise win-share | Assessing venue fit and revision deltas |
+| [code-release](skills/code-release/SKILL.md) | Audits Python/R reproducibility and builds double-blind leak-checked archives | Pre-submission code & JASA ACC packaging |
+| [paper-arsenal](skills/paper-arsenal/SKILL.md) | Coordinates workspace alignment, multi-project revision loops, and Slurm budgets | Managing multi-stage research projects |
 
-## How the revision loop works
+## Audit & track your own manuscript
 
-```text
-arsenal register -> baseline + SQLite ledger
-                            |
-arsenal autopilot --continuous
-        |
-        v
-   select task -> executor prepares trial
-        ^                 |
-        |       +---------+----------+
-        |       |                    |
-        |   edit checks       experiment review
-        |   blind A/B, B/A    local CPU or Slurm
-        |       |                    |
-        +-- record keep, discard or deferral
+```sh
+arsenal check . --venue JASA
+arsenal register . --venue JASA
+arsenal progress
 ```
 
-- **Check the edit.** The loop checks theorem formulas and factual claims. By default, a hard style ratchet rejects edits that add questions or `Why...` headings to the introduction or increase the count of flagged clichés. Venue or peer rules can also block added inline math in the abstract.
-- **Run a blind duel.** The executor cannot judge its own edit. For long revisions, multi-scale review separates structural changes from individual passages. The trial must win every comparison in both orders.
-- **Run experiments.** Set agent-call and GPU-hour budgets. The loop tracks Slurm submissions and collects results. Recognized quota and infrastructure failures defer work without counting as failed research attempts.
-- **Inspect the history.** In a separate Git repository under `.foundry/`, the loop commits kept trials and rolls back discards. `results.tsv` logs both. Review the diff before applying changes to your source.
-
-For stage-by-stage checks from topic selection through release, use `arsenal run`.
-
-## Observability
-
-| Command | What you see |
-| --- | --- |
-| `arsenal top` | Live terminal dashboard over SSH with reviews, diffs and compute jobs. Use `--once` for one frame. |
-| `arsenal serve` | Token-protected web dashboard bound to `127.0.0.1` by default. |
-| `arsenal progress` | Checklist, blockers, revision milestones and any matching peer results. |
+- Reports write cleanly to `.foundry/reports/` inside your project (or `~/.foundry/reports/<project>` for Overleaf git-sync roots—never polluting parent directories).
+- In `arsenal autopilot --continuous`, candidate edits are tested in isolated Git worktrees under `.foundry/`, theorem formulas are cryptographically locked, and executors cannot judge their own trials (order-swapped `A/B` and `B/A` blind duels with distinct judge quorum; provider quota cooldowns defer cleanly without counting as research failures).
+- Advanced multi-department rules, hashed handoffs, local SQLite FTS5 search, and the `stdio` MCP server are documented in [docs/COMPANY_ARCHITECTURE.md](docs/COMPANY_ARCHITECTURE.md).
 
 ## Limits
 
-- Automated checks can miss proof errors, citation problems and identifying details.
-- Continuous mode can send text to providers, run code and submit jobs. Configure agent CLIs, permissions and budgets first.
-- The revision score is a heuristic. Peer win-share needs at least six usable peers. Neither predicts acceptance.
+- Automated checks reduce preventable errors but cannot guarantee mathematical truth, exhaustive literature coverage, or complete anonymization.
+- Continuous and `--online` modes can query public scholarly APIs, send prompts to configured model providers, or submit Slurm jobs; review permissions and budgets (`--max-agent-calls`, `--max-gpu-hours`) first.
+- Venue-fit indices, revision scores, and peer win-share (`>=6` peers required; inspired by [P-Accept](https://github.com/mikutyan4/P-Accept)) are decision aids and do not predict acceptance.
 
-[Agent setup](AGENT_GUIDE.md) · [Research workflow](handbook/SUPERVISOR_PLAYBOOK.md) · [Slurm](docs/HPC_DEPLOYMENT.md) · [Checks and tests](CAPABILITIES.md) · [Citation](CITATION.cff) · [MIT license](LICENSE)
+[Detection benchmark (`RESULTS.md`)](RESULTS.md) · [Agent setup](AGENT_GUIDE.md) · [Research playbook](handbook/SUPERVISOR_PLAYBOOK.md) · [Slurm guide](docs/HPC_DEPLOYMENT.md) · [Architecture](docs/COMPANY_ARCHITECTURE.md) · [Capabilities](CAPABILITIES.md) · [Citation](CITATION.cff) · [MIT license](LICENSE)

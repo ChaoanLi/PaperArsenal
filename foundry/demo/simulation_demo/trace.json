@@ -1,0 +1,92 @@
+{
+  "schema_version": "rigor.trace/2",
+  "numbers": [
+    {
+      "id": "tab1_ols_clean",
+      "path": "paper/main.tex",
+      "table_label": "tab:coverage",
+      "row": "OLS (clean Gaussian)",
+      "table_col": "Empirical Coverage",
+      "displayed": "94.4\\%",
+      "source": "results/coverage.csv",
+      "select": {"method": "OLS", "regime": "clean"},
+      "column": "coverage",
+      "transform": "percent",
+      "decimals": 1
+    },
+    {
+      "id": "tab1_ols_heavy",
+      "path": "paper/main.tex",
+      "table_label": "tab:coverage",
+      "row": "OLS (scale-contaminated)",
+      "table_col": "Empirical Coverage",
+      "displayed": "58.0\\%",
+      "source": "results/coverage.csv",
+      "select": {"method": "OLS", "regime": "heavy_tail"},
+      "column": "coverage",
+      "transform": "percent",
+      "decimals": 1
+    },
+    {
+      "id": "tab1_huber_clean",
+      "path": "paper/main.tex",
+      "table_label": "tab:coverage",
+      "row": "Huber M-estimator (clean)",
+      "table_col": "Empirical Coverage",
+      "displayed": "94.8\\%",
+      "source": "results/coverage.csv",
+      "select": {"method": "Huber", "regime": "clean"},
+      "column": "coverage",
+      "transform": "percent",
+      "decimals": 1
+    },
+    {
+      "id": "tab1_trimmed_clean",
+      "path": "paper/main.tex",
+      "table_label": "tab:coverage",
+      "row": "Trimmed mean (clean)",
+      "table_col": "Empirical Coverage",
+      "displayed": "95.2\\%",
+      "source": "results/coverage.csv",
+      "select": {"method": "TrimmedMean", "regime": "clean"},
+      "column": "coverage",
+      "transform": "percent",
+      "decimals": 1
+    },
+    {
+      "id": "tab1_huber_heavy",
+      "path": "paper/main.tex",
+      "table_label": "tab:coverage",
+      "row": "Huber M-estimator (scale-contaminated)",
+      "table_col": "Empirical Coverage",
+      "displayed": "95.4\\%",
+      "source": "results/coverage.csv",
+      "select": {"method": "Huber", "regime": "heavy_tail"},
+      "column": "coverage",
+      "transform": "percent",
+      "decimals": 1
+    },
+    {
+      "id": "prose_small_n_huber",
+      "path": "paper/main.tex",
+      "context": "ultra-small clean sample sizes",
+      "displayed": "88.8\\%",
+      "source": "results/coverage.csv",
+      "select": {"method": "Huber_MAD_n10", "regime": "clean_n10"},
+      "column": "coverage",
+      "transform": "percent",
+      "decimals": 1
+    },
+    {
+      "id": "prose_small_n_ols",
+      "path": "paper/main.tex",
+      "context": "ultra-small clean sample sizes",
+      "displayed": "95.2\\%",
+      "source": "results/coverage.csv",
+      "select": {"method": "OLS_t_n10", "regime": "clean_n10"},
+      "column": "coverage",
+      "transform": "percent",
+      "decimals": 1
+    }
+  ]
+}

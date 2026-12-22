@@ -1,0 +1,8 @@
+method,regime,coverage,n_rep
+OLS,clean,0.9440,500
+OLS,heavy_tail,0.5800,500
+Huber,clean,0.9480,500
+TrimmedMean,clean,0.9520,500
+Huber,heavy_tail,0.9540,500
+OLS_t_n10,clean_n10,0.9520,500
+Huber_MAD_n10,clean_n10,0.8880,500

@@ -35,7 +35,7 @@ def fetch_openalex_signal(topic: str, timeout: float = 8.0) -> dict[str, Any]:
         f"https://api.openalex.org/works?search={q}"
         "&filter=from_publication_date:2023-01-01&sort=cited_by_count:desc&per-page=5"
     )
-    req = urllib.request.Request(url, headers={"User-Agent": "research-foundry/0.1 (academic research tool)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "PaperArsenal/2.2 (academic research tool)"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -58,7 +58,7 @@ def fetch_nsf_funding_signal(keyword: str, timeout: float = 8.0) -> dict[str, An
     """Query NSF Awards REST API v1 for recent active grants signaling funding appetite."""
     q = urllib.parse.quote(keyword)
     url = f"https://api.nsf.gov/services/v1/awards.json?keyword={q}&printFields=id,title,fundsObligatedAmt,date"
-    req = urllib.request.Request(url, headers={"User-Agent": "research-foundry/0.2"})
+    req = urllib.request.Request(url, headers={"User-Agent": "PaperArsenal/2.2"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -87,7 +87,7 @@ def fetch_nih_funding_signal(keyword: str, timeout: float = 8.0) -> dict[str, An
     req = urllib.request.Request(
         "https://api.reporter.nih.gov/v2/projects/search",
         data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "research-foundry/0.2"},
+        headers={"Content-Type": "application/json", "User-Agent": "PaperArsenal/2.2"},
         method="POST",
     )
     try:
@@ -135,7 +135,7 @@ def fetch_recent_venue_exemplar_titles(venue: str, topic: str = "", limit: int =
     q_parts = [p.strip() for p in (venue, topic) if p.strip()]
     q = urllib.parse.quote(" ".join(q_parts))
     url = f"https://api.openalex.org/works?search={q}&filter=from_publication_date:2024-01-01&sort=cited_by_count:desc&per-page={int(limit)}"
-    req = urllib.request.Request(url, headers={"User-Agent": "research-foundry/0.6 (academic title benchmark)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "PaperArsenal/2.2 (academic title benchmark)"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))

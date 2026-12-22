@@ -1,9 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [2.2.0] - 2026-12-21
 
 ### Added
 
+- Multi-anchor research synthesis, proximal-mastery calibration, and 4-factor bibliometric venue routing (`arsenal synthesize` and `/synthesize`), supporting self/collaborator profiles, CAPTCHA-safe Google Scholar `.bib` / OpenAlex 4-tier `Topics`, chronological `Chain-of-Ideas` tracking, Science-of-Science relatedness density and Swanson `A-B-C` bridges, and private working-paper scaffolding (`protocol.md`, JASA `ACC_FORM.md`, seeded pilot simulation, row-bound `trace.json`, and 20-minute `briefing.html`).
+- Bundled 10-second miniature Monte Carlo demonstration (`arsenal check --demo` and `arsenal check --demo --demo-fixed`) plus the reproducible planted-defect benchmark in `RESULTS.md`.
+- Cell-coordinate LaTeX tabular provenance in `skills/paper-rigor/scripts/number_trace.py` (`table_label`, `row`, `table_col`, `context`, and automatic swapped-row detection) wired directly into `arsenal check` (`--manifest` and `--results` with automatic `trace.json` discovery).
+- Venue-profile toggle (`ML Conference` vs `Statistics / Math / OR`) and Open Graph metadata on the browser checker (`docs/index.html`).
 - Seven research departments now share executable rules, hashed handoffs and plain-language playback. Public scouting feeds quarantined proposals with paired regression tests and PI approval. Local evidence search and eight stdio MCP tools use only the standard library.
 
 - Persistent PI steering controls and task receipts are available through the CLI, console and dashboards. Pauses cover focused chat, and rejected guidance preserves prior settings.

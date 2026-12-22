@@ -334,7 +334,7 @@ def build_socratic_interview_questions(discovery: dict[str, Any]) -> list[dict[s
                 "Choose your preferred autonomy tier:\n"
                 "  (a) `advise` (Default, read-only audits, peer positioning & TUI/HTML reports — modifies zero drafts)\n"
                 "  (b) `copilot` (Drafts candidate revisions/figures in isolated `.arsenal` worktrees for review; asks before heavy compute)\n"
-                "  (c) `overnight` (Continuous `autoresearch` + `ARIS` loop within an agreed agent-call & GPU-hour budget; original files remain untouched)"
+                "  (c) `overnight` (Continuous `PaperArsenal` closed-loop revision & experiment cycle within an agreed agent-call & GPU-hour budget; original files remain untouched)"
             ),
             "question_zh": (
                 "你希望采用哪一档自动化程度？\n"

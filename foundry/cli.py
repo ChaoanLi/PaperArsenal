@@ -67,6 +67,12 @@ from foundry.lifecycle.engine import (
     retarget_manuscript,
     scaffold_four_view_project,
 )
+from foundry.demo import materialize_simulation_demo
+from foundry.radar.synthesis import (
+    format_synthesis_report,
+    run_multi_anchor_synthesis,
+    scaffold_seed_working_paper,
+)
 from foundry.ratchet.monitor import ORDERED_LAYERS, FoundryRatchetMonitor
 from foundry.submission.compliance import audit_submission_compliance, plan_legal_page_squeeze
 from foundry.config import ClusterProfile, load_cluster_profile
@@ -221,7 +227,7 @@ def build_parser() -> argparse.ArgumentParser:
     prog_name = invoked if invoked in {"arsenal", "paper-arsenal", "foundry"} else "arsenal"
     parser = argparse.ArgumentParser(
         prog=prog_name,
-        description="PaperArsenal (ARSENAL): Autonomous Research, Scientific Evidence, Narrative & Audit Loop across Windows, macOS, Linux, and Slurm HPC.",
+        description="PaperArsenal: Audit LaTeX papers against CSV/JSON results, explore mastery-calibrated research directions, review revisions side by side, and prepare reproducible research code.",
     )
     parser.add_argument("--version", action="version", version=f"PaperArsenal {__version__}")
     parser.add_argument("--profile", default="hpc-lustre-enroot", help="Cluster profile name or path to cluster.toml")
@@ -231,9 +237,63 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
 
     sub = parser.add_subparsers(dest="cmd", required=False)
-    add_company_commands(sub)
 
-    # 0. Flagship Socratic Onboarding & SSH/Terminal Observability (v2.1 PaperArsenal)
+    # 0. Front-Door Deterministic Audit, Multi-Anchor Research Synthesis & SSH Observability
+    p_chk = sub.add_parser("check", help="Audit a LaTeX project offline (no LLM) against CSV/JSON results, references, math & code")
+    p_chk.add_argument("project_dir", nargs="?", default=".", help="Project folder to inspect (defaults to current directory `.`)")
+    p_chk.add_argument("--demo", action="store_true", help="Run a 10-second offline audit on the bundled miniature simulation paper (needs no API key)")
+    p_chk.add_argument("--demo-fixed", action="store_true", help="Run the bundled simulation demo in its corrected zero-blocker state")
+    p_chk.add_argument("--manifest", default="", help="Optional trace.json manifest for row-bound CSV/JSON numerical verification")
+    p_chk.add_argument("--results", nargs="*", default=None, help="Optional CSV/JSON files or directories for numerical discovery scan")
+    p_chk.add_argument("--venue", default="auto", help="Target journal/conference (defaults to `auto` inference from LaTeX macros/styles)")
+    p_chk.add_argument("--strict-submission", action="store_true", help="Enforce final submission gates including mandatory AI-usage disclosure")
+    p_chk.add_argument("--design", default="auto", choices=["auto", "theoretical", "observational", "rct", "did", "iv", "rdd"])
+    p_chk.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Scorecard output language (`en` or `zh`)")
+    p_chk.add_argument("--json", action="store_true", help="Emit full machine-readable JSON report instead of human scorecard")
+
+    p_syn = sub.add_parser("synthesize", help="Explore research gaps, capability/mastery fit & venue sweet spots from scholars, liked papers or topics")
+    p_syn.add_argument("--topic", default="", help="Research direction or broad topic (optional when scholars or papers are given)")
+    p_syn.add_argument("--venue", default="auto", help="Target journal/conference, comma-separated candidates, or `auto` sweet-spot router")
+    p_syn.add_argument("--me", default="", help="Your name, ORCID, OpenAlex ID, Google Scholar URL, `.bib` path, or paper folder")
+    p_syn.add_argument("--me-bib", default="", help="Path to your exported Google Scholar / Zotero `.bib` file")
+    p_syn.add_argument("--me-dir", default="", help="Local directory of your prior `.tex`/`.bib`/notes")
+    p_syn.add_argument("--my-skills", default="", help="Comma-separated methods/tools you already own (e.g. 'empirical process, conformal, R')")
+    p_syn.add_argument("--scholar", action="append", default=[], help="Advisor or collaborator (`Name`, `advisor:Name`, `ORCID`, `.bib`, or folder; repeatable)")
+    p_syn.add_argument("--paper", action="append", default=[], help="Liked/seed paper (`arXiv ID/URL`, `DOI`, local `.tex`/`.bib`, or title; repeatable)")
+    p_syn.add_argument("--has-real-dataset", action="store_true", help="Indicate access to a substantive non-toy domain dataset")
+    p_syn.add_argument("--no-gpu", action="store_true", help="Constrain venue & blueprint routing to CPU-only workflows")
+    p_syn.add_argument("--online", action="store_true", help="Fetch live OpenAlex 4-tier Topics, arXiv abstracts, and NSF award signals")
+    p_syn.add_argument("--scaffold", type=int, choices=[0, 1, 2, 3], default=0, help="Materialize working-paper seed workspace (`protocol.md`, `ACC_FORM.md`, pilot sim, `trace.json`, `main.tex` & `briefing.html`) for Option 1/2/3")
+    p_syn.add_argument("--out-dir", default="", help="Output directory for `--scaffold` (defaults to unique private `.arsenal/private/synthesis/<slug>-<hash8>`)")
+    p_syn.add_argument("--overwrite", action="store_true", help="Explicitly allow `--scaffold` to overwrite an existing non-git directory")
+    p_syn.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Report language (`en` or `zh`)")
+    p_syn.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    p_top = sub.add_parser("top", help="Launch zero-dependency 5-tab full-screen Terminal TUI dashboard (`results.tsv` sparklines, review critiques & live diffs over SSH)")
+    p_top.add_argument("--once", action="store_true", help="Render a single terminal dashboard frame and exit (ideal for pipes, tmux captures, or CI)")
+    p_top.add_argument("--tab", type=int, default=1, choices=[1, 2, 3, 4, 5], help="Initial tab (1=Progress, 2=Versions, 3=Review Critique, 4=Manuscript Diff, 5=Compute)")
+    p_top.add_argument("--refresh-sec", type=float, default=2.0, help="Refresh interval in seconds in interactive TTY mode")
+    p_top.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
+    p_top.add_argument("--ascii", action="store_true", help="Use pure ASCII borders and sparklines")
+    p_top.add_argument("--demo", action="store_true", help="Render the built-in 4-project demonstration fixture (try immediately before registering)")
+    p_top.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`; press [l] inside TUI to toggle)")
+
+    p_align = sub.add_parser("align", help="Discover a workspace or write an alignment contract (`ALIGNMENT.md`)")
+    p_align.add_argument("--dir", default=".", help="Workspace or project directory to inspect and align")
+    p_align.add_argument("--discover", action="store_true", help="Emit read-only environment & project discovery report + 5 pre-filled Socratic questions")
+    p_align.add_argument("--defaults", action="store_true", help="Write safe `advise`-tier alignment contract immediately using inferred defaults")
+    p_align.add_argument("--answers-json", default="", help="Inline JSON string or path to JSON file with Socratic interview answers")
+    p_align.add_argument("--no-register", action="store_true", help="Write ALIGNMENT.md without registering discovered projects into SQLite ledger")
+    p_align.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    p_reg = sub.add_parser("register", help="Onboard an existing project with a v0 snapshot and a filtered tree digest")
+    p_reg.add_argument("project_dir", nargs="?", default=".", help="Path to existing research project workspace (defaults to `.`)")
+    p_reg.add_argument("--venue", default="auto", help="Target journal or conference (`auto` infers from .tex, or e.g. JASA, ICML, ACL, Management Science)")
+    p_reg.add_argument("--id", "--project-id", dest="id", default="", help="Optional project slug ID")
+    p_reg.add_argument("--title", default="", help="Optional human-readable project title")
+    p_reg.add_argument("--scope", default="full", choices=["full", "layout_only"], help="Use layout_only for read-only layout/math-diet monitoring")
+    p_reg.add_argument("--design", default="auto", help="Empirical design profile (auto, theoretical, observational, rct, did, iv, rdd)")
+
     p_prog = sub.add_parser("progress", help="Show checklist readiness (0-100%%), revision scores, peer results and blockers")
     p_prog.add_argument("project_id", nargs="?", default="", help="Optional project ID filter (defaults to all registered projects)")
     p_prog.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
@@ -245,23 +305,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_hist.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`)")
     p_hist.add_argument("--ascii", action="store_true", help="Use pure ASCII progress bars and arrows")
     p_hist.add_argument("--json", action="store_true", help="Emit JSON output")
-
-    p_align = sub.add_parser("align", help="Discover a workspace or write an alignment contract (`ALIGNMENT.md`)")
-    p_align.add_argument("--dir", default=".", help="Workspace or project directory to inspect and align")
-    p_align.add_argument("--discover", action="store_true", help="Emit read-only environment & project discovery report + 5 pre-filled Socratic questions")
-    p_align.add_argument("--defaults", action="store_true", help="Write safe `advise`-tier alignment contract immediately using inferred defaults")
-    p_align.add_argument("--answers-json", default="", help="Inline JSON string or path to JSON file with Socratic interview answers")
-    p_align.add_argument("--no-register", action="store_true", help="Write ALIGNMENT.md without registering discovered projects into SQLite ledger")
-    p_align.add_argument("--json", action="store_true", help="Emit JSON output")
-
-    p_top = sub.add_parser("top", help="Launch zero-dependency 5-tab full-screen Terminal TUI dashboard (`results.tsv` sparklines, ARIS reviews & live diffs over SSH)")
-    p_top.add_argument("--once", action="store_true", help="Render a single terminal dashboard frame and exit (ideal for pipes, tmux captures, or CI)")
-    p_top.add_argument("--tab", type=int, default=1, choices=[1, 2, 3, 4, 5], help="Initial tab (1=Overview, 2=Trajectory, 3=ARIS Reviews, 4=Live Diff, 5=Compute)")
-    p_top.add_argument("--refresh-sec", type=float, default=2.0, help="Refresh interval in seconds in interactive TTY mode")
-    p_top.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
-    p_top.add_argument("--ascii", action="store_true", help="Use pure ASCII borders and sparklines")
-    p_top.add_argument("--demo", action="store_true", help="Render the built-in 4-project demonstration fixture (try immediately before registering)")
-    p_top.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="UI language (`en` or `zh`; press [l] inside TUI to toggle)")
 
     p_watch = sub.add_parser("watch", help="Stream scrollback/tmux-safe progress updates across all registered projects")
     p_watch.add_argument("--once", action="store_true", help="Emit one streaming status snapshot and exit")
@@ -276,26 +319,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--open-browser", action="store_true", help="Open local desktop browser automatically when not inside an SSH session")
     p_serve.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Initial web UI language (`en` or `zh`)")
 
-    p_chk = sub.add_parser("check", help="Audit a project and write JSON, Markdown and HTML reports")
-    p_chk.add_argument("project_dir", nargs="?", default=".", help="Project folder to inspect (defaults to current directory `.`)")
-    p_chk.add_argument("--venue", default="auto", help="Target journal/conference (defaults to `auto` inference from LaTeX macros/styles)")
-    p_chk.add_argument("--strict-submission", action="store_true", help="Enforce final submission gates including mandatory AI-usage disclosure")
-    p_chk.add_argument("--design", default="auto", choices=["auto", "theoretical", "observational", "rct", "did", "iv", "rdd"])
-    p_chk.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Scorecard output language (`en` or `zh`)")
-    p_chk.add_argument("--json", action="store_true", help="Emit full machine-readable JSON report instead of human scorecard")
-
     # 0b. Interactive Conversational Terminal Console & Multi-Project Autopilot (v1.0+)
-    p_chat = sub.add_parser("chat", help="Launch interactive terminal console (default when running bare `arsenal` in a TTY)")
+    p_chat = sub.add_parser("chat", help="Launch interactive conversational PI terminal console")
     p_chat.add_argument("--lead", default="", choices=["", "opus", "astra", "carbon"], help="Preferred lead conversational model")
     p_chat.add_argument("--lang", dest="sub_lang", default="", choices=["", "en", "zh"], help="Console language (`en` or `zh`)")
-
-    p_reg = sub.add_parser("register", help="Onboard an existing project with a v0 snapshot and a filtered tree digest")
-    p_reg.add_argument("project_dir", nargs="?", default=".", help="Path to existing research project workspace (defaults to `.`)")
-    p_reg.add_argument("--venue", default="auto", help="Target journal or conference (`auto` infers from .tex, or e.g. JASA, ICML, ACL, Management Science)")
-    p_reg.add_argument("--id", "--project-id", dest="id", default="", help="Optional project slug ID")
-    p_reg.add_argument("--title", default="", help="Optional human-readable project title")
-    p_reg.add_argument("--scope", default="full", choices=["full", "layout_only"], help="Use layout_only for read-only layout/math-diet monitoring")
-    p_reg.add_argument("--design", default="auto", help="Empirical design profile (auto, theoretical, observational, rct, did, iv, rdd)")
 
     p_auto = sub.add_parser("autopilot", help="Run closed-loop autonomous multi-project research team (edit, redraw, experiment, blind A/B promote/rollback)")
     p_auto.add_argument("--project", default="", help="Optional single project_id filter (defaults to all registered projects)")
@@ -750,7 +777,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_sl.add_argument("--container-sqfs", default="")
     p_sl.add_argument("--out-script", default="")
 
+    # 11. Advanced Research-Company Rules, Scoped Departments, FTS5 Search & MCP Server
+    add_company_commands(sub)
+
     return parser
+
+
+def _print_getting_started(lang: str = "en") -> None:
+    if lang == "zh":
+        print(
+            f"PaperArsenal v{__version__} · 定量论文核验、防走样修订与多锚点选题孵化套件\n\n"
+            "三步快速上手（前两项纯本地零联网、无需配置任何大模型密钥）：\n"
+            "  1. 10秒体验内置论文查错 : arsenal check --demo\n"
+            "  2. 检查你当前的论文目录 : arsenal check . --venue JASA\n"
+            "  3. 选题孵化与驾驭度评估 : arsenal synthesize --topic \"conformal prediction\" --venue auto\n"
+            "  4. SSH 5标签终端看板    : arsenal top --demo --once\n"
+            "  5. 交互式科研总控对话台 : arsenal chat --lang zh\n\n"
+            "查看全部子命令说明请运行  : arsenal --help"
+        )
+    else:
+        print(
+            f"PaperArsenal v{__version__} · LaTeX Data Verification, Revision Workbench & Research Synthesis\n\n"
+            "Quickstart (Steps 1-2 run 100% offline with zero LLM or network calls):\n"
+            "  1. Try the 10-second demo audit : arsenal check --demo\n"
+            "  2. Audit your own paper folder  : arsenal check . --venue JASA\n"
+            "  3. Explore topics & venue fit   : arsenal synthesize --topic \"conformal prediction\" --venue auto\n"
+            "  4. Preview SSH terminal TUI     : arsenal top --demo --once\n"
+            "  5. Launch interactive console   : arsenal chat\n\n"
+            "Run `arsenal --help` for the full command reference."
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -764,16 +819,7 @@ def main(argv: list[str] | None = None) -> int:
     ui_lang = resolve_ui_lang(getattr(args, "sub_lang", "") or getattr(args, "lang", ""), home_dir=home)
 
     if args.cmd is None:
-        is_interactive_tty = (
-            argv is None
-            and sys.stdin.isatty()
-            and sys.stdout.isatty()
-            and not os.environ.get("CI")
-        )
-        if is_interactive_tty:
-            ledger = _open_default_ledger(home, scratch)
-            return run_interactive_console(ledger, home_dir=home, scratch_dir=scratch, lang=ui_lang)
-        parser.print_help()
+        _print_getting_started(ui_lang)
         return 0
 
     if args.cmd == "chat":
@@ -863,9 +909,64 @@ def main(argv: list[str] | None = None) -> int:
             lang=ui_lang,
         )
 
+    if args.cmd == "synthesize":
+        rep_s = run_multi_anchor_synthesis(
+            topic=args.topic,
+            venue=args.venue,
+            me=args.me,
+            me_bib=Path(args.me_bib).expanduser().resolve() if args.me_bib else None,
+            me_dir=Path(args.me_dir).expanduser().resolve() if args.me_dir else None,
+            my_skills=args.my_skills,
+            scholars=list(args.scholar or []),
+            liked_papers=list(args.paper or []),
+            has_real_dataset=bool(args.has_real_dataset),
+            has_hpc_gpu=not bool(args.no_gpu),
+            online=bool(args.online),
+        )
+        if args.scaffold > 0:
+            import re as _re
+            import time as _time
+
+            raw_topic = rep_s["topic_resolved"]
+            slug = _re.sub(r"[^A-Za-z0-9._-]+", "-", raw_topic).strip("-").lower()[:32] or "topic"
+            digest8 = hashlib.sha256(f"{raw_topic}:{args.scaffold}:{int(_time.time() * 1000)}".encode("utf-8")).hexdigest()[:8]
+            default_priv = home / ".arsenal" / "private" / "synthesis" / f"{slug}-opt{args.scaffold}-{digest8}"
+            out_target = Path(args.out_dir).expanduser() if args.out_dir else default_priv
+            rep_s["scaffold"] = scaffold_seed_working_paper(
+                rep_s,
+                option_id=args.scaffold,
+                out_dir=out_target,
+                run_pilot_now=True,
+                overwrite=bool(args.overwrite),
+            )
+        if args.json:
+            _print_out(rep_s, as_json=True)
+        else:
+            print(format_synthesis_report(rep_s, lang=ui_lang))
+            if rep_s.get("scaffold"):
+                sc = rep_s["scaffold"]
+                if ui_lang == "zh":
+                    print(f"\n[已生成私密 85 分起点工作区]: {sc['scaffold_dir']}")
+                    print(f"  - 主稿与表格溯源: {sc['files_created']['main_tex']}  |  {sc['files_created']['trace_manifest']}")
+                    print(f"  - JASA 复现清单 : {sc['files_created']['acc_form_md']}")
+                    print(f"  - 20分钟吃透包  : {sc['files_created']['briefing_html']}")
+                    print(f"  - 合作敲门备忘  : {sc['files_created']['collaborator_note_md']}")
+                else:
+                    print(f"\n[Materialized private seed workspace]: {sc['scaffold_dir']}")
+                    print(f"  - Manuscript & trace : {sc['files_created']['main_tex']}  |  {sc['files_created']['trace_manifest']}")
+                    print(f"  - JASA ACC checklist : {sc['files_created']['acc_form_md']}")
+                    print(f"  - 20-min mastery pack: {sc['files_created']['briefing_html']}")
+                    print(f"  - Co-author note     : {sc['files_created']['collaborator_note_md']}")
+        return 0
+
     if args.cmd == "check":
-        p_dir = Path(args.project_dir).resolve()
-        resolved_venue = infer_venue_for_dir(p_dir, fallback="ICML") if args.venue.lower() == "auto" else args.venue
+        if args.demo or args.demo_fixed:
+            demo_parent = scratch / "foundry" / "demos"
+            p_dir = materialize_simulation_demo(demo_parent, fixed=bool(args.demo_fixed))
+            resolved_venue = "JASA" if args.venue.lower() == "auto" else args.venue
+        else:
+            p_dir = Path(args.project_dir).resolve()
+            resolved_venue = infer_venue_for_dir(p_dir, fallback="ICML") if args.venue.lower() == "auto" else args.venue
         rep_c = run_harmonized_cross_repo_check(
             project_dir=p_dir,
             venue=resolved_venue,
@@ -873,6 +974,8 @@ def main(argv: list[str] | None = None) -> int:
             design=args.design,
             ai_assisted=args.strict_submission,
             global_litdb_path=home / ".foundry" / "state" / "litdb.sqlite",
+            manifest_path=Path(args.manifest).expanduser().resolve() if args.manifest else None,
+            results_paths=[Path(rp).expanduser().resolve() for rp in args.results] if args.results else None,
         )
         if args.json:
             _print_out(rep_c, as_json=True)
@@ -918,7 +1021,7 @@ def main(argv: list[str] | None = None) -> int:
                 except (OSError, json.JSONDecodeError):
                     pass
             if reports.get("workbench_html"):
-                print(f"  {'双栏对照台 ' if is_zh else 'HTML Diff   '}: {reports['workbench_html']}")
+                print(f"  {'HTML核查报告' if is_zh else 'HTML Report '}: {reports['workbench_html']}")
             if reports.get("checkpoint_md"):
                 print(f"  {'汇总报告   ' if is_zh else 'Summary MD  '}: {reports['checkpoint_md']}")
             if is_zh:
@@ -1498,7 +1601,7 @@ def main(argv: list[str] | None = None) -> int:
         paper_d = p_dir / "paper" if (p_dir / "paper").is_dir() else p_dir
         db_p = p_dir / ".foundry" / "ratchet.sqlite"
         if db_p.is_relative_to(paper_d):
-            db_p = p_dir.parent / ".foundry_ratchet" / f"{p_dir.name}_ratchet.sqlite"
+            db_p = home / ".foundry" / "ratchet" / f"{p_dir.name}_ratchet.sqlite"
         mon = FoundryRatchetMonitor(db_p, paper_d)
         peer_fp_opt = discover_or_build_project_peer_fingerprint(p_dir, args.venue)
         if args.mode == "adopt":

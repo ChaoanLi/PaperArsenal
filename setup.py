@@ -35,12 +35,13 @@ class BundledSkillsBuildPy(build_py):
             newline="\n",
         )
         manifest = src_skills / "bundle_manifest.json"
-        if manifest.is_file():
-            shutil.copy2(manifest, dst_bundled / "bundle_manifest.json")
+        if not manifest.is_file():
+            raise FileNotFoundError(f"Missing required skill bundle manifest: {manifest}")
+        shutil.copy2(manifest, dst_bundled / "bundle_manifest.json")
         for skill_name in ALL_SIX_SKILLS:
             s_dir = src_skills / skill_name
             if not s_dir.is_dir():
-                continue
+                raise FileNotFoundError(f"Missing required bundled skill directory: {s_dir}")
             for fp in sorted(s_dir.rglob("*")):
                 if not fp.is_file():
                     continue

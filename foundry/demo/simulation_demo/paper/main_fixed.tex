@@ -1,0 +1,73 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath,amssymb,amsthm,booktabs,natbib,hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{assumption}{Assumption}
+
+\title{Finite-Sample Interval Calibration Under Heavy-Tail Contamination}
+\author{Anonymous Authors}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Classical least-squares confidence intervals lose coverage rapidly under heavy-tail contamination.
+This degradation occurs because extreme outliers distort finite-sample pivot scaling when nominal clean variance is plugged in.
+We evaluate influence-bounded Huber M-estimation intervals with median-absolute-deviation studentization.
+Across 500 Monte Carlo replications under heavy-tail contamination, empirical 95\% coverage rises from 58.0\% to 95.4\%.
+\end{abstract}
+
+\section{Introduction}
+Classical location intervals rely on light-tailed moment assumptions \citep{huber1964robust}.
+We evaluate influence-bounded Huber M-estimation intervals with median-absolute-deviation studentization:
+\begin{itemize}
+  \item Finite-sample score sensitivity analysis under contamination (Theorem~\ref{thm:main}).
+  \item Empirical comparison across 500 seeded replications (Table~\ref{tab:coverage} and Figure~\ref{fig:1}).
+\end{itemize}
+
+\section{Theory and Simulation Results}
+\begin{assumption}[Bounded Influence Score]\label{assump:psi}
+The clipped score $\psi_c(u) = \max\{-c, \min(c, u)\}$ uses tuning constant $c = 1.345$ with sample size $n = 100$.
+\end{assumption}
+
+\begin{theorem}[Bounded Influence Sensitivity]\label{thm:main}
+Under Assumption~\ref{assump:psi} with $n = 100$ and $c = 1.345$, a single arbitrary outlier changes the studentized score sum by at most $2 c / \sqrt{n} = 0.269 < 1$.
+\end{theorem}
+\begin{proof}
+Under Assumption~\ref{assump:psi}, $|\psi_c(u) - \psi_c(u')| \le 2c = 2.69$, so dividing by $\sqrt{n} = 10$ gives $0.269$.
+\end{proof}
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox{0.82\linewidth}{\centering\small
+Unclipped score $\psi(u)=u$ (unbounded outlier leverage) $\longrightarrow$ Huber score $\psi_c(u)=\max\{-c,\min(c,u)\}$ (bounded $\pm 1.345$ influence)}}
+\caption{Failure contrast and influence-clipping mechanism stabilizing heavy-tail pivot variance.}
+\label{fig:1}
+\end{figure}
+
+As shown in Figure~\ref{fig:1} and Table~\ref{tab:coverage}, influence clipping stabilizes coverage under 12\% scale-7 Gaussian contamination.
+At ultra-small clean sample sizes ($n = 10$), asymptotic MAD-studentized Huber coverage drops to 88.8\% whereas exact parametric Student-$t$ OLS intervals maintain 95.2\% coverage.
+
+\begin{table}[t]
+\centering
+\caption{Empirical 95\% interval coverage across 500 seeded replications ($n = 100$, 12\% scale-7 Gaussian contamination).}
+\label{tab:coverage}
+\begin{tabular}{lc}
+\toprule
+Estimator and Regime & Empirical Coverage \\
+\midrule
+OLS (clean Gaussian) & 94.4\% \\
+OLS (scale-contaminated) & 58.0\% \\
+Huber M-estimator (clean) & 94.8\% \\
+Trimmed mean (clean) & 95.2\% \\
+Huber M-estimator (scale-contaminated) & \textbf{95.4\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion and Limitations}
+We evaluate influence-bounded Huber M-estimation intervals with median-absolute-deviation studentization.
+When $n < 15$ without outliers, classical parametric intervals remain more efficient.
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}
