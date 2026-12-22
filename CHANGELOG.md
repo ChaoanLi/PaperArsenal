@@ -4,6 +4,8 @@
 
 ### Added
 
+- Seven research departments now share executable rules, hashed handoffs and plain-language playback. Public scouting feeds quarantined proposals with paired regression tests and PI approval. Local evidence search and eight stdio MCP tools use only the standard library.
+
 - Persistent PI steering controls and task receipts are available through the CLI, console and dashboards. Pauses cover focused chat, and rejected guidance preserves prior settings.
 - Projects share vendor cooldowns and record invocation usage in SQLite while retaining separate budgets. Auth and configuration blocks expire after 30 minutes by default or clear with `arsenal steer --reset-vendor`. Quota cooldowns keep their own expiry.
 - Blind review requires distinct valid judges for each review unit. Missing quorum defers the trial without charging scientific attempts or increasing the no-improvement streak.

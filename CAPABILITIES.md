@@ -44,3 +44,9 @@ Use this index to find a function and a related test. The [registry test](tests/
 | P-37 | Scaffold a Lean project from LaTeX statements | `foundry.formal.lean_bridge` | `scaffold_lean4_blueprint_from_latex` | `tests.test_paper_arsenal_flagship::test_lean4_scaffold_git_overleaf_workflow_and_tui_svg_parity` |
 | P-38 | Inspect Git and Overleaf project hygiene | `foundry.submission.git_workflow` | `audit_git_and_overleaf_hygiene` | `tests.test_paper_arsenal_flagship::test_lean4_scaffold_git_overleaf_workflow_and_tui_svg_parity` |
 | P-39 | Compute checklist progress, revision scores and milestone history | `foundry.progress` | `compute_project_progress_and_history` | `tests.test_paper_arsenal_flagship::test_progress_p_accept_milestones_and_strict_lang_isolation` |
+| P-40 | Resolve executable rules by scope | `foundry.company.rules` | `resolve_applicable_rules` | `tests.test_company_architecture::test_registry_and_scoping` |
+| P-41 | Verify artifact handoffs and playback | `foundry.company.departments` | `verify_department_handoff` | `tests.test_company_architecture::test_playback_and_handoff` |
+| P-42 | Quarantine public signals | `foundry.company.rd_scout` | `scout_external_signals` | `tests.test_company_architecture::test_quarantined_agent_reach` |
+| P-43 | Evaluate and promote proposed rules | `foundry.company.rd_scout` | `evaluate_improvement_rfc` | `tests.test_company_architecture::test_rfc_lifecycle` |
+| P-44 | Search indexed sources with locators | `foundry.scholar.fts_search` | `KnowledgeSearchIndex` | `tests.test_company_architecture::test_knowledge_index` |
+| P-45 | Serve project tools over stdio | `foundry.mcp_server` | `serve_stdio` | `tests.test_company_architecture::test_mcp_stdio` |

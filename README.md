@@ -11,6 +11,8 @@ Revise a LaTeX paper, trace its claims to data, and see how it compares with rec
 
 ## What it does
 
+[Research departments](docs/COMPANY_ARCHITECTURE.md) share scoped checks, verified handoffs, local evidence search and PI-approved improvements through the CLI and MCP.
+
 ### Write & revise
 
 Clarify notation and proof steps. Review edits side by side offline, apply approved changes and generate a point-by-point response to reviewers.
