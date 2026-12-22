@@ -222,6 +222,9 @@ def create_department_work_order(
         if isinstance(input_artifacts, dict) and inputs[path] != input_artifacts[name]:
             raise ValueError(f"Stale input: {path}")
     outputs = [relative(p) for p in deliverable_paths or []]
+    for out_p in outputs:
+        if not matches(out_p, dept.allowed_write_globs) or matches(out_p, dept.forbidden_write_globs):
+            raise ValueError(f"Forbidden deliverable path for {department}: {out_p}")
     files = sorted({relative(p) for p in touched_files or outputs or inputs} | set(outputs))
     if department == "independent_audit":
         # Reviewers write reports. The artifacts under review determine which contracts apply.

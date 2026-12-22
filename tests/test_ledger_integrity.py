@@ -1244,7 +1244,7 @@ def test_g7_02_controller_waits_and_continues_after_config_block(cluster, tmp_pa
             waits.append(summary)
 
     monkeypatch.setattr("foundry.autopilot.engine.execute_single_closed_loop_step", advance)
-    monkeypatch.setattr(time, "sleep", _record_wait)
+    monkeypatch.setattr("foundry.autopilot.engine._controller_poll_sleep", _record_wait)
     result = run_continuous_autonomous_team(
         c.db, tmp_path, tmp_path, budget=ClosedLoopBudget(max_cycles=3, poll_interval_sec=0.05),
     )

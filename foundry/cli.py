@@ -1,4 +1,4 @@
-"""Unified command-line interface & interactive PI console for `PaperArsenal` (`arsenal` / `foundry` v2.1.0)."""
+"""Unified command-line interface & interactive PI console for `PaperArsenal` (`arsenal` v2.2)."""
 
 from __future__ import annotations
 
@@ -326,7 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_auto = sub.add_parser("autopilot", help="Run closed-loop autonomous multi-project research team (edit, redraw, experiment, blind A/B promote/rollback)")
     p_auto.add_argument("--project", default="", help="Optional single project_id filter (defaults to all registered projects)")
-    p_auto.add_argument("--continuous", action="store_true", help="Enable v1.1 closed-loop evolving incumbent -> trial -> blind judge promotion/rollback team")
+    p_auto.add_argument("--continuous", action="store_true", help="Enable closed-loop evolving incumbent -> trial -> blind judge promotion/rollback team")
     p_auto.add_argument("--max-cycles", type=int, default=50, help="Maximum multi-project autonomous cycles (default: 50 in --continuous, 1 in static scan)")
     p_auto.add_argument("--interval-sec", type=float, default=45.0, help="Poll interval in seconds while waiting on Slurm jobs")
     p_auto.add_argument("--max-agent-calls", type=int, default=300, help="Per-project LLM call budget cap")
@@ -923,7 +923,7 @@ def main(argv: list[str] | None = None) -> int:
             has_hpc_gpu=not bool(args.no_gpu),
             online=bool(args.online),
         )
-        if args.scaffold > 0:
+        if args.scaffold > 0 and rep_s.get("status") != "ABSTAIN_UNRECOGNIZED_TOPIC":
             import re as _re
             import time as _time
 
@@ -938,6 +938,7 @@ def main(argv: list[str] | None = None) -> int:
                 out_dir=out_target,
                 run_pilot_now=True,
                 overwrite=bool(args.overwrite),
+                lang=ui_lang,
             )
         if args.json:
             _print_out(rep_s, as_json=True)
@@ -1266,7 +1267,7 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(3.0)
             req = urllib.request.Request(
                 f"https://arxiv.org/e-print/{clean_aid}",
-                headers={"User-Agent": "PaperArsenal/2.1 (https://github.com/ChaoanLi/PaperArsenal)"},
+                headers={"User-Agent": "PaperArsenal/2.2 (https://github.com/ChaoanLi/PaperArsenal)"},
             )
             with urllib.request.urlopen(req, timeout=25) as resp:
                 raw_b = resp.read(60 * 1024 * 1024 + 1)

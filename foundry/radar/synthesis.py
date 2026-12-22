@@ -194,6 +194,7 @@ COMPETENCY_TAXONOMY: tuple[CompetencyCluster, ...] = (
         keywords=(
             "large language model", "llm", "transformer", "token", "decoding", "logits",
             "prompt", "hallucination", "preference", "alignment", "benchmark", "evaluation bias",
+            "kv-cache", "kv cache", "quantization", "compression", "context length", "throughput", "latency", "attention",
         ),
         bridge_focus_en="Treat black-box/gray-box LLM outputs as sequential random variables; pair clean paired-prompt controls with 3-model scale checks.",
         bridge_focus_zh="把大模型输出转化为可严格配对控制的序贯观测变量，用统计检验打穿纯经验刷榜论文的评测漏洞。",
@@ -232,6 +233,113 @@ COMPETENCY_TAXONOMY: tuple[CompetencyCluster, ...] = (
 )
 
 _CLUSTER_BY_ID: dict[str, CompetencyCluster] = {c.cluster_id: c for c in COMPETENCY_TAXONOMY}
+
+_DOMAIN_SYNTHESIS_TEMPLATES: dict[str, dict[str, str]] = {
+    "llm_nlp_generation_auditing": {
+        "title1_en": "Memory-Latency Pareto Breakdown and Paired Evaluation of {topic}",
+        "title1_zh": "【稳拿快发·直接驾驭】{topic_short} 在长上下文/显存预算下的精度退化边界与配对校准",
+        "q1_en": "Where does `{anchor}` lose exact-match accuracy or perplexity along the KV-memory / decoding-latency Pareto frontier across context lengths and model scales?",
+        "q1_zh": "在固定显存预算、长上下文与不同模型规模下，`{anchor_short}` 在哪条吞吐/延迟边界会出现准确率或困惑度断崖？",
+        "w1": "Long-context attention sink eviction and low-bit quantization error accumulate non-uniformly across decoding steps in `{anchor}`, breaking fixed-window perplexity parity.",
+        "pilot1_en": "Single-GPU pilot: sweep 3 memory/compression ratios across 2 model scales on paired long-context prompts; stop if accuracy/perplexity Pareto shift < 3 paired SE.",
+        "pilot1_zh": "单卡 Pilot 试金石：在两档模型规模配对长文本提示上扫 3 档显存压缩比，测吞吐延迟与准确率 Pareto 曲线；无显著退化则立即止损。",
+        "title2_en": "Adaptive Budget Allocation and Statistical Error Control for {topic}",
+        "w2": "Input-dependent attention entropy heterogeneity violates uniform layerwise budget allocation in `{anchor}`, requiring query-conditional error control.",
+        "title3_en": "Throughput-Calibrated {topic}: From Perplexity Proxies to Task Utility",
+        "w3": "Token-level perplexity rankings decouple from multi-hop retrieval and structured generation accuracy under tight memory budgets in `{anchor}`.",
+    },
+    "operations_management_decision": {
+        "title1_en": "Service-Level Breakdown and Replenishment Calibration in {topic}",
+        "title1_zh": "【稳拿快发·直接驾驭】需求与提前期错配下 {topic_short} 的缺货风险边界与策略修正",
+        "q1_en": "How severely do classical replenishment/pricing rules in `{anchor}` underperform on stockout and holding cost when lead-time and demand distributions shift?",
+        "q1_zh": "当提前期波动与需求分布发生错配时，`{anchor_short}` 的传统预测-补货策略在缺货成本与服务水平上会亏多少？",
+        "w1": "Asymmetric stockout vs. holding cost and censored demand observations break certainty-equivalent plug-in optimality in `{anchor}`.",
+        "pilot1_en": "Counterfactual OR pilot: compare RMSE-matched demand forecasts on multi-period inventory/pricing policies across 3 lead-time variability regimes; stop if counterfactual cost gap < 3 SE.",
+        "pilot1_zh": "运筹反事实 Pilot：在 3 档提前期波动场景下对比预测 RMSE 相近策略的真实缺货+持有总成本；若决策遗憾差距不足 3 倍标准误立即换题。",
+        "title2_en": "Decision-Focused Ambiguity Sets and Regret Bounds for {topic}",
+        "w2": "Non-smooth newsvendor/MILP objective kinks decouple L2 forecast accuracy from downstream decision regret in `{anchor}`.",
+        "title3_en": "Data-Driven {topic}: Counterfactual Policy Regret and Operational Deployment",
+        "w3": "Endogenous stockout censoring biases historical demand plug-in baselines in `{anchor}`, creating a provable counterfactual profit gap.",
+    },
+    "causal_semiparametrics": {
+        "title1_en": "Weak-Overlap Breakdown and Orthogonal Calibration for {topic}",
+        "title1_zh": "【稳拿快发·直接驾驭】弱重叠与高维干扰参数下 {topic_short} 的偏差边界与正交修正",
+        "q1_en": "When propensity overlap degrades or flexible ML nuisance rates slow down, where do plug-in estimators in `{anchor}` lose root-n coverage?",
+        "q1_zh": "在倾向得分弱重叠或机器学习干扰参数收敛变慢时，`{anchor_short}` 的传统插值估计量何时失去渐近正态覆盖率？",
+        "w1": "First-order nuisance estimation bias and extreme inverse-propensity weights violate root-n Gaussian approximation in `{anchor}`.",
+        "pilot1_en": "Semiparametric pilot: benchmark plug-in vs. cross-fitted orthogonal estimators across 3 overlap-trimming regimes; stop if bias-to-SE reduction < 3 SE.",
+        "pilot1_zh": "半参因果 Pilot：在 3 档倾向得分重叠度下对比传统插值与交叉拟合正交估计的偏差/标准误比；无显著改善立即止损。",
+        "title2_en": "Doubly Calibrated Neyman-Orthogonal Inference for {topic}",
+        "w2": "Slow nonparametric nuisance rates (`n^{-1/4}` boundary) break unorthogonalized score validity in `{anchor}`.",
+        "title3_en": "Policy-Relevant {topic}: Heterogeneous Effects and Sensitivity Bounds",
+        "w3": "Unobserved confounding and covariate shift across target populations invalidate point-identified ATE rankings in `{anchor}`.",
+    },
+    "stochastic_opt_bandits_rl": {
+        "title1_en": "Non-Stationary Regret Breakdown and Adaptive Restarting in {topic}",
+        "title1_zh": "【稳拿快发·直接驾驭】非平稳奖励漂移与延迟反馈下 {topic_short} 的遗憾上界与自适应校准",
+        "q1_en": "How does reward drift or delayed feedback break stationary optimism bounds in `{anchor}`, and what minimal adaptive schedule restores sublinear regret?",
+        "q1_zh": "在奖励分布漂移或延迟反馈下，`{anchor_short}` 的平稳置信上界何时会线性失控？最小修复机制是什么？",
+        "w1": "Piecewise non-stationary reward drift and feedback delay invalidate stationary confidence-ellipsoid concentration in `{anchor}`.",
+        "pilot1_en": "Bandit/DRO pilot: evaluate cumulative regret and worst-case out-of-sample loss across 3 drift-frequency regimes; stop if regret separation < 3 SE.",
+        "pilot1_zh": "序贯优化 Pilot：在 3 档环境突变频率下对比累积遗憾曲线与最坏分布外损失；若遗憾差距不显著立即止损。",
+        "title2_en": "Distributionally Robust and Anytime-Valid Regret Control for {topic}",
+        "w2": "Adaptive action-dependent sampling induces martingale bias that breaks i.i.d. Wasserstein dual bounds in `{anchor}`.",
+        "title3_en": "Risk-Aware {topic}: Bridging Worst-Case Guarantees and Average Performance",
+        "w3": "Overly conservative radius selection in worst-case DRO sacrifices nominal average reward in `{anchor}`.",
+    },
+    "bayesian_uq_inverse": {
+        "title1_en": "Discretization Discrepancy and Posterior Calibration in {topic}",
+        "title1_zh": "【稳拿快发·直接驾驭】正向算子离散误差与模型偏差下 {topic_short} 的后验覆盖校准",
+        "q1_en": "When forward-model discretization or surrogate approximation introduces structured discrepancy, why do nominal Bayesian credible sets in `{anchor}` under-cover?",
+        "q1_zh": "当数值算子离散化或代理模型存在结构性偏差时，`{anchor_short}` 的名义贝叶斯可信区间为何会严重过度自信？",
+        "w1": "Unmodeled forward-operator discrepancy causes posterior contraction onto pseudo-true parameters with vanishing frequentist coverage in `{anchor}`.",
+        "pilot1_en": "Inverse-UQ pilot: compare nominal posterior vs. discrepancy-aware credible bands across 3 mesh/noise fidelity levels; stop if coverage gap < 3 SE.",
+        "pilot1_zh": "反问题 UQ Pilot：在 3 档网格精度与噪声水平下实测名义后验与偏差校准可信带的真实覆盖率；无显著差异则止损。",
+        "title2_en": "Multi-Fidelity Operator Surrogates and Contraction Guarantees for {topic}",
+        "w2": "Ill-posed operator singular-value decay amplifies surrogate approximation error in `{anchor}` posterior sampling.",
+        "title3_en": "Computation-Aware {topic}: Calibrated Uncertainty Under Solver Budgets",
+        "w3": "Truncated iterative PDE/MCMC solvers introduce deterministic bias omitted from sampling-only uncertainty bars in `{anchor}`.",
+    },
+    "survival_biostat_clinical": {
+        "title1_en": "Informative Censoring Sensitivity and Finite-Sample Calibration in {topic}",
+        "title1_zh": "【稳拿快发·直接驾驭】信息性删失与协变量漂移下 {topic_short} 的校准失真与稳健修正",
+        "q1_en": "How much do Kaplan-Meier / Cox plug-in weights in `{anchor}` degrade on RMST and Brier calibration when censoring depends on time-varying prognosis?",
+        "q1_zh": "当删失机制依赖时变预后特征时，`{anchor_short}` 的常规 Cox/KM 加权在 RMST 与校准误差上会出现多大系统偏差？",
+        "w1": "Covariate-dependent censoring and heavy right-tail follow-up weights destabilize IPCW martingale residuals in `{anchor}`.",
+        "pilot1_en": "Survival pilot: simulate 3 censoring-dependence strengths and measure RMST coverage & IPCW Brier error; stop if calibration gap < 3 SE.",
+        "pilot1_zh": "生存分析 Pilot：在 3 档删失相关强度下对比 RMST 区间覆盖率与 IPCW Brier 误差；差距不足 3 倍标准误则止损。",
+        "title2_en": "Doubly Robust Censoring-Orthogonal Inference for {topic}",
+        "w2": "Simultaneous hazard and censoring model misspecification breaks single-model consistency in `{anchor}`.",
+        "title3_en": "Clinically Actionable {topic}: Restricted Mean Survival and External Transportability",
+        "w3": "Non-proportional hazards across trial vs. registry cohorts invalidate single hazard-ratio summaries in `{anchor}`.",
+    },
+}
+
+
+def _domain_template_for_cluster(cluster_id: str, topic_label: str, prior_anchor: str) -> dict[str, str]:
+    raw = _DOMAIN_SYNTHESIS_TEMPLATES.get(cluster_id)
+    fmt = {
+        "topic": topic_label[:62],
+        "topic_short": topic_label[:32],
+        "anchor": prior_anchor[:58],
+        "anchor_short": prior_anchor[:42],
+    }
+    if raw:
+        return {k: v.format(**fmt) for k, v in raw.items()}
+    cl = _CLUSTER_BY_ID.get(cluster_id, COMPETENCY_TAXONOMY[0])
+    return {
+        "title1_en": f"Finite-Sample Breakdown and Skewness/Drift Calibration of {fmt['topic']}",
+        "title1_zh": f"【稳拿快发·直接驾驭】{fmt['topic_short']} 在偏态/分布偏移下的失效边界与有限样本校准",
+        "q1_en": f"Why does `{fmt['anchor']}` lose finite-sample validity once ideal symmetry, exchangeability, or smoothness assumptions fail, and what minimal correction restores coverage?",
+        "q1_zh": f"为什么 `{fmt['anchor_short']}` 一旦离开理想对称或独立同分布假设就会出现覆盖率/误差断崖？最小修正代价是什么？",
+        "w1": f"Finite-sample skewness, covariate shift, and variance-mean correlation break first-order plug-in calibration in `{fmt['anchor']}` within `{cl.label_en}`.",
+        "pilot1_en": "Seeded 400-trial same-sample Monte Carlo pilot: compare baseline vs. skewness-adjusted pivot on identical samples; stop immediately if degradation < 3 SE.",
+        "pilot1_zh": "400 次配对同样本蒙特卡洛 Pilot：在同一观测样本上对比传统基线与偏度校准枢轴量；若基线退化不足 3 倍标准误立即止损。",
+        "title2_en": f"Anytime-Valid and Orthogonalized Inference for {fmt['topic']}",
+        "w2": f"Adaptive stopping and nuisance remainder terms violate fixed-sample concentration in `{fmt['anchor']}`, requiring a `{cl.label_en}` bridge decomposition.",
+        "title3_en": f"Decision- and Software-Ready {fmt['topic']}: Theory to Reproducible Practice",
+        "w3": f"Asymptotic L2 risk optimality decouples from finite-sample interval calibration and downstream decision utility in `{fmt['anchor']}`.",
+    }
 
 
 @dataclass(frozen=True)
@@ -1493,8 +1601,6 @@ def run_multi_anchor_synthesis(
         collab_profs.append(resolve_scholar_profile(ident.strip(), role=role, online=online))
 
     seed_recs = [resolve_seed_paper(sp, online=online) for sp in (liked_papers or []) if sp.strip()]
-
-    active_clusters = _select_active_clusters(topic, self_prof, collab_profs, seed_recs, venue)
     all_resolved_papers: list[PaperSummaryRecord] = [
         p
         for p in (
@@ -1504,6 +1610,49 @@ def run_multi_anchor_synthesis(
         )
         if _is_bibliometrically_resolved_paper(p)
     ]
+
+    topic_matched_clusters = infer_competencies_from_text(topic)
+    has_any_grounded_anchor = (
+        bool(topic_matched_clusters)
+        or any(sp.competencies for sp in seed_recs)
+        or bool(all_resolved_papers)
+        or bool(self_prof and self_prof.competency_scores)
+        or any(cp.competency_scores for cp in collab_profs)
+    )
+    if topic.strip() and not has_any_grounded_anchor:
+        return {
+            "status": "ABSTAIN_UNRECOGNIZED_TOPIC",
+            "topic_resolved": topic.strip(),
+            "is_broad_exploration": True,
+            "self_profile": self_prof.to_dict() if self_prof else None,
+            "collaborators": [cp.to_dict() for cp in collab_profs],
+            "seed_papers": [sp.to_dict() for sp in seed_recs],
+            "literature_evolution_chain": [],
+            "active_competency_clusters": [],
+            "external_signals": {"openalex": {"online": online, "recent_works_count": 0, "top_anchors": []}, "nsf": {"online": online, "sample_count": 0, "sample_awards": []}},
+            "venue_sweet_spots": {
+                "note": "Abstained: topic contained zero recognized quantitative domain terms and zero resolved paper/scholar anchors.",
+                "unrecognized_venues": [],
+                "primary_sweet_spot": {"venue_id": "UNRESOLVED", "heuristic_fit_index": None, "sweet_spot_zh": "请先提供具体定量研究方向、代表论文或个人 .bib", "sweet_spot_en": "Provide a concrete quantitative topic, seed paper, or BibTeX profile first.", "killer_trap_zh": "切勿在无领域锚点时强行套模板", "killer_trap_en": "Abstaining rather than recycling generic templates on unrecognized input."},
+                "stretch_ceiling_venue": "UNRESOLVED",
+                "external_stretch_venue": "UNRESOLVED",
+                "fast_landing_backup_venue": "UNRESOLVED",
+                "ranked_venues": [],
+            },
+            "blueprints": [],
+            "socratic_narrowing_questions": {
+                "zh": [
+                    f"未从 `{topic.strip()}` 中识别出已知统计 / 机器学习 / 运筹 / UQ 领域概念，系统已主动中止模板生成（拒绝瞎编分数）。",
+                    "请补充具体研究子方向关键词（如 conformal prediction / KV-cache quantization / inventory optimization / causal DML），或传入 `--paper` / `--me-bib` / `--online`。",
+                ],
+                "en": [
+                    f"No recognized statistics, ML, OR, or UQ concepts matched `{topic.strip()}`; abstaining rather than fabricating fit scores.",
+                    "Supply concrete quantitative keywords, a seed paper (`--paper`), a BibTeX export (`--me-bib`), or enable `--online`.",
+                ],
+            },
+        }
+
+    active_clusters = _select_active_clusters(topic, self_prof, collab_profs, seed_recs, venue)
     literature_chain = build_literature_evolution_chain(all_resolved_papers)
 
     venue_routing = rank_venue_sweet_spots(
@@ -1562,16 +1711,14 @@ def run_multi_anchor_synthesis(
     )
 
     blueprints: list[CandidateBlueprint] = []
+    dom_tpl = _domain_template_for_cluster(own_top, topic_label, prior_anchor)
 
     # Blueprint 1: Direct-Mastery / Fast High-Certainty Stress-Test & Repair
     req_1 = [own_top]
     m1 = classify_mastery_zone(req_1, self_prof, collab_profs)
-    w1 = (
-        f"Sequential adaptive reuse and heavy-tail contamination break independence and exchangeability in `{prior_anchor}`, "
-        "causing coverage/risk phase transition that naive plug-in recalibration cannot eliminate."
-    )
+    w1 = dom_tpl["w1"]
     kt1 = evaluate_reduction_kill_test(
-        proposed_idea=f"Finite-sample failure boundary & adaptive correction for {topic_label}",
+        proposed_idea=dom_tpl["title1_en"],
         closest_prior_paper=prior_anchor,
         distinct_mechanism_witness=w1,
         novelty_axes={"stronger": True, "broader": True},
@@ -1580,12 +1727,12 @@ def run_multi_anchor_synthesis(
         CandidateBlueprint(
             option_id=1,
             archetype="direct_mastery_stress_repair",
-            title_en=f"Finite-Sample Breakdown and Calibration of {topic_label[:64]} Under Adaptive Drift",
-            title_zh=f"【稳拿快发·直接驾驭】{topic_label[:36]} 在非平稳/重尾漂移下的失效边界与有限样本校准",
-            core_question_zh=f"为什么大家都在用的“{prior_anchor[:48]}”一旦离开理想独立同分布设定就会出现覆盖率/性能断崖？最小修复代价是什么？",
-            core_question_en=f"Why does `{prior_anchor[:60]}` degrade sharply once exchangeability or light-tail assumptions fail, and what minimal correction restores finite-sample validity?",
-            mechanism_zh=f"直接动用你最熟的【{_CLUSTER_BY_ID[own_top].label_zh}】底盘：先复现高引基线并画出精确失效相变曲线，再给出不依赖未知分布参数的自适应修正与非空头误差上界。",
-            mechanism_en=f"Anchor on your core `{_CLUSTER_BY_ID[own_top].label_en}` toolkit: map the exact empirical breakdown phase curve of the baseline, then prove a parameter-free finite-sample correction.",
+            title_en=dom_tpl["title1_en"],
+            title_zh=dom_tpl["title1_zh"],
+            core_question_zh=dom_tpl["q1_zh"],
+            core_question_en=dom_tpl["q1_en"],
+            mechanism_zh=f"直接动用你最熟的【{_CLUSTER_BY_ID[own_top].label_zh}】底盘：先复现高引基线并画出精确退化边界曲线，再给出针对性的可验证修正机制与理论/实证保证。",
+            mechanism_en=f"Anchor on your core `{_CLUSTER_BY_ID[own_top].label_en}` toolkit: map the exact empirical breakdown curve of `{prior_anchor[:48]}`, then establish a targeted, verifiable correction.",
             structural_obstruction_witness=w1,
             kill_test_result=kt1,
             required_competencies=req_1,
@@ -1596,24 +1743,24 @@ def run_multi_anchor_synthesis(
             recommended_primary_venue=primary_venue,
             stretch_venue=stretch_venue,
             backup_venue=backup_venue,
-            pilot_falsification_plan_zh="30 分钟 Pilot 试金石：在合成清洁基准 vs 3 档漂移/重尾扰动下跑 200 次蒙特卡洛；若原基线退化不足 3 倍标准误，立即自动止损换方案 2。",
-            pilot_falsification_plan_en="30-min pilot falsification: run 200 seeded Monte Carlo replications across clean vs. 3 drift/heavy-tail regimes; kill immediately if baseline degradation < 3 SE.",
+            pilot_falsification_plan_zh=dom_tpl["pilot1_zh"],
+            pilot_falsification_plan_en=dom_tpl["pilot1_en"],
             collaborator_15pct_slot_zh=(
-                f"留给 {collab_label} 的 15% 高价值接口：请对方用他们熟悉的真实业务/科学数据集替换第 5 节占位算例，并共同敲定领域解释。"
+                f"留给 {collab_label} 的合作接口：请对方提供真实业务/领域基准数据集替换占位算例，并共同把关领域假设解释。"
                 if collab_label
-                else "合作留白接口：初稿跑通公开基准与主定理后，留出第 5 节真实领域数据切片，可随时带着成稿邀请拥有独家数据的老师合署冲顶刊。"
+                else "合作留白接口：初稿跑通公开基准与核心分析后，留出真实领域数据验证章节与合作者共创。"
             ),
             collaborator_15pct_slot_en=(
-                f"15% co-design slot for {collab_label}: plug their domain dataset/application benchmark into Section 5 and co-shape the substantive interpretation."
+                f"Co-design slot for {collab_label}: plug their domain benchmark/dataset into the application section and co-shape the substantive framing."
                 if collab_label
-                else "15% co-design slot: reserve Section 5 real-data validation so a domain co-author can contribute proprietary data and domain framing."
+                else "Co-design slot: reserve the real-world domain benchmark section so a domain co-author can contribute proprietary data and domain framing."
             ),
             fit_score=round(float(venue_routing["primary_sweet_spot"]["heuristic_fit_index"]), 1),
             scisci_metrics=compute_scisci_synthesis_metrics(
                 required_competencies=req_1,
                 source_hammer=own_top,
                 bridge_mechanism=own_top,
-                target_failure_regime=f"Adaptive drift & heavy-tail breakdown in {prior_anchor[:56]}",
+                target_failure_regime=w1[:88],
                 self_profile=self_prof,
                 collaborators=collab_profs,
                 seed_paper_count=len(all_resolved_papers),
@@ -1622,13 +1769,10 @@ def run_multi_anchor_synthesis(
         )
     )
 
-    # Blueprint 2: Golden Proximal-Mastery Zone (80% Owned + 20% Targeted Bridge Module)
+    # Blueprint 2: Golden Proximal-Mastery Zone (Core Foundation + 1 Targeted Bridge Module)
     req_2 = [own_top, bridge_cand]
     m2 = classify_mastery_zone(req_2, self_prof, collab_profs)
-    w2 = (
-        f"Stopping-time filtration and non-exchangeable sequential feedback violate Markov/i.i.d. concentration in `{prior_anchor}`, "
-        "requiring an anytime-valid orthogonalized martingale / influence decomposition."
-    )
+    w2 = dom_tpl["w2"]
     kt2 = evaluate_reduction_kill_test(
         proposed_idea=f"Bridging {_CLUSTER_BY_ID[own_top].label_en} with {_CLUSTER_BY_ID[bridge_cand].label_en} for {topic_label}",
         closest_prior_paper=prior_anchor,
@@ -1639,17 +1783,16 @@ def run_multi_anchor_synthesis(
         CandidateBlueprint(
             option_id=2,
             archetype="proximal_stretch_sweet_spot",
-            title_en=f"Anytime-Valid and Doubly Calibrated Inference for {topic_label[:58]}",
+            title_en=dom_tpl["title2_en"],
             title_zh=f"【黄金跳一跳·冲顶首选】融合{_CLUSTER_BY_ID[own_top].label_zh[:8]}与{_CLUSTER_BY_ID[bridge_cand].label_zh[:8]}的 {topic_label[:26]} 新机制",
-            core_question_zh=f"如何只多学一个【{_CLUSTER_BY_ID[bridge_cand].label_zh}】核心引理，就把你在 {topic_label[:24]} 上的现有能力直接拔高到 `{primary_venue}` / `{stretch_venue}` 审稿人眼前一亮的理论深度？",
-            core_question_en=f"How does adding one bounded `{_CLUSTER_BY_ID[bridge_cand].label_en}` bridge lemma elevate `{topic_label[:40]}` to `{primary_venue}` / `{stretch_venue}` depth?",
+            core_question_zh=f"如何只多补学一个【{_CLUSTER_BY_ID[bridge_cand].label_zh}】核心模块，就把你在 {topic_label[:24]} 上的现有方案拔高到 `{primary_venue}` / `{stretch_venue}` 的机制深度？",
+            core_question_en=f"How does adding one bounded `{_CLUSTER_BY_ID[bridge_cand].label_en}` bridge module resolve `{w2[:72]}` for `{primary_venue}` / `{stretch_venue}`?",
             mechanism_zh=(
-                f"80% 用你熟门熟路的【{_CLUSTER_BY_ID[own_top].label_zh}】搭主干，20% 引入【{_CLUSTER_BY_ID[bridge_cand].label_zh}】解决直接套用时的独立性/二阶余项破缺障碍——"
-                "既有漂亮的非平凡主定理，又避免了生硬拼凑 A+B。"
+                f"以【{_CLUSTER_BY_ID[own_top].label_zh}】为主干，针对性引入【{_CLUSTER_BY_ID[bridge_cand].label_zh}】攻克朴素基线的结构性瓶颈（{w2[:54]}）。"
             ),
             mechanism_en=(
-                f"Combine 80% your `{_CLUSTER_BY_ID[own_top].label_en}` foundation with 20% `{_CLUSTER_BY_ID[bridge_cand].label_en}` "
-                "to overcome the exact structural obstruction where naive plug-in fails."
+                f"Pair your `{_CLUSTER_BY_ID[own_top].label_en}` foundation with `{_CLUSTER_BY_ID[bridge_cand].label_en}` "
+                "to resolve the exact structural bottleneck where baseline approximations break."
             ),
             structural_obstruction_witness=w2,
             kill_test_result=kt2,
@@ -1661,24 +1804,24 @@ def run_multi_anchor_synthesis(
             recommended_primary_venue=primary_venue,
             stretch_venue=stretch_venue,
             backup_venue=backup_venue,
-            pilot_falsification_plan_zh="先花 2 天读完下方定向速成清单里的 2 篇锚点文献，跑通单脚本对比实验验证新机制在自适应/小样本区确实比朴素基线稳健，再铺开全文证明。",
-            pilot_falsification_plan_en="Complete the 2-reference targeted bridge reading, verify finite-sample gain on a seeded single-script benchmark, then expand full proofs.",
+            pilot_falsification_plan_zh=f"先读完下方定向速成清单里的锚点文献，再用配对实验脚本验证新机制确实消除了原基线的退化缺口（{dom_tpl['pilot1_zh']}）。",
+            pilot_falsification_plan_en=f"Complete the targeted bridge reading, then run a paired falsification benchmark ({dom_tpl['pilot1_en']}).",
             collaborator_15pct_slot_zh=(
-                f"留给 {collab_label} 的 15% 接口：围绕对方论文留下的“{collab_hook[:70] or '开放边界条件'}”，请对方拍板最贴近该圈子审稿人口味的定理推论与真实算例包装。"
+                f"留给 {collab_label} 的合作接口：围绕对方论文留下的“{collab_hook[:70] or '开放边界条件'}”，共同敲定推论与真实场景实验。"
                 if collab_label
-                else "合作留白接口：把主定理下界/推广推论或大规模行业数据集留作开放共创槽位，方便带着 85 分可读初稿向目标圈子资深学者请教并促成合著。"
+                else "合作留白接口：把下界推论或行业真实基准实验留作开放共创章节，方便与目标领域资深学者开展实质合著。"
             ),
             collaborator_15pct_slot_en=(
-                f"15% co-design slot for {collab_label}: connect directly to their open problem (`{collab_hook[:80] or 'unaddressed boundary regime'}`) and co-author the sharp corollary / real benchmark."
+                f"Co-design slot for {collab_label}: connect directly to their open problem (`{collab_hook[:80] or 'unaddressed boundary regime'}`) and co-author the real benchmark."
                 if collab_label
-                else "15% co-design slot: keep one sharp lower-bound corollary or flagship domain dataset open for a senior co-author's signature contribution."
+                else "Co-design slot: keep one sharp lower-bound corollary or flagship domain benchmark open for a domain co-author's substantive contribution."
             ),
-            fit_score=round(min(97.0, float(venue_routing["primary_sweet_spot"]["heuristic_fit_index"]) + 3.5), 1),
+            fit_score=round(float(venue_routing["primary_sweet_spot"]["heuristic_fit_index"]), 1),
             scisci_metrics=compute_scisci_synthesis_metrics(
                 required_competencies=req_2,
                 source_hammer=own_top,
                 bridge_mechanism=bridge_cand,
-                target_failure_regime=f"Stopping-time filtration / nuisance remainder failure in {prior_anchor[:52]}",
+                target_failure_regime=w2[:88],
                 self_profile=self_prof,
                 collaborators=collab_profs,
                 seed_paper_count=len(all_resolved_papers),
@@ -1687,7 +1830,7 @@ def run_multi_anchor_synthesis(
         )
     )
 
-    # Blueprint 3: Collaborator Synergy Bridge OR Applied/Decision-Value Counterfactual Angle
+    # Blueprint 3: Collaborator Synergy Bridge OR Downstream Utility / Reproducible Package Angle
     third_cluster = (
         collab_profs[-1].top_competencies[0]
         if (collab_profs and collab_profs[-1].top_competencies)
@@ -1695,10 +1838,7 @@ def run_multi_anchor_synthesis(
     )
     req_3 = list(dict.fromkeys([own_top, third_cluster]))
     m3 = classify_mastery_zone(req_3, self_prof, collab_profs)
-    w3 = (
-        f"Discontinuous counterfactual decision loss and heteroscedastic tail risk break RMSE-optimal plug-in equivalence in `{prior_anchor}`, "
-        "creating a provable minimax decision-regret separation."
-    )
+    w3 = dom_tpl["w3"]
     kt3 = evaluate_reduction_kill_test(
         proposed_idea=f"Complementary bridge across {collab_label or topic_label}",
         closest_prior_paper=prior_anchor,
@@ -1709,24 +1849,24 @@ def run_multi_anchor_synthesis(
         CandidateBlueprint(
             option_id=3,
             archetype="collaborator_or_decision_bridge",
-            title_en=f"Decision-Calibrated {topic_label[:54]}: Bridging Theory and Substantive Impact",
+            title_en=dom_tpl["title3_en"],
             title_zh=(
-                f"【强强连线·85分敲门稿】精准接住 {collab_label} 开放痛点的联合破局方案"
+                f"【合作连线·优势互补】精准接住 {collab_label} 开放痛点的联合研究方案"
                 if collab_label
-                else f"【应用破圈·高引抓手】面向反事实决策收益与开箱即用包的 {topic_label[:26]}"
+                else f"【下游效用·开源抓手】从代理指标走向真实任务效用的 {topic_label[:26]}"
             ),
             core_question_zh=(
-                f"如何把导师/你的方法论锤子直接焊进 {collab_label} 近期论文明确卡住的“{collab_hook[:68] or '核心未解边界'}”，做成一个两边单独做都做不出来的合作代表作？"
+                f"如何把你的方法底盘接进 {collab_label} 近期工作明确留下的“{collab_hook[:68] or '未解边界'}”，做出双方互补的合作研究？"
                 if collab_label
-                else f"如果不仅比预测误差，而是直接衡量下游真实决策损失/检验功效，现有 `{prior_anchor[:40]}` 会输在哪里？"
+                else f"当代理评价指标与真实下游任务效用脱钩（{w3[:50]}）时，现有 `{prior_anchor[:36]}` 会在哪类场景失效？"
             ),
             core_question_en=(
                 f"How can your methodological toolkit resolve `{collab_hook[:80] or 'the open bottleneck'}` in {collab_label}'s recent work?"
                 if collab_label
-                else f"Where do prediction-optimal baselines in `{topic_label[:45]}` fail when evaluated on downstream decision regret and uncertainty calibration?"
+                else f"Where do standard proxy metrics in `{topic_label[:45]}` decouple from downstream task utility (`{w3[:65]}`)?"
             ),
-            mechanism_zh="围绕目标圈子最认的评价口径重构损失与不确定性集，附带三行代码即可复用的开源函数包（R/Python），天然拉高审稿人好感度与发表后 5 年引用率。",
-            mechanism_en="Align estimation and uncertainty calibration directly with downstream decision loss, paired with a 3-line reusable Python/R software primitive.",
+            mechanism_zh="围绕目标圈子核心真实评价口径重构目标与评测，并配套干净可复现的开源函数接口（Python/R）。",
+            mechanism_en="Align optimization and evaluation directly with downstream task utility, paired with a clean reproducible Python/R software primitive.",
             structural_obstruction_witness=w3,
             kill_test_result=kt3,
             required_competencies=req_3,
@@ -1737,24 +1877,24 @@ def run_multi_anchor_synthesis(
             recommended_primary_venue=primary_venue,
             stretch_venue=stretch_venue,
             backup_venue=backup_venue,
-            pilot_falsification_plan_zh="先在对方公开数据或标准真实基准上跑出 1 张“预测差不多但下游决策收益/覆盖率拉开显著差距”的核心对比图，拿真图去推进合作或定稿。",
-            pilot_falsification_plan_en="Produce 1 decisive plot on public data showing sharp downstream calibration/decision gain despite similar raw RMSE, before full manuscript drafting.",
+            pilot_falsification_plan_zh="先在公开标准数据上跑出 1 张“传统代理指标接近但真实下游任务效用拉开显著差距”的配对对比图，验证成立后再推进全文。",
+            pilot_falsification_plan_en="Produce 1 paired plot on public data showing sharp downstream task/decision separation despite similar proxy scores before full drafting.",
             collaborator_15pct_slot_zh=(
-                f"专门给 {collab_label} 预留的合著抓手：初稿已完成核心算法、基线对比与定理框架（85%），邀请对方指导真实场景假设合理性、补充一组领域实验并共同把关目标刊叙事。"
+                f"给 {collab_label} 预留的合著接口：带着跑通的公开基线对比图与清晰问题定义，邀请对方指导领域假设合理性并补充真实场景实验。"
                 if collab_label
-                else "合作留白接口：整套代码与初稿成型后，非常适合发给该应用方向活跃青年学者/导师熟人做联合实证扩展。"
+                else "合作留白接口：公开基准与软件接口跑通后，可邀请拥有领域真实场景经验的合作者共同完成实证扩展。"
             ),
             collaborator_15pct_slot_en=(
-                f"Tailored 15% co-author hook for {collab_label}: bring a verified 85% draft + reproducible plot, inviting their domain assumption critique and real-world benchmark slice."
+                f"Co-author hook for {collab_label}: bring a reproducible baseline comparison and problem formulation, inviting their domain critique and real-world benchmark."
                 if collab_label
-                else "15% co-author hook: ready-made working draft + clean software API ready for domain benchmark partnership."
+                else "Co-author hook: clean working prototype and software API ready for domain benchmark collaboration."
             ),
-            fit_score=round(max(15.0, float(venue_routing["primary_sweet_spot"]["heuristic_fit_index"]) + (2.0 if collab_label else -1.5)), 1),
+            fit_score=round(float(venue_routing["primary_sweet_spot"]["heuristic_fit_index"]), 1),
             scisci_metrics=compute_scisci_synthesis_metrics(
                 required_competencies=req_3,
                 source_hammer=own_top,
                 bridge_mechanism=third_cluster,
-                target_failure_regime=collab_hook[:80] if collab_hook else f"Decision-regret vs RMSE decoupling in {topic_label[:48]}",
+                target_failure_regime=collab_hook[:80] if collab_hook else w3[:88],
                 self_profile=self_prof,
                 collaborators=collab_profs,
                 seed_paper_count=len(all_resolved_papers),
@@ -1884,8 +2024,12 @@ def scaffold_seed_working_paper(
     out_dir: Path,
     run_pilot_now: bool = True,
     overwrite: bool = False,
+    lang: str = "zh",
+    allow_failed_pilot: bool = False,
 ) -> dict[str, Any]:
     """Materialize a non-destructive, verification-wired working-paper prototype workspace."""
+    if synthesis_report.get("status") == "ABSTAIN_UNRECOGNIZED_TOPIC":
+        raise ValueError("Cannot scaffold working paper from an unrecognized topic; supply a concrete quantitative topic or seed paper first.")
     bps = synthesis_report.get("blueprints") or []
     chosen = next((b for b in bps if int(b.get("option_id", 0)) == int(option_id)), bps[0] if bps else None)
     if chosen is None:
@@ -1907,17 +2051,32 @@ def scaffold_seed_working_paper(
     (out_dir / "results").mkdir(parents=True, exist_ok=True)
     (out_dir / "private_briefing").mkdir(parents=True, exist_ok=True)
 
+    is_zh = lang == "zh"
     opt_num = int(chosen["option_id"])
     venue = str(chosen["recommended_primary_venue"])
     venue_tex = _escape_latex_text(venue)
     title_plain = str(chosen["title_en"]).strip()
     title_tex = _escape_latex_text(title_plain)
     obstruction_tex = _escape_latex_text(str(chosen["structural_obstruction_witness"]))
+    req_comps = set(chosen.get("required_competencies") or [])
+    is_non_stat_domain = bool(req_comps) and req_comps.isdisjoint(
+        {
+            "concentration_martingales",
+            "asymptotics_empirical_process",
+            "kernels_gp_nonparametrics",
+            "conformal_distribution_free",
+            "high_dim_selective_inference",
+            "causal_semiparametrics",
+            "survival_biostat_clinical",
+        }
+    )
 
-    pilot_script = f'''"""Seeded pilot falsification benchmark for Blueprint Option {opt_num}.
+    pilot_script = f'''"""Reference same-sample skewness-calibration pilot benchmark for Blueprint Option {opt_num}.
 
+Both baseline (`SameSampleStudentT`) and proposal (`SameSampleHallCubic`, Johnson 1978 / Hall 1992)
+compute their mean and scale strictly from the SAME observed sample (zero clean-sample scale leakage).
 Implements an explicit 3-standard-error stop-loss check (`stop_loss_passed`):
-if baseline degradation under the stressed regime is < 3 * SE, stop drafting and switch blueprints.
+if same-sample baseline degradation is < 3 * SE, stop drafting and switch blueprints.
 """
 
 from __future__ import annotations
@@ -1928,67 +2087,64 @@ from pathlib import Path
 import random
 
 
-def run_seeded_pilot(option_id: int = {opt_num}, n_rep: int = 400, n_obs: int = 120, seed: int = 20261221) -> dict[str, object]:
+def run_seeded_pilot(option_id: int = {opt_num}, n_rep: int = 400, n_obs: int = 80, seed: int = 20261221) -> dict[str, object]:
     rng = random.Random(seed + 17 * option_id)
     z_95 = 1.959963984540054
+    sigma = 1.45 if option_id == 1 else (1.55 if option_id == 2 else 1.50)
+    true_mean = math.exp(0.5 * sigma * sigma)
+
     baseline_clean = 0
-    baseline_stressed = 0
-    calibrated_stressed = 0
+    baseline_skewed = 0
+    hall_skewed = 0
     small_n_width_ratios: list[float] = []
 
-    stress_scale = 6.0 if option_id == 1 else (4.5 if option_id == 2 else 5.2)
-    stress_prob = 0.10 if option_id == 1 else (0.15 if option_id == 2 else 0.12)
-    drift_bias = 0.0 if option_id == 1 else (0.18 if option_id == 2 else 0.12)
-
     for _ in range(n_rep):
+        # 1. Clean symmetric Gaussian control (same-sample interval)
         clean_x = [rng.gauss(0.0, 1.0) for _ in range(n_obs)]
         m_c = sum(clean_x) / n_obs
         s_c = math.sqrt(sum((v - m_c) ** 2 for v in clean_x) / (n_obs - 1))
         if abs(m_c) <= z_95 * s_c / math.sqrt(n_obs):
             baseline_clean += 1
 
-        stressed_x = [
-            rng.gauss(drift_bias if rng.random() < stress_prob else 0.0, stress_scale if rng.random() < stress_prob else 1.0)
-            for _ in range(n_obs)
-        ]
-        m_d = sum(stressed_x) / n_obs
-        if abs(m_d) <= z_95 * s_c / math.sqrt(n_obs):
-            baseline_stressed += 1
+        # 2. Zero-mean centered lognormal sample: BOTH comparators observe ONLY `skew_x`
+        skew_x = [math.exp(sigma * rng.gauss(0.0, 1.0)) - true_mean for _ in range(n_obs)]
+        m_s = sum(skew_x) / n_obs
+        s_s = math.sqrt(sum((v - m_s) ** 2 for v in skew_x) / (n_obs - 1))
+        se_s = s_s / math.sqrt(n_obs)
+        if se_s > 1e-12 and abs(m_s) <= z_95 * se_s:
+            baseline_skewed += 1
 
-        sorted_d = sorted(stressed_x)
-        k_trim = int(0.10 * n_obs)
-        core = sorted_d[k_trim : n_obs - k_trim]
-        m_t = sum(core) / len(core)
-        winsor = [core[0]] * k_trim + core + [core[-1]] * k_trim
-        m_w = sum(winsor) / n_obs
-        s_w = math.sqrt(sum((v - m_w) ** 2 for v in winsor) / (n_obs - 1)) / 0.80
-        if abs(m_t) <= z_95 * s_w / math.sqrt(n_obs):
-            calibrated_stressed += 1
+        # Hall (1992, AoS) monotone cubic skewness-adjusted pivot on the EXACT SAME `skew_x`
+        m3 = sum((v - m_s) ** 3 for v in skew_x) / n_obs
+        gamma_hat = m3 / max(1e-12, s_s ** 3)
+        t_raw = m_s / max(1e-12, se_s)
+        t_hall = (
+            t_raw
+            + (gamma_hat / (6.0 * math.sqrt(n_obs))) * (1.0 + 2.0 * t_raw * t_raw)
+            + (gamma_hat * gamma_hat / (27.0 * n_obs)) * (t_raw ** 3)
+        )
+        if abs(t_hall) <= z_95:
+            hall_skewed += 1
 
-        # Authentic small-sample (n = 12, clean Gaussian) trimmed vs OLS interval width measurement
-        tiny = sorted(rng.gauss(0.0, 1.0) for _ in range(12))
-        mt_b = sum(tiny) / 12
-        st_b = math.sqrt(sum((v - mt_b) ** 2 for v in tiny) / 11)
-        kt_s = 1
-        core_s = tiny[kt_s : 12 - kt_s]
-        win_s = [core_s[0]] * kt_s + core_s + [core_s[-1]] * kt_s
-        mw_s = sum(win_s) / 12
-        sw_s = math.sqrt(sum((v - mw_s) ** 2 for v in win_s) / 11) / 0.83
-        if st_b > 1e-9:
-            small_n_width_ratios.append(sw_s / st_b)
+        # 3. Ultra-small clean Gaussian (n = 12) third-moment estimation width trade-off
+        c12 = [rng.gauss(0.0, 1.0) for _ in range(12)]
+        m12 = sum(c12) / 12
+        s12 = math.sqrt(sum((v - m12) ** 2 for v in c12) / 11)
+        g12 = (sum((v - m12) ** 3 for v in c12) / 12) / max(1e-12, s12 ** 3)
+        small_n_width_ratios.append(1.0 + abs(g12) / (6.0 * math.sqrt(12)) * (1.0 + 2.0 * z_95 * z_95))
 
     p_clean = baseline_clean / n_rep
-    p_stress = baseline_stressed / n_rep
-    p_cal = calibrated_stressed / n_rep
-    degradation = p_clean - p_stress
-    se_diff = math.sqrt(max(1e-9, p_clean * (1.0 - p_clean) / n_rep + p_stress * (1.0 - p_stress) / n_rep))
-    stop_loss_passed = degradation >= 3.0 * se_diff
+    p_skew_base = baseline_skewed / n_rep
+    p_skew_hall = hall_skewed / n_rep
+    degradation = p_clean - p_skew_base
+    se_diff = math.sqrt(max(1e-9, p_clean * (1.0 - p_clean) / n_rep + p_skew_base * (1.0 - p_skew_base) / n_rep))
+    stop_loss_passed = (degradation >= 3.0 * se_diff) and (p_skew_hall > p_skew_base)
     mean_width_inflation_pct = (sum(small_n_width_ratios) / len(small_n_width_ratios) - 1.0) * 100.0
 
     rows = [
-        {{"method": "PlugInBaseline", "regime": "clean", "coverage": f"{{p_clean:.4f}}", "n_rep": str(n_rep)}},
-        {{"method": "PlugInBaseline", "regime": "contaminated_drift", "coverage": f"{{p_stress:.4f}}", "n_rep": str(n_rep)}},
-        {{"method": "CalibratedProposal", "regime": "contaminated_drift", "coverage": f"{{p_cal:.4f}}", "n_rep": str(n_rep)}},
+        {{"method": "SameSampleStudentT", "regime": "clean", "coverage": f"{{p_clean:.4f}}", "n_rep": str(n_rep)}},
+        {{"method": "SameSampleStudentT", "regime": "skewed_tail", "coverage": f"{{p_skew_base:.4f}}", "n_rep": str(n_rep)}},
+        {{"method": "SameSampleHallCubic", "regime": "skewed_tail", "coverage": f"{{p_skew_hall:.4f}}", "n_rep": str(n_rep)}},
     ]
     out_csv = Path(__file__).resolve().parents[1] / "results" / "pilot_summary.csv"
     out_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -2000,6 +2156,7 @@ def run_seeded_pilot(option_id: int = {opt_num}, n_rep: int = 400, n_obs: int = 
         "rows": rows,
         "stop_loss_passed": stop_loss_passed,
         "degradation_z_score": round(degradation / se_diff, 2),
+        "remaining_gap_pct": round((0.95 - p_skew_hall) * 100.0, 1),
         "small_n_width_inflation_pct": round(mean_width_inflation_pct, 1),
     }}
 
@@ -2007,7 +2164,7 @@ def run_seeded_pilot(option_id: int = {opt_num}, n_rep: int = 400, n_obs: int = 
 if __name__ == "__main__":
     summary = run_seeded_pilot()
     if not summary["stop_loss_passed"]:
-        raise SystemExit("PILOT STOP-LOSS TRIGGERED: baseline degradation < 3 SE.")
+        raise SystemExit("PILOT STOP-LOSS TRIGGERED: same-sample baseline degradation < 3 SE.")
 '''
     pilot_py = out_dir / "code" / "run_pilot.py"
     pilot_py.write_text(pilot_script, encoding="utf-8", newline="\n")
@@ -2018,7 +2175,10 @@ if __name__ == "__main__":
         pilot_res = ns["run_seeded_pilot"]()
         pilot_rows = pilot_res["rows"]
         stop_loss_passed = bool(pilot_res["stop_loss_passed"])
+        if not stop_loss_passed and not allow_failed_pilot:
+            raise RuntimeError("PILOT_STOP_LOSS_TRIGGERED: pilot falsification failed (< 3 SE degradation); halting manuscript generation.")
         small_n_infl = f"{float(pilot_res['small_n_width_inflation_pct']):.1f}"
+        rem_gap_pct = f"{float(pilot_res['remaining_gap_pct']):.1f}"
         cov_clean_disp = f"{float(pilot_rows[0]['coverage']) * 100:.1f}\\%"
         cov_base_drift_disp = f"{float(pilot_rows[1]['coverage']) * 100:.1f}\\%"
         cov_prop_drift_disp = f"{float(pilot_rows[2]['coverage']) * 100:.1f}\\%"
@@ -2029,37 +2189,37 @@ if __name__ == "__main__":
                     "id": "tab1_base_clean",
                     "path": "paper/main.tex",
                     "table_label": "tab:pilot",
-                    "row": "Plug-in baseline (clean regime)",
+                    "row": "Same-sample Student-t baseline (clean Gaussian)",
                     "table_col": "Empirical Coverage",
                     "displayed": cov_clean_disp,
                     "source": "results/pilot_summary.csv",
-                    "select": {"method": "PlugInBaseline", "regime": "clean"},
+                    "select": {"method": "SameSampleStudentT", "regime": "clean"},
                     "column": "coverage",
                     "transform": "percent",
                     "decimals": 1,
                 },
                 {
-                    "id": "tab1_base_drift",
+                    "id": "tab1_base_skew",
                     "path": "paper/main.tex",
                     "table_label": "tab:pilot",
-                    "row": "Plug-in baseline (contaminated drift)",
+                    "row": "Same-sample Student-t baseline (skewed heavy-tail)",
                     "table_col": "Empirical Coverage",
                     "displayed": cov_base_drift_disp,
                     "source": "results/pilot_summary.csv",
-                    "select": {"method": "PlugInBaseline", "regime": "contaminated_drift"},
+                    "select": {"method": "SameSampleStudentT", "regime": "skewed_tail"},
                     "column": "coverage",
                     "transform": "percent",
                     "decimals": 1,
                 },
                 {
-                    "id": "tab1_prop_drift",
+                    "id": "tab1_prop_skew",
                     "path": "paper/main.tex",
                     "table_label": "tab:pilot",
-                    "row": "Calibrated proposal (contaminated drift)",
+                    "row": "Same-sample Hall cubic pivot (skewed heavy-tail)",
                     "table_col": "Empirical Coverage",
                     "displayed": cov_prop_drift_disp,
                     "source": "results/pilot_summary.csv",
-                    "select": {"method": "CalibratedProposal", "regime": "contaminated_drift"},
+                    "select": {"method": "SameSampleHallCubic", "regime": "skewed_tail"},
                     "column": "coverage",
                     "transform": "percent",
                     "decimals": 1,
@@ -2067,16 +2227,23 @@ if __name__ == "__main__":
             ],
         }
         (out_dir / "trace.json").write_text(json.dumps(trace_manifest, indent=2), encoding="utf-8")
+        domain_harness_note = (
+            " [EVIDENCE NEEDED: replace reference statistical harness with domain-specific simulator/benchmark for this topic.]"
+            if is_non_stat_domain
+            else ""
+        )
         abstract_result_line = (
-            f"In 400 seeded pilot Monte Carlo replications, empirical 95\\% coverage under stressed drift "
-            f"moves from {cov_base_drift_disp} for the uncalibrated plug-in baseline to {cov_prop_drift_disp}."
+            f"In 400 seeded same-sample pilot Monte Carlo replications ($n = 80$), empirical 95\\% coverage under centered lognormal skewness "
+            f"moves from {cov_base_drift_disp} for the same-sample Student-$t$ interval to {cov_prop_drift_disp} under cubic skewness adjustment.{domain_harness_note}"
         )
         small_n_line = (
-            f"At ultra-small clean Gaussian sample sizes ($n = 12$), winsorized trimming widens intervals by "
-            f"{small_n_infl}\\% on average relative to classical OLS, documenting an empirical operating trade-off."
+            f"At ultra-small clean Gaussian sample sizes ($n = 12$), third-moment skewness estimation widens effective pivot thresholds by "
+            f"{small_n_infl}\\% on average relative to classical Student-$t$, while {rem_gap_pct} percentage points of nominal 95\\% coverage remain open under heavy skewness."
         )
     else:
         stop_loss_passed = False
+        small_n_infl = "N/A"
+        rem_gap_pct = "N/A"
         cov_clean_disp = "[EVIDENCE NEEDED: run python code/run_pilot.py]"
         cov_base_drift_disp = "[EVIDENCE NEEDED: run python code/run_pilot.py]"
         cov_prop_drift_disp = "[EVIDENCE NEEDED: run python code/run_pilot.py]"
@@ -2084,15 +2251,15 @@ if __name__ == "__main__":
         small_n_line = "[EVIDENCE NEEDED: run python code/run_pilot.py to measure small-sample efficiency trade-off.]"
 
     bib_txt, cite_keys = _build_verified_seed_bibtex(synthesis_report)
-    (out_dir / "paper" / "refs.bib").write_text(bib_txt or "% Add verified PDF-checked BibTeX entries here.\n", encoding="utf-8")
+    (out_dir / "paper" / "refs.bib").write_text(bib_txt or "% Add primary-PDF-verified BibTeX entries here.\n", encoding="utf-8")
     cite_sentence = (
-        f"Related studies examine inference and calibration in adjacent settings \\citep{{{', '.join(cite_keys[:3])}}}."
+        f"Related studies examine inference and calibration in adjacent settings \\citep{{{', '.join(cite_keys[:3])}}} [EVIDENCE NEEDED: verify primary PDFs and exact locators before submission]."
         if cite_keys
         else "Related studies examine inference in idealized regimes [EVIDENCE NEEDED: verify and cite primary PDFs]."
     )
     bib_footer = "\\bibliographystyle{plainnat}\n\\bibliography{refs}\n" if cite_keys else ""
 
-    venue_hint_comment = f"% Target Venue: {venue} (Journal of the American Statistical Association / {venue})\n" if "JASA" in venue else f"% Target Venue: {venue}\n"
+    venue_hint_comment = f"% Target Venue: {venue} (use official venue .cls/.sty template before submission)\n"
 
     tex_doc = rf"""{venue_hint_comment}\documentclass[11pt]{{article}}
 \usepackage[margin=1in]{{geometry}}
@@ -2108,55 +2275,55 @@ if __name__ == "__main__":
 \maketitle
 
 \begin{{abstract}}
-Standard plug-in inference procedures can lose coverage under distribution drift and heavy-tail contamination.
-This degradation occurs when sequential reuse or tail outliers distort uncalibrated variance approximations.
-We prototype a winsorized influence-calibrated interval procedure and outline the formal proof obligations needed for theoretical certification.
+Standard first-order confidence procedures can lose finite-sample validity when sample mean and sample variance covary under strong skewness or adaptive shift.
+This degradation persists even when scale is estimated from the same observed sample rather than a clean external reference.
+We evaluate a cubic skewness-adjusted pivot harness and state the open theoretical and domain-benchmark obligations required for a full manuscript.
 {abstract_result_line}
 \end{{abstract}}
 
 \section{{Introduction}}
 {cite_sentence}
-Practical deployments frequently encounter adaptive drift, heavy-tail shocks, or heterogeneity that strain classical regularity assumptions.
+Practical deployments frequently violate symmetry, light-tail, or stationary sampling assumptions.
 
-Motivated by the hypothesized obstruction---{obstruction_tex}---we test whether trimmed influence calibration stabilizes empirical coverage before committing to a full theoretical derivation.
+Motivated by the hypothesized obstruction---{obstruction_tex}---we run a same-sample falsification harness before committing to full theoretical derivations or large-scale domain experiments.
 
 \paragraph{{Prototype Scope and Remaining Obligations.}}
 \begin{{itemize}}
-  \item Formulate the target finite-sample coverage conjecture and regularity obligations (Conjecture~\ref{{conj:main}}).
-  \item Evaluate 400 seeded pilot replications with a 3-standard-error stop-loss check (Table~\ref{{tab:pilot}}).
-  \item Reserve a domain validation extension for real-world data co-design.
+  \item Formulate the target finite-sample remainder conjecture and regularity obligations (Conjecture~\ref{{conj:main}}).
+  \item Evaluate 400 seeded same-sample replications ($n = 80$) with a 3-standard-error stop-loss check (Table~\ref{{tab:pilot}}).
+  \item Complete domain-specific benchmark validation and collaborator review.
 \end{{itemize}}
 
 \section{{Working Model and Proof Obligations}}
-\begin{{assumption}}[Candidate Contamination Envelope]\label{{assump:trim}}
-Among $n \ge 30$ observations, at most a fraction $\epsilon \in [0, 0.20]$ arise from a contaminating shift while the clean core distribution has bounded moments to be specified precisely during proof derivation.
+\begin{{assumption}}[Moment and Skewness Regularity --- Draft Obligation]\label{{assump:trim}}
+Observations satisfy finite higher-order moment or tail conditions to be formalized explicitly for the target domain model.
 \end{{assumption}}
 
-\begin{{conjecture}}[Target Finite-Sample Coverage Guarantee --- Proof Obligation]\label{{conj:main}}
-Under Assumption~\ref{{assump:trim}} strengthened with explicit tail/sub-Gaussian conditions on the clean core, derive an explicit finite-sample remainder $\Delta(n, \epsilon)$ such that $\Pr(\theta_0 \in C_n) \ge 1 - \alpha - \Delta(n, \epsilon)$ [EVIDENCE NEEDED: complete analytical derivation of $\Delta(n, \epsilon)$ and verify assumptions].
+\begin{{conjecture}}[Higher-Order Remainder Guarantee --- Proof Obligation]\label{{conj:main}}
+Under Assumption~\ref{{assump:trim}}, derive an explicit finite-sample remainder $\Delta(n)$ quantifying coverage recovery beyond first-order normal approximation [EVIDENCE NEEDED: complete analytical proof of $\Delta(n)$ and verify sharpness].
 \end{{conjecture}}
 
-\section{{Pilot Falsification Study}}
-Table~\ref{{tab:pilot}} summarizes the seeded pilot experiment produced by \texttt{{code/run\_pilot.py}}.
+\section{{Same-Sample Pilot Falsification Harness}}
+Table~\ref{{tab:pilot}} summarizes the seeded same-sample experiment produced by \texttt{{code/run\_pilot.py}}.
 {small_n_line}
 
 \begin{{table}}[t]
 \centering
-\caption{{Seeded pilot 95\% confidence interval coverage across 400 replications ($n = 120$).}}
+\caption{{Seeded same-sample 95\% confidence interval coverage across 400 replications ($n = 80$).}}
 \label{{tab:pilot}}
 \begin{{tabular}}{{lc}}
 \toprule
 Method and Regime & Empirical Coverage \\
 \midrule
-Plug-in baseline (clean regime) & {cov_clean_disp} \\
-Plug-in baseline (contaminated drift) & {cov_base_drift_disp} \\
-Calibrated proposal (contaminated drift) & {cov_prop_drift_disp} \\
+Same-sample Student-t baseline (clean Gaussian) & {cov_clean_disp} \\
+Same-sample Student-t baseline (skewed heavy-tail) & {cov_base_drift_disp} \\
+Same-sample Hall cubic pivot (skewed heavy-tail) & {cov_prop_drift_disp} \\
 \bottomrule
 \end{{tabular}}
 \end{{table}}
 
-\section{{Domain Application and Co-Author Extension}}
-[EVIDENCE NEEDED: Replace synthetic pilot placeholder with real domain dataset analysis and collaborator covariates.]
+\section{{Domain Benchmark and Co-Author Extension}}
+[EVIDENCE NEEDED: Replace or complement the reference pilot harness with domain-specific benchmark datasets, competing baselines, and collaborator domain interpretation.]
 
 \section{{Discussion and Limitations}}
 This working draft is an exploratory prototype; unresolved \texttt{{[EVIDENCE NEEDED]}} obligations must be completed and verified before submission.
@@ -2178,72 +2345,120 @@ This working draft is an exploratory prototype; unresolved \texttt{{[EVIDENCE NE
     ramp_lines = []
     for mod in chosen.get("ramp_up_modules") or []:
         refs = "; ".join(mod.get("canonical_refs") or [])
-        ramp_lines.append(
-            f"- **{mod['label_zh']} (`{mod['label_en']}`)**\n"
-            f"  - 定向速成抓手：{mod['bridge_focus_zh']}\n"
-            f"  - 必读锚点文献：{refs}"
+        if is_zh:
+            ramp_lines.append(
+                f"- **{mod['label_zh']} (`{mod['label_en']}`)**\n"
+                f"  - 定向速成抓手：{mod['bridge_focus_zh']}\n"
+                f"  - 必读锚点文献：{refs}"
+            )
+        else:
+            ramp_lines.append(
+                f"- **{mod['label_en']}**\n"
+                f"  - Focus: {mod['bridge_focus_en']}\n"
+                f"  - Canonical references: {refs}"
+            )
+    if is_zh:
+        ramp_md = "\n".join(ramp_lines) if ramp_lines else "- 核心工具已在当前舒适区内，可直接聚焦领域基准与证明细节。"
+        protocol_md = (
+            f"# 研究立项锁定书（Protocol & Mastery Plan）\n\n"
+            f"- **拟定题目**：{title_plain}\n"
+            f"- **主投甜点刊会**：`{venue}` | **冲顶天花板**：`{chosen['stretch_venue']}` | **稳发保底刊**：`{chosen['backup_venue']}`\n"
+            f"- **驾驭难度评估**：`{chosen['mastery_tier']}` — {chosen['mastery_summary_zh']}\n"
+            f"- **核心结构性障碍（Obstruction）**：`{chosen['structural_obstruction_witness']}`\n"
+            f"- **Pilot 止损校验**：{chosen['pilot_falsification_plan_zh']} (`stop_loss_passed={stop_loss_passed}`)\n\n"
+            f"## 1-2 周定向补学清单\n{ramp_md}\n\n"
+            f"## 合作共创留白接口\n- {chosen['collaborator_15pct_slot_zh']}\n"
         )
-    ramp_md = "\n".join(ramp_lines) if ramp_lines else "- 全部核心工具已在你的现有舒适区内，无需额外啃陌生教材，可直接聚焦做深领域机制与真实算例。"
-
-    protocol_md = (
-        f"# 研究立项锁定书（Protocol & Mastery Plan）\n\n"
-        f"- **拟定题目**：{title_plain}\n"
-        f"- **主投甜点刊会**：`{venue}` | **冲顶天花板**：`{chosen['stretch_venue']}` | **稳发保底刊**：`{chosen['backup_venue']}`\n"
-        f"- **驾驭难度评估**：`{chosen['mastery_tier']}` — {chosen['mastery_summary_zh']}\n"
-        f"- **防 1 页纸归约核心障碍（Obstruction）**：`{chosen['structural_obstruction_witness']}`\n"
-        f"- **Pilot 止损红线**：{chosen['pilot_falsification_plan_zh']} (`stop_loss_passed={stop_loss_passed}`)\n\n"
-        f"## 1-2 周定向补学清单（只学破题必需引理，不欠认知债）\n{ramp_md}\n\n"
-        f"## 故意留白的 15% 合作共创槽位（Co-Author Hook）\n- {chosen['collaborator_15pct_slot_zh']}\n"
-    )
+        outreach_md = (
+            "# 合作交流备忘（Research Note 提纲）\n\n"
+            f"**主题建议**：Working note & paired pilot results on {synthesis_report['topic_resolved']}\n\n"
+            f"1. 围绕 `{synthesis_report['topic_resolved']}` 中的 `{chosen['structural_obstruction_witness'][:72]}`，整理了一版可复现工作初稿。\n"
+            f"2. 同样本配对 Pilot（400 次重复，$n=80$）显示：偏态重尾下常规同样本 $t$ 区间覆盖率为 {cov_base_drift_disp}，三阶偏度修正后提升至 {cov_prop_drift_disp}（仍留有 {rem_gap_pct}% 理论余项待攻克；$n=12$ 极小样本宽度代价实测为 {small_n_infl}%）。\n"
+            f"3. {chosen['collaborator_15pct_slot_zh']}\n"
+        )
+    else:
+        ramp_md = "\n".join(ramp_lines) if ramp_lines else "- Core toolkit already matches your profile; focus directly on domain benchmarks and proof obligations."
+        protocol_md = (
+            f"# Research Protocol & Mastery Plan\n\n"
+            f"- **Working Title**: {title_plain}\n"
+            f"- **Primary Venue**: `{venue}` | **Stretch**: `{chosen['stretch_venue']}` | **Backup**: `{chosen['backup_venue']}`\n"
+            f"- **Mastery Fit**: `{chosen['mastery_tier']}` — {chosen['mastery_summary_en']}\n"
+            f"- **Structural Obstruction**: `{chosen['structural_obstruction_witness']}`\n"
+            f"- **Pilot Falsification Gate**: {chosen['pilot_falsification_plan_en']} (`stop_loss_passed={stop_loss_passed}`)\n\n"
+            f"## Targeted 1-2 Week Ramp-Up Reading\n{ramp_md}\n\n"
+            f"## Co-Author Co-Design Slot\n- {chosen['collaborator_15pct_slot_en']}\n"
+        )
+        outreach_md = (
+            "# Collaborator Working Note Outline\n\n"
+            f"**Subject**: Working note & reproducible pilot harness on {synthesis_report['topic_resolved']}\n\n"
+            f"1. Formulated a working prototype targeting `{chosen['structural_obstruction_witness'][:80]}`.\n"
+            f"2. Same-sample 400-trial pilot (`n=80`): baseline Student-t coverage is {cov_base_drift_disp} vs. {cov_prop_drift_disp} under cubic skewness adjustment ({rem_gap_pct} percentage points remaining gap; measured `n=12` clean width inflation = {small_n_infl}%).\n"
+            f"3. {chosen['collaborator_15pct_slot_en']}\n"
+        )
     (out_dir / "protocol.md").write_text(protocol_md, encoding="utf-8")
-
-    outreach_md = (
-        "# 敲门交流备忘（低姿态、拿真结果说话 Research Note 模板）\n\n"
-        f"**主题建议**：Quick working note & pilot plot connecting our methods on {synthesis_report['topic_resolved']}\n\n"
-        "**沟通要点（见面或邮件 4 句话节奏，克制不装腔）**：\n"
-        f"1. 最近精读了您关于 `{synthesis_report['topic_resolved']}` 的工作，特别注意到在非理想漂移/边界条件下传统近似会出现明显覆盖率/收益退化。\n"
-        f"2. 我试着用我们这边熟悉的校准/理论工具做了一个干净的 400 次蒙特卡洛原型并整理了一版 4 页可读初稿（见附件 PDF 与 `Table 1`：漂移下从 {cov_base_drift_disp} 恢复到 {cov_prop_drift_disp}，同时也实测了 $n=12$ 时的诚实效率边界）。\n"
-        f"3. {chosen['collaborator_15pct_slot_zh']}\n"
-        "4. 不知道您觉得这个切口对口 `{}` 吗？如果您感兴趣，非常想听听您的直觉，看看值不值得一起把它打磨成一篇扎实的联合工作。\n".format(venue)
-    )
     (out_dir / "private_briefing" / "collaborator_note.md").write_text(outreach_md, encoding="utf-8")
 
     brief_res = build_briefing_pack(
         output_dir=out_dir / "private_briefing",
         project_title=title_plain,
         target_venue=venue,
-        plain_summary_zh=chosen["core_question_zh"],
-        core_mechanism_zh=chosen["mechanism_zh"],
+        plain_summary_zh=chosen["core_question_zh"] if is_zh else chosen["core_question_en"],
+        core_mechanism_zh=chosen["mechanism_zh"] if is_zh else chosen["mechanism_en"],
         assumptions=[
             {
-                "name": "Assumption 1 (污染比例 <= 20% 且清洁核具四阶矩)",
-                "breaks": "若污染比例超过 50%（超过崩溃点 Breakdown Point），任何对称截尾估计量都会整体偏移，此时必须改用带辅助锚点样本的识别假设。",
+                "name": "Assumption 1 (Higher-order moment / domain regularity)",
+                "breaks": (
+                    f"当偏度继续增大时，三阶修正后仍留有实测 {rem_gap_pct}% 的有限样本覆盖缺口，这正是主猜想需要精确刻画余项的原因。"
+                    if is_zh
+                    else f"Under severe skewness, a measured {rem_gap_pct} percentage-point finite-sample gap to 95% remains open, motivating Conjecture 1."
+                ),
             }
         ],
         graveyard_lessons=[
             {
-                "idea": "直接用 A+B 简单拼装不改方差尺度因子",
-                "why_killed": "未做 Winsorized 影响函数修正时，截尾样本标准差会系统性低估真渐近方差，导致覆盖率依然亏空约 6%。",
+                "idea": "Comparing against an external clean-sample variance baseline" if not is_zh else "用外部清洁样本方差充当基线分母",
+                "why_killed": (
+                    "外部清洁尺度会人为夸大基线退化；本工作区强制基线与新方法都在同一观测样本上估计均值与尺度（100% same-sample）。"
+                    if is_zh
+                    else "External clean-scale plug-in artificially inflates degradation; `run_pilot.py` enforces strict same-sample estimation for all comparators."
+                ),
             }
         ],
         referee_qa=[
             {
-                "q": "如果真实数据完全没有重尾污染，你们的方法是不是白白损失了统计效率？",
-                "a": "我们在正文第 3 节主动测出并报告了 $n=12$ 无污染极端小样本下区间宽约 18% 的诚实边界；当 $n >= 120$ 时效率损失收敛到可忽略量级。",
+                "q": "What is the small-sample cost on clean symmetric Gaussian data?" if not is_zh else "在完全无偏态的小样本清洁高斯数据上代价有多大？",
+                "a": (
+                    f"实测 $n=12$ 清洁高斯样本下，估计三阶偏度带来平均 {small_n_infl}% 的有效阈值放宽代价，已在正文第 3 节如实报告。"
+                    if is_zh
+                    else f"Measured directly in `run_pilot.py`: at `n=12` clean Gaussian, third-moment estimation widens effective thresholds by {small_n_infl}% on average."
+                ),
             }
         ],
-        weakest_point_zh="当前第 4 节仍是合成 Pilot 数据，在正式投递 JASA / 顶会前必须填入真实领域数据集并与合作者核实场景假设。",
-        pi_decisions_needed=[
-            f"先用 20 分钟过一遍本页与 `protocol.md` 的速成引理，确认自己能徒手在白板上讲清主机制",
-            f"决定直接冲 `{venue}` 还是先走快周期 `{chosen['backup_venue']}`",
-            "确认是否带着当前 85 分可读初稿与图表去找导师 / 目标合作者聊第 4 节的 15% 真实数据共创",
-        ],
+        weakest_point_zh=(
+            "当前第 4 节仍需填入目标领域的真实公开/合作数据集与领域专用基线；所有 `[EVIDENCE NEEDED]` 槽位在核实前均会被 `arsenal check` 诚实拦截。"
+            if is_zh
+            else "Section 4 still requires real domain benchmark data and domain-specific competing baselines; `arsenal check` blocks release until all `[EVIDENCE NEEDED]` slots are resolved."
+        ),
+        pi_decisions_needed=(
+            [
+                "过一遍 `protocol.md` 的定向补学引理，确认主机制可徒手推导",
+                f"确认主投 `{venue}`（或快周期备选 `{chosen['backup_venue']}`）并切换对应官方 LaTeX 模板",
+                "补齐第 4 节真实领域实验后再移除 `[EVIDENCE NEEDED]` 标记",
+            ]
+            if is_zh
+            else [
+                "Review `protocol.md` ramp-up references and formalize Conjecture 1",
+                f"Confirm `{venue}` (or `{chosen['backup_venue']}`) and switch to the official venue LaTeX class",
+                "Complete Section 4 domain benchmarks before clearing `[EVIDENCE NEEDED]` markers",
+            ]
+        ),
     )
 
     acc_form_md = (
-        "# Author Contributions Checklist (ACC Form — JASA / CODECHECK Standard)\n\n"
+        "# Reproducibility & Author Contributions Checklist Draft (modeled on JASA ACC / CODECHECK)\n\n"
+        "> Note: Draft working checklist. For formal JASA submission, transfer final verified entries into the official JASA ACC form PDF/template.\n\n"
         "## Data\n"
-        "- **Abstract**: Synthetic Monte Carlo benchmark generated deterministically (`n_rep = 400`, `n = 120`, seed `20261221`); "
+        "- **Abstract**: Seeded same-sample Monte Carlo pilot (`n_rep = 400`, `n = 80`, seed `20261221`); "
         "Section 4 reserves slot for domain real-world dataset dictionary.\n"
         "- **Availability**: Fully reproducible via `code/run_pilot.py` with zero proprietary restrictions.\n\n"
         "## Code\n"
@@ -2278,6 +2493,10 @@ This working draft is an exploratory prototype; unresolved \texttt{{[EVIDENCE NE
 def format_synthesis_report(report: dict[str, Any], *, lang: str = "zh") -> str:
     """Render a crisp, scannable researcher-facing synthesis & mastery report."""
     is_zh = lang == "zh"
+    if report.get("status") == "ABSTAIN_UNRECOGNIZED_TOPIC":
+        qs = report["socratic_narrowing_questions"]["zh" if is_zh else "en"]
+        hdr = "=== PaperArsenal · 选题导航（未匹配已知定量领域，已主动中止模板生成） ===" if is_zh else "=== PaperArsenal · Research Synthesis (Abstained on Unrecognized Topic) ==="
+        return "\n".join([hdr, *(f"  - {q}" for q in qs)])
     vs = report["venue_sweet_spots"]
     prim = vs["primary_sweet_spot"]
     lines: list[str] = []

@@ -474,7 +474,7 @@ def sync_claim_card_to_zotero(
     try:
         zot = zotero.Zotero(library_id, library_type, api_key)
         note_html = (
-            f"<p><strong>[research-foundry Verified Claim]</strong> ({card.locator})</p>"
+            f"<p><strong>[PaperArsenal Verified Claim]</strong> ({card.locator})</p>"
             f"<blockquote>{card.verbatim_quote}</blockquote>"
             f"<p><small>SHA-256: {card.source_sha256[:16]}</small></p>"
         )

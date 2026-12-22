@@ -246,12 +246,22 @@ def discover_environment_and_workspace(target_dir: Path) -> dict[str, Any]:
         if direct is not None and (direct["main_tex"] or (root / "paper").is_dir() or (root / "experiments").is_dir()):
             discovered_projects.append(direct)
         else:
-            for child in sorted(root.iterdir()):
-                if not child.is_dir() or child.is_symlink():
+            try:
+                root_children = sorted(root.iterdir())
+            except OSError:
+                root_children = []
+            for child in root_children:
+                try:
+                    if child.is_symlink() or not child.is_dir():
+                        continue
+                except OSError:
                     continue
                 if child.name.startswith(".") or child.name.lower() in _IGNORE_WORKSPACE_DIRS:
                     continue
-                prof = _infer_project_profile(child)
+                try:
+                    prof = _infer_project_profile(child)
+                except OSError:
+                    continue
                 if prof is not None:
                     discovered_projects.append(prof)
                 if len(discovered_projects) >= 15:
@@ -333,7 +343,7 @@ def build_socratic_interview_questions(discovery: dict[str, Any]) -> list[dict[s
             "question_en": (
                 "Choose your preferred autonomy tier:\n"
                 "  (a) `advise` (Default, read-only audits, peer positioning & TUI/HTML reports — modifies zero drafts)\n"
-                "  (b) `copilot` (Drafts candidate revisions/figures in isolated `.arsenal` worktrees for review; asks before heavy compute)\n"
+                "  (b) `copilot` (Drafts candidate revisions/figures in isolated `.foundry/candidates` worktrees for review; pauses before heavy compute)\n"
                 "  (c) `overnight` (Continuous `PaperArsenal` closed-loop revision & experiment cycle within an agreed agent-call & GPU-hour budget; original files remain untouched)"
             ),
             "question_zh": (
@@ -601,14 +611,15 @@ def run_interactive_alignment_wizard(
 
     q3_raw = inp(f"[3/5] {questions[2]['question_zh']}\n  Default [auto_fetch_target_venue_peers] > ").strip()
     q4_raw = inp("[4/5] 自动化档位 (advise / copilot / overnight) [Default: advise] > ").strip().lower() or "advise"
-    q5_raw = inp("[5/5] 近期最优先的一句话目标 [Default: 全面体检、校准同行标杆并生成改进方案] > ").strip()
+    q5_raw = inp("[5/5] 需额外保护的只读路径或排版锁定目录 (逗号分隔，留空仅保持原稿 SHA-256 锁定) > ").strip()
 
+    prot_list = [x.strip() for x in q5_raw.split(",") if x.strip()] if q5_raw else []
     answers = {
         "active_projects": active_ids,
         "target_venues": venues_map,
         "style_exemplars": q3_raw or "auto_fetch_target_venue_peers",
         "autonomy_tier": q4_raw,
-        "immediate_goal": q5_raw or "Establish verified baseline audit, peer calibration, and actionable improvement backlog.",
+        "protected_paths": prot_list,
     }
     res = write_alignment_contract(workspace_dir, disc, answers=answers, ledger=ledger, register_in_ledger=register_in_ledger)
     out(f"\n[OK] Alignment contract saved to: {res['alignment_md']}")

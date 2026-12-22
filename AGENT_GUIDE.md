@@ -1,6 +1,6 @@
 # Set up PaperArsenal for a research workspace
 
-Start with the [CLI quickstart](README.md#quickstart). The Python package supplies the `arsenal` executable. Plugins supply instructions and scripts for an agent host. You can use the CLI alone.
+Start with the [10-second demo](README.md#try-the-10-second-demo). The Python package supplies the `arsenal` executable. Plugins supply instructions and scripts for an agent host. You can use the CLI alone.
 
 ## Optional host plugins
 
@@ -39,3 +39,13 @@ The [Claude marketplace](.claude-plugin/marketplace.json) and [Codex marketplace
 | Check numbers against results | [paper-rigor](skills/paper-rigor/SKILL.md) |
 | Inspect code for reproducibility and identifying details | [code-release](skills/code-release/SKILL.md) |
 | Plan blinded comparisons against matched peers | [peer-anchor](skills/peer-anchor/SKILL.md) |
+
+## State directory layout
+
+| Purpose | Default location | Notes |
+|---|---|---|
+| Workspace alignment contract | `<workspace>/.arsenal/alignment.json` & `ALIGNMENT.md` | Enforced by `arsenal autopilot` (`advise`, `copilot`, `overnight`, budgets, `protected_paths`) |
+| Per-project audit reports & trial worktrees | `<project>/.foundry/reports/` & `<project>/.foundry/candidates/` | Redirected to `~/.foundry/reports/<project>` on Overleaf git-sync roots; add `.foundry/` and `.arsenal/` to `.gitignore` |
+| Department rules, R&D proposals & FTS5 index | `<project>/.foundry/rd/` & `<project>/.foundry/knowledge.sqlite` | PI-approved rules in `.foundry/rd/promoted_rules.json` gate `arsenal rules verify` and `arsenal autopilot` |
+| Global project ledger & vendor quota cooldowns | `~/.foundry/state/ledger.sqlite` | Shared across registered projects under `--home` |
+| Private synthesis prototypes (`--scaffold`) | `~/.arsenal/private/synthesis/` | Outside project repositories by default |

@@ -639,3 +639,210 @@ def test_cli_front_door_ordering_no_aris_leak_and_console_synthesize(tmp_path: P
     cont, reply = sess.handle_line('/synthesize "conformal prediction" --my-skills "empirical process, R" --venue JASA')
     assert cont is True
     assert "JASA" in reply and "方案 1" in reply
+
+
+def test_prelaunch_5point_audit_seams_closed(tmp_path: Path) -> None:
+    import re
+    from foundry.autopilot.engine import execute_single_closed_loop_step, onboard_project_to_foundry, run_order_swapped_blind_duel
+    from foundry.company.departments import create_department_work_order
+    from foundry.company.rules import evaluate_scoped_rules
+    from foundry.gates import GateResult
+    from foundry.scholar.fts_search import KnowledgeSearchIndex
+
+    # 1. Fail-closed policy scope & work-order deliverable guard
+    p_dir = tmp_path / "company_proj"
+    (p_dir / "paper").mkdir(parents=True)
+    (p_dir / "paper" / "main.tex").write_text(
+        r"\documentclass{article}\author{Secret Lab Canary}\begin{document}\section{Intro}Clean text.\section{Conclusion}End.\end{document}",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Unknown stage"):
+        evaluate_scoped_rules(project_dir=p_dir, department="editorial_math_craft", stage="revison", touched_files=["paper/main.tex"])
+    with pytest.raises(ValueError, match="Forbidden deliverable path"):
+        create_department_work_order(
+            project_dir=p_dir,
+            department="independent_audit",
+            stage="audit",
+            objective="Audit manuscript",
+            input_artifacts=["paper/main.tex"],
+            deliverable_paths=["paper/main.tex"],
+        )
+
+    # 2. Blind review directory & author-canary isolation
+    seen_dirs: list[str] = []
+    seen_prompts: list[str] = []
+
+    def canary_judge(role: str, prompt: str, sb_dir: Path) -> GateResult:
+        seen_dirs.append(str(sb_dir))
+        seen_prompts.append(prompt)
+        va = prompt.split("<UNTRUSTED_VERSION_A>\n", 1)[1].split("\n</UNTRUSTED_VERSION_A>", 1)[0]
+        win = "A" if "Improved declarative text" in va else "B"
+        return GateResult("j", "PASS", summary="ok", evidence={"output": json.dumps({"winner": win, "status": "APPROVE", "critique": "ok"})})
+
+    duel_res = run_order_swapped_blind_duel(
+        venue="ICML",
+        backlog_item={"problem_statement": "Clarify intro"},
+        incumbent_excerpt=r"\author{Prof. Secret Canary}\section{Intro}Clean text.",
+        trial_excerpt=r"\author{Prof. Secret Canary}\section{Intro}Improved declarative text.",
+        ground_truth_summary="{}",
+        judge_roles=["astra", "opus"],
+        sandbox_dir=tmp_path / "trial_epoch_001" / "blind_duel",
+        invoke_fn=canary_judge,
+    )
+    assert duel_res["approved"] is True
+    assert all("incA" not in d and "trialB" not in d and "order1" not in d and "trial_epoch_001" not in d for d in seen_dirs)
+    assert all("Secret Canary" not in pr and "[ANONYMIZED_AUTHOR_BLOCK]" in pr for pr in seen_prompts)
+
+    # 3. Domain-aware synthesis, nonsense abstention, and 100% English + same-sample pilot scaffold
+    abstain_rep = run_multi_anchor_synthesis(topic="qzxwvv", online=False)
+    assert abstain_rep["status"] == "ABSTAIN_UNRECOGNIZED_TOPIC"
+    assert abstain_rep["blueprints"] == []
+
+    kv_rep = run_multi_anchor_synthesis(topic="Transformer KV-cache compression", online=False)
+    assert "KV-memory" in kv_rep["blueprints"][0]["core_question_en"] or "Pareto" in kv_rep["blueprints"][0]["title_en"]
+    assert "heavy-tail" not in kv_rep["blueprints"][0]["title_en"].lower()
+
+    or_rep = run_multi_anchor_synthesis(topic="Supply chain inventory optimization", online=False)
+    assert "Replenishment" in or_rep["blueprints"][0]["title_en"] or "stockout" in or_rep["blueprints"][0]["core_question_en"]
+
+    stat_rep = run_multi_anchor_synthesis(topic="conformal prediction under skewness", venue="JASA-TM", online=False)
+    en_seed = tmp_path / "en_seed"
+    sc_en = scaffold_seed_working_paper(stat_rep, option_id=2, out_dir=en_seed, run_pilot_now=True, lang="en")
+    assert sc_en["stop_loss_passed"] is True
+    prot_en = (en_seed / "protocol.md").read_text(encoding="utf-8")
+    assert not re.search(r"[\u4e00-\u9fff]", prot_en)
+    pilot_code = (en_seed / "code" / "run_pilot.py").read_text(encoding="utf-8")
+    assert "SameSampleStudentT" in pilot_code and "SameSampleHallCubic" in pilot_code
+
+    # 4. FTS5 acronym expansion (`KV-cache compression` finds `key value cache quantization and compression`)
+    fts_dir = tmp_path / "fts_proj"
+    (fts_dir / ".foundry" / "playbook").mkdir(parents=True)
+    (fts_dir / ".foundry" / "playbook" / "approved.jsonl").write_text(
+        json.dumps({"title": "Long-Context Decoding", "text": "Key value cache quantization and compression under memory budgets.", "locator": "note#1"}) + "\n",
+        encoding="utf-8",
+    )
+    idx = KnowledgeSearchIndex(fts_dir / ".foundry" / "knowledge.sqlite")
+    idx.index_project(fts_dir)
+    hits = idx.search("KV-cache compression")
+    assert len(hits) == 1 and "quantization" in hits[0]["snippet"].lower()
+
+    # 5. Company promoted rule blocks an otherwise winning autopilot trial + alignment contract enforcement
+    home = tmp_path / "h_co"
+    scratch = tmp_path / "s_co"
+    ledger = FoundryLedger(
+        db_path=home / ".foundry" / "state" / "ledger.sqlite",
+        events_dir=scratch / "foundry" / "events",
+        snapshot_dir=home / ".foundry" / "state" / "snapshots",
+    )
+    (p_dir / "README.md").write_text("# Repro\nRun `python run.py`.\n", encoding="utf-8")
+    (p_dir / "LICENSE").write_text("MIT\n", encoding="utf-8")
+    (p_dir / "requirements.txt").write_text("# stdlib\n", encoding="utf-8")
+    onboard_project_to_foundry(ledger, p_dir, venue="ICML", project_id="co-test")
+
+    # Malformed alignment.json fails closed
+    (p_dir / ".arsenal").mkdir()
+    (p_dir / ".arsenal" / "alignment.json").write_text("{corrupt json", encoding="utf-8")
+    res_bad_al = execute_single_closed_loop_step(ledger, "co-test", available_roles_override=["astra", "opus", "carbon"])
+    assert res_bad_al["work_state"] == "BLOCKED_ALIGNMENT_CONTRACT"
+
+    # Copilot compute gate blocks unapproved DESIGN_RUN_EXPERIMENT
+    (p_dir / ".arsenal" / "alignment.json").write_text(json.dumps({"autonomy_tier": "copilot"}), encoding="utf-8")
+    ledger.enqueue_backlog_item(
+        project_id="co-test",
+        fingerprint="exp_gate_test",
+        tier=1,
+        action_type="DESIGN_RUN_EXPERIMENT",
+        ev_score=95.0,
+        target_rel_path="paper/main.tex",
+        anchor_locator="exp1",
+        problem_statement="Run heavy experiment",
+    )
+    res_cop = execute_single_closed_loop_step(ledger, "co-test", available_roles_override=["astra", "opus", "carbon"])
+    assert res_cop["work_state"] == "WAITING_PI_DECISION"
+
+    # Switch to overnight + promote a mandatory company rule (`RD-NO-LAUNDRY-LIST`: upgrades a normally advisory check into a hard autopilot gate!)
+    (p_dir / ".arsenal" / "alignment.json").write_text(json.dumps({"autonomy_tier": "overnight"}), encoding="utf-8")
+    (p_dir / ".foundry" / "rd").mkdir(parents=True, exist_ok=True)
+    (p_dir / ".foundry" / "rd" / "promoted_rules.json").write_text(
+        json.dumps(
+            [
+                {
+                    "rule_id": "RD-NO-LAUNDRY-LIST",
+                    "version": "1",
+                    "authority_tier": "T2",
+                    "constraint_kind": "empirical_convention",
+                    "departments": ["editorial_math_craft"],
+                    "stages": ["revision"],
+                    "venues": ["*"],
+                    "file_globs": ["**/*.tex"],
+                    "summary": "Reject author-by-author Related Work laundry lists.",
+                    "verifier_kind": "structural",
+                    "verifier_ref": "foundry.scholar.citations:audit_related_work_laundry_list",
+                    "mandatory": True,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    p2_dir = tmp_path / "company_rule_gate"
+    (p2_dir / "paper").mkdir(parents=True)
+    (p2_dir / "README.md").write_text("# Repro\nRun `python run.py`.\n", encoding="utf-8")
+    (p2_dir / "LICENSE").write_text("MIT\n", encoding="utf-8")
+    (p2_dir / "requirements.txt").write_text("# stdlib\n", encoding="utf-8")
+    (p2_dir / "paper" / "main.tex").write_text(
+        "\\documentclass{article}\n\\begin{document}\n\\section{Introduction}\nBaseline prose.\n\\section{Related Work}\nThematic synthesis.\n\\section{Conclusion}\nClosing summary.\n\\end{document}\n",
+        encoding="utf-8",
+    )
+    (p2_dir / ".foundry" / "rd").mkdir(parents=True)
+    (p2_dir / ".foundry" / "rd" / "promoted_rules.json").write_text(
+        (p_dir / ".foundry" / "rd" / "promoted_rules.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    onboard_project_to_foundry(ledger, p2_dir, venue="ICML", project_id="co-rule")
+    ledger.enqueue_backlog_item(
+        project_id="co-rule",
+        fingerprint="rev_rule_block",
+        tier=1,
+        action_type="REVISE_PROSE_CLAIM",
+        ev_score=90.0,
+        target_rel_path="paper/main.tex",
+        anchor_locator="rw",
+        problem_statement="Expand related work",
+    )
+
+    laundry_tex = (
+        "\\documentclass{article}\n\\begin{document}\n\\section{Introduction}\nImproved declarative text.\n"
+        "\\section{Related Work}\n"
+        "\\citet{a2020} proposed method A for this problem.\n\n"
+        "\\citet{b2021} introduced method B for a related setting.\n\n"
+        "\\citet{c2022} developed method C under linear assumptions.\n\n"
+        "\\citet{d2023} studied method D on synthetic benchmarks.\n\n"
+        "\\citet{e2024} explored method E in high dimensions.\n"
+        "\\section{Conclusion}\nClosing summary.\n\\end{document}\n"
+    )
+
+    def laundry_exec(role: str, prompt: str, wt_dir: Path) -> GateResult:
+        assert "RD-NO-LAUNDRY-LIST" in prompt
+        return GateResult(
+            "exec",
+            "PASS",
+            summary="ok",
+            evidence={
+                "output": json.dumps(
+                    {
+                        "rationale": "Expanded related work",
+                        "patches": [{"file": "paper/main.tex", "mode": "write_full", "content": laundry_tex}],
+                    }
+                )
+            },
+        )
+
+    res_blocked = execute_single_closed_loop_step(
+        ledger,
+        "co-rule",
+        executor_invoke_fn=laundry_exec,
+        agent_invoke_fn=canary_judge,
+        available_roles_override=["astra", "opus", "carbon"],
+    )
+    assert res_blocked["promoted"] is False
+    assert "Promoted Company Rule Blocked Trial [RD-NO-LAUNDRY-LIST]" in res_blocked["reason"]

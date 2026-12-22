@@ -785,8 +785,8 @@ def format_cleanup_plan_zh(plan: CleanupPlan, plan_file_hint: str = "") -> str:
             )
         lines.append("")
     lines.append(
-        f"> 确认执行命令：`foundry storage apply {target_arg} --tiers 1,2,3 --approve` "
-        f"（后悔一键还原：`foundry storage undo {plan.plan_id}`）"
+        f"> 确认执行命令：`arsenal storage apply {target_arg} --tiers 1,2,3 --approve` "
+        f"（后悔一键还原：`arsenal storage undo {plan.plan_id}`）"
     )
     return "\n".join(lines)
 

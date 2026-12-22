@@ -191,9 +191,12 @@ _AUX_MAIN_STEMS: tuple[str, ...] = ("supplement", "appendix", "response", "rebut
 
 def _pick_main_tex_in_dir(tex_dir: Path) -> Path | None:
     """Select the primary `\\documentclass` manuscript `.tex` file inside `tex_dir` without venue-specific hardcoding."""
-    if not tex_dir.is_dir():
+    try:
+        if not tex_dir.is_dir():
+            return None
+        candidates = sorted(tex_dir.glob("*.tex"))
+    except OSError:
         return None
-    candidates = sorted(tex_dir.glob("*.tex"))
     if not candidates:
         return None
     exact_main = next((f for f in candidates if f.name.lower() in {"main.tex", "paper.tex", "manuscript.tex"}), None)
@@ -236,8 +239,15 @@ def locate_active_manuscript_tex(project_dir: Path) -> tuple[Path, Path, Path | 
 
     if p_dir.is_dir():
         child_hits: list[tuple[Path, Path]] = []
-        for child in sorted(p_dir.iterdir()):
-            if not child.is_dir() or child.is_symlink():
+        try:
+            p_children = sorted(p_dir.iterdir())
+        except OSError:
+            p_children = []
+        for child in p_children:
+            try:
+                if child.is_symlink() or not child.is_dir():
+                    continue
+            except OSError:
                 continue
             c_low = child.name.lower()
             if c_low.startswith(".") or c_low in _SKIP_MANUSCRIPT_SUBDIRS:

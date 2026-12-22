@@ -1346,12 +1346,12 @@ def retarget_manuscript(tex_dir: Path, from_venue: str, to_venue: str) -> dict[s
                     )
 
     checklist = [
-        f"Archive current pre-retarget baseline (`foundry archive create --project-dir . --tag pre-retarget-{_normalize_venue_slug(from_venue)}`).",
+        f"Archive current pre-retarget baseline (`arsenal archive create --project-dir . --tag pre-retarget-{_normalize_venue_slug(from_venue)}`).",
         f"Remove {len(residuals)} residual macro(s) from prior venue `{from_venue}`.",
         f"Run Mode `post_review_relaunch` / `pre_submit_overhaul` packaging portfolio (Title + Abstract + Figure-1 + Reverse Outline) tailored to `{to_slug}`.",
         f"Benchmark v0 vs. repackaged candidate against K=10 `{to_slug}` peers (`peer-anchor fetch-cohort --venue {to_slug.upper()}`) and run missing decisive experiments.",
-        f"Re-run `foundry cite audit-bib --tex paper/main.tex --bib paper/references.bib --venue {to_slug}` to align Tribe-Fit.",
-        f"Re-run `foundry fig-lint --venue {to_slug} --tex paper/main.tex` to enforce `{to_slug}` column widths, SE style, and fonts.",
+        f"Re-run `arsenal cite audit-bib --tex paper/main.tex --bib paper/references.bib --venue {to_slug}` to align Tribe-Fit.",
+        f"Re-run `arsenal fig-lint --venue {to_slug} --tex paper/main.tex` to enforce `{to_slug}` column widths, SE style, and fonts.",
     ]
     return {
         "from_venue": from_venue,

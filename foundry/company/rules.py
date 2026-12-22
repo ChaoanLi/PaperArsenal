@@ -330,6 +330,17 @@ def evaluate_card(card, project_dir, venue, files, baseline_tex, candidate_tex, 
     )
 
 
+KNOWN_DEPARTMENTS = (
+    "pi_board",
+    "recon_literature",
+    "experiment_hpc_lab",
+    "editorial_math_craft",
+    "independent_audit",
+    "release_compliance",
+    "rd_intelligence",
+)
+
+
 def evaluate_scoped_rules(
     *,
     project_dir: Path,
@@ -341,18 +352,30 @@ def evaluate_scoped_rules(
     candidate_tex: str = "",
     audit_receipts: list[RuleReceipt | dict] | None = None,
 ) -> dict[str, Any]:
+    all_cards = [*BUILTIN_RULE_CARDS, *promoted_cards(project_dir)]
+    known_depts = tuple({*KNOWN_DEPARTMENTS, *(d for c in all_cards for d in c.departments if d != "*")})
+    known_stages = tuple({s for c in all_cards for s in c.stages if s != "*"} | {"experiment", "discovery", "ideation", "submission_preflight"})
+    if department != "*" and not _scope(department, known_depts):
+        raise ValueError(f"Unknown department: {department!r}")
+    if stage != "*" and not _scope(stage, known_stages):
+        raise ValueError(f"Unknown stage: {stage!r}")
+    if department != "*" and _scope(department, ("rd_intelligence",)):
+        raise ValueError("R&D cannot run production checks")
     files = sorted({relative(p) for p in touched_files}) if touched_files is not None else None
     cards = resolve_applicable_rules(
         project_dir=project_dir, department=department, stage=stage, venue=venue, touched_files=files
     )
     receipts, blockers = [], []
     for card in cards:
-        if department != "*" and _scope(department, ("rd_intelligence",)):
-            raise ValueError("R&D cannot run production checks")
         receipt = evaluate_card(
             card, project_dir, venue, files, baseline_tex, candidate_tex, audit_receipts or (), stage=stage
         )
         receipts.append(asdict(receipt))
         if card.mandatory and receipt.status != "PASS":
             blockers.append(card.rule_id)
-    return {"passed": not blockers, "blockers": blockers, "receipts": receipts}
+    return {
+        "passed": not blockers,
+        "not_applicable": len(cards) == 0,
+        "blockers": blockers,
+        "receipts": receipts,
+    }

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "paper-arsenal"
 version = "2.2.0"
 description = "Audit LaTeX papers against CSV/JSON results, explore mastery-calibrated research directions, review revisions side by side, and prepare reproducible research code."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Chaoan Li" }]
 requires-python = ">=3.10"
 dependencies = []

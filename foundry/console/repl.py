@@ -290,6 +290,8 @@ class FoundryConsoleSession:
             p_s.add_argument("--has-real-dataset", action="store_true")
             p_s.add_argument("--no-gpu", action="store_true")
             p_s.add_argument("--online", action="store_true")
+            p_s.add_argument("--scaffold", type=int, default=0, choices=[0, 1, 2, 3])
+            p_s.add_argument("--out-dir", default="")
             try:
                 ns_s = p_s.parse_args(parts)
                 topic_q = ns_s.topic or " ".join(ns_s.topic_words)
@@ -306,7 +308,18 @@ class FoundryConsoleSession:
                     has_hpc_gpu=not bool(ns_s.no_gpu),
                     online=bool(ns_s.online),
                 )
-                return True, format_synthesis_report(rep_s, lang=self.lang)
+                txt_out = format_synthesis_report(rep_s, lang=self.lang)
+                if ns_s.scaffold > 0 and rep_s.get("status") != "ABSTAIN_UNRECOGNIZED_TOPIC":
+                    from foundry.radar.synthesis import scaffold_seed_working_paper
+                    import hashlib as _hl
+                    import time as _tm
+
+                    slug = "".join(ch if ch.isalnum() else "-" for ch in rep_s["topic_resolved"]).strip("-").lower()[:28] or "seed"
+                    d8 = _hl.sha256(f"{slug}:{ns_s.scaffold}:{int(_tm.time()*1000)}".encode("utf-8")).hexdigest()[:8]
+                    out_d = Path(ns_s.out_dir).expanduser() if ns_s.out_dir else (self.home_dir / ".arsenal" / "private" / "synthesis" / f"{slug}-opt{ns_s.scaffold}-{d8}")
+                    sc = scaffold_seed_working_paper(rep_s, option_id=ns_s.scaffold, out_dir=out_d, run_pilot_now=True, lang=self.lang)
+                    txt_out += f"\n\n[Scaffold]: {sc['scaffold_dir']}"
+                return True, txt_out
             except (ValueError, FileNotFoundError, SystemExit) as exc:
                 return True, f"Usage: `/synthesize <topic> [--venue auto|JASA|ICML] [--me-bib file.bib] [--my-skills \"...\"] [--scholar \"Name\"]` ({exc})"
         if line.startswith("/align"):

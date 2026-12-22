@@ -11,7 +11,7 @@ arsenal storage advise --roots "$SCRATCH"
 
 Set `SCRATCH` to a writable location first. Without an explicit scratch path the CLI falls back to `.arsenal/scratch` under the configured home. The ledger normally lives under `.foundry/state` in that home. Back up manuscript sources and unique experiment results independently of scratch retention.
 
-Inspect generated scripts, account, resource requests, paths and resubmission limits before submitting. The controller script calls `foundry run`. The continuous revision loop can dispatch and poll experiments separately. A queue delay or an unavailable scheduler can leave a task pending. Check the scheduler before submitting again.
+Inspect generated scripts, account, resource requests, paths and resubmission limits before submitting. The controller script invokes `arsenal run` (with `foundry` preserved as a backward-compatible alias). The continuous revision loop can dispatch and poll experiments separately. A queue delay or an unavailable scheduler can leave a task pending. Check the scheduler before submitting again.
 
 ## Monitoring from another machine
 

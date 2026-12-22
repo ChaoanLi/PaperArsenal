@@ -71,30 +71,65 @@ class KnowledgeSearchIndex:
                 db.execute("INSERT OR REPLACE INTO sources VALUES (?,?)", (src, stamp))
 
     def search(self, query, kind=None, limit=10):
-        terms = re.findall(r"\w+", query, re.UNICODE)[:32]
-        if not terms or limit <= 0:
+        raw_terms = re.findall(r"\w+", query, re.UNICODE)[:32]
+        if not raw_terms or limit <= 0:
             return []
-        if self.fts5:
-            where = "knowledge MATCH ?"
-            params = [" AND ".join(f'"{term}"' for term in terms)]
-            rank = "bm25(knowledge)"
-            excerpt = "snippet(knowledge, 4, '', '', ' ... ', 40)"
-        else:
-            where = " AND ".join(
-                ["(cite_key || ' ' || title || ' ' || locator || ' ' || body) LIKE ? ESCAPE '!'"] * len(terms)
+        acronym_expansions = {
+            "kv": ["key", "value"],
+            "uq": ["uncertainty", "quantification"],
+            "dro": ["distributionally", "robust"],
+            "dml": ["double", "machine", "learning"],
+            "fdr": ["false", "discovery"],
+        }
+        terms = [t for t in raw_terms if len(t) >= 2 or t.isdigit()] or raw_terms
+
+        def _query_db(match_expr_or_where: str, q_params: list[str], use_fts: bool) -> list[dict]:
+            if use_fts:
+                where = "knowledge MATCH ?"
+                params = [match_expr_or_where]
+                rank = "bm25(knowledge)"
+                excerpt = "snippet(knowledge, 4, '', '', ' ... ', 40)"
+            else:
+                where = match_expr_or_where
+                params = list(q_params)
+                rank, excerpt = "length(body)", "substr(body,1,400)"
+            if kind:
+                where += " AND kind=?"
+                params.append(kind)
+            sql = (
+                f"SELECT kind,cite_key,title,locator,{excerpt} AS snippet,source FROM knowledge WHERE {where} "
+                f"ORDER BY {rank},kind,cite_key,locator,source,rowid LIMIT ?"
             )
-            params = ["%" + term.replace("_", "!_") + "%" for term in terms]
-            rank, excerpt = "length(body)", "substr(body,1,400)"
-        if kind:
-            where += " AND kind=?"
-            params.append(kind)
-        sql = (
-            f"SELECT kind,cite_key,title,locator,{excerpt} AS snippet,source FROM knowledge WHERE {where} "
-            f"ORDER BY {rank},kind,cite_key,locator,source,rowid LIMIT ?"
+            with closing(sqlite3.connect(self.db_path)) as db:
+                db.row_factory = sqlite3.Row
+                return [dict(row) for row in db.execute(sql, [*params, min(100, limit)])]
+
+        if self.fts5:
+            strict_rows = _query_db(" AND ".join(f'"{term}"' for term in terms), [], True)
+            if strict_rows or len(terms) == 1:
+                return strict_rows
+            expanded_clauses = []
+            for term in terms:
+                exp = acronym_expansions.get(term.casefold())
+                if exp:
+                    expanded_clauses.append("(" + " OR ".join([f'"{term}"', *('"' + e + '"' for e in exp)]) + ")")
+                elif len(term) >= 4:
+                    expanded_clauses.append(f'"{term}"*')
+                else:
+                    expanded_clauses.append(f'"{term}"')
+            relaxed_and = _query_db(" AND ".join(expanded_clauses), [], True)
+            if relaxed_and:
+                return relaxed_and
+            long_clauses = [c for t, c in zip(terms, expanded_clauses) if len(t) >= 3 or t.casefold() in acronym_expansions]
+            if len(long_clauses) >= 2:
+                return _query_db(" OR ".join(long_clauses), [], True)
+            return []
+
+        where_s = " AND ".join(
+            ["(cite_key || ' ' || title || ' ' || locator || ' ' || body) LIKE ? ESCAPE '!'"] * len(terms)
         )
-        with closing(sqlite3.connect(self.db_path)) as db:
-            db.row_factory = sqlite3.Row
-            return [dict(row) for row in db.execute(sql, [*params, min(100, limit)])]
+        params_s = ["%" + term.replace("_", "!_") + "%" for term in terms]
+        return _query_db(where_s, params_s, False)
 
 
 def _records(path, kind, key):
