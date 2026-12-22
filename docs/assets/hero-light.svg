@@ -45,7 +45,7 @@
 
     <text x="2" y="34" font-family="Georgia, 'Newsreader', 'Times New Roman', serif" font-size="17.5" fill="#2E322A"><tspan fill="#D63629" font-weight="700">A</tspan>utonomous <tspan fill="#D63629" font-weight="700">R</tspan>esearch, <tspan fill="#D63629" font-weight="700">S</tspan>cientific <tspan fill="#D63629" font-weight="700">E</tspan>vidence, <tspan fill="#D63629" font-weight="700">N</tspan>arrative &amp; <tspan fill="#D63629" font-weight="700">A</tspan>udit <tspan fill="#D63629" font-weight="700">L</tspan>oop</text>
     <text x="2" y="65" font-family="Georgia, 'Newsreader', serif" font-size="17.5" fill="#3E4338">Catch quiet numbers drift, AI prose habits, and broken citations before reviewers do.</text>
-    <text x="2" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" fill="#62695B">Isolated Git worktrees · Empirical peer .tex calibration · Readiness, ETA &amp; P(Accept) · SSH terminal TUI</text>
+    <text x="2" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" fill="#62695B">Isolated Git worktrees · Empirical peer .tex calibration · Readiness, ETA &amp; Peer Win-Share · SSH terminal TUI</text>
 
     <line x1="2" y1="111" x2="722" y2="111" stroke="#DEDFD5" stroke-width="1.2"/>
     <text x="2" y="133" font-family="ui-monospace, 'SFMono-Regular', Consolas, 'Microsoft YaHei', monospace" font-size="13" fill="#494F43">

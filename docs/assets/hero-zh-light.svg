@@ -45,7 +45,7 @@
 
     <text x="2" y="34" font-family="Georgia, 'Newsreader', 'Times New Roman', serif" font-size="17.5" fill="#2E322A"><tspan fill="#D63629" font-weight="700">A</tspan>utonomous <tspan fill="#D63629" font-weight="700">R</tspan>esearch, <tspan fill="#D63629" font-weight="700">S</tspan>cientific <tspan fill="#D63629" font-weight="700">E</tspan>vidence, <tspan fill="#D63629" font-weight="700">N</tspan>arrative &amp; <tspan fill="#D63629" font-weight="700">A</tspan>udit <tspan fill="#D63629" font-weight="700">L</tspan>oop</text>
     <text x="2" y="65" font-family="Georgia, 'Noto Serif SC', 'Songti SC', 'STSong', serif" font-size="17" fill="#3E4338">在审稿人挑刺之前，先给 LaTeX 手稿对清数字、引文原文、Lean 4 定理与同刊文风。</text>
-    <text x="2" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" fill="#62695B">原稿零改动隔离分支 · 同刊真 .tex 源码校准 · 完成度、ETA 与 P(Accept) 追踪 · 超算 SSH 终端看板</text>
+    <text x="2" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" fill="#62695B">原稿零改动隔离分支 · 同刊真 .tex 源码校准 · 完成度、ETA 与同行胜率追踪 · 超算 SSH 终端看板</text>
 
     <line x1="2" y1="111" x2="722" y2="111" stroke="#DEDFD5" stroke-width="1.2"/>
     <text x="2" y="133" font-family="ui-monospace, 'SFMono-Regular', Consolas, 'Microsoft YaHei', monospace" font-size="13" fill="#494F43">
