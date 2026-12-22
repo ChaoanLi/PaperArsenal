@@ -39,6 +39,29 @@ arsenal status
 
 See [score definitions](DESIGN_PLAYBOOK_AND_REFERENCES.md). Use [the Slurm guide](HPC_DEPLOYMENT.md) for remote access. The [terminal previews](assets/arsenal-top-preview.svg) show the built-in demo fixture.
 
+### PI steering
+
+```sh
+arsenal steer draft --pause
+arsenal steer draft --guidance "Focus on the theoretical argument."
+arsenal steer draft --executor astra
+arsenal steer draft --effort high
+arsenal steer draft --resume
+arsenal directive draft "Clarify the proof of Lemma 2."
+```
+
+Use one option per command, or use `/steer` and `/directive` in the console. A pause blocks new calls, including focused console chat, and promotions while the controller keeps polling and harvesting Slurm jobs. Resume preserves the other settings. Guidance persists across restarts until replaced. Guidance that conflicts with T0 integrity rules receives a `REJECTED` receipt with a reason and leaves prior guidance in effect. Executor choices are `astra`, `opus` and `carbon`. Effort choices are `low`, `medium` and `high`. Both settings apply only to the executor.
+
+`top`, `serve` and `progress` show effective controls and pending tasks. Use `status` for receipt history. One-time directives move from `RECEIVED` to `EFFECTIVE` at a checkpoint. Retries stay effective. Resolution marks the task `COMPLETED`, and terminal failure records `REJECTED` with a reason.
+
+### Shared vendor cooldowns
+
+Projects using the same ledger share vendor and model cooldowns. Each project retains its own call and GPU budgets. Each blind review unit requires valid ballots from the configured number of distinct judges. Missing quorum defers the trial without charging a scientific attempt or increasing the no-improvement streak.
+
+After an authentication or configuration failure, the vendor becomes eligible for another call after 30 minutes. Set `ARSENAL_CONFIG_REPROBE_SEC` to a positive number of seconds to change the interval. Run `arsenal steer --reset-vendor opus` to clear that vendor's configuration blocks across projects immediately. Quota cooldowns retain their own expiry.
+
+The controller imports each existing `.foundry/vendor_health.json` once, keeps the latest live expiry per vendor and model, and leaves the files untouched. The SQLite `agent_invocations` table records vendor, model, effort, role, latency, retries and available CLI token counts.
+
 ## Compare, revise and export
 
 `run` checks the ordered project stages. The default `autopilot` path scans registered projects. Its `--continuous` mode can invoke external models and execute experiments. Inspect `arsenal run --help` and `arsenal autopilot --help` before launching either command. Set the project, cycle limit, agent-call budget and GPU-hour budget explicitly.

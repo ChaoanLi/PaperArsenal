@@ -4,6 +4,10 @@
 
 ### Added
 
+- Persistent PI steering controls and task receipts are available through the CLI, console and dashboards. Pauses cover focused chat, and rejected guidance preserves prior settings.
+- Projects share vendor cooldowns and record invocation usage in SQLite while retaining separate budgets. Auth and configuration blocks expire after 30 minutes by default or clear with `arsenal steer --reset-vendor`. Quota cooldowns keep their own expiry.
+- Blind review requires distinct valid judges for each review unit. Missing quorum defers the trial without charging scientific attempts or increasing the no-improvement streak.
+
 - Peer reviews can compare each judge's scores with accepted papers, and revision history uses only measurements tied to the draft hash.
 - A trial win on HOLD counts only with a nonempty list of PREFERENCE objections, which retries show as optional suggestions.
 - New or worsened errors in explicit metric attributions block promotion, and registered headline claims require fresh recomputation even with a Slurm receipt.
