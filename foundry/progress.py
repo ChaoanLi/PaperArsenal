@@ -265,20 +265,51 @@ def _revision_score(
     return round(max(1.0, min(96.0, pct)), 1)
 
 
-def _discover_peer_positioning(workspace_dir: Path, venue: str) -> dict[str, Any]:
-    candidates = [
-        workspace_dir / ".foundry" / "peers" / "positioning.json",
-        workspace_dir / "reviews" / "positioning.json",
-    ]
-    rev_dir = workspace_dir / "reviews"
-    if rev_dir.is_dir():
-        runs = []
-        for fp in rev_dir.glob("*/positioning.json"):
-            try:
-                runs.append((fp.stat().st_mtime_ns, fp))
-            except OSError:
-                continue
-        candidates.extend(fp for _, fp in sorted(runs, reverse=True))
+def _safe_confined_file(root: Path, rel: str) -> Path | None:
+    from foundry.company.artifacts import artifact
+
+    try:
+        fp = artifact(root, rel)
+    except ValueError:
+        return None
+    return fp if fp.is_file() else None
+
+
+def _discover_peer_positioning(workspace_dir: Path, venue: str, *, confine_to_workspace: bool = False) -> dict[str, Any]:
+    w_res = workspace_dir.resolve()
+    if confine_to_workspace:
+        candidates = [
+            p
+            for rel in (".foundry/peers/positioning.json", "reviews/positioning.json")
+            if (p := _safe_confined_file(w_res, rel)) is not None
+        ]
+        rev_dir = w_res / "reviews"
+        if rev_dir.is_dir() and not rev_dir.is_symlink():
+            runs = []
+            for sub in rev_dir.iterdir():
+                if sub.is_dir() and not sub.is_symlink():
+                    p = _safe_confined_file(w_res, f"reviews/{sub.name}/positioning.json")
+                    if p is not None:
+                        try:
+                            runs.append((p.stat().st_mtime_ns, p))
+                        except OSError:
+                            continue
+            candidates.extend(fp for _, fp in sorted(runs, reverse=True))
+    else:
+        candidates = [
+            workspace_dir / ".foundry" / "peers" / "positioning.json",
+            workspace_dir / "reviews" / "positioning.json",
+        ]
+        rev_dir = workspace_dir / "reviews"
+        if rev_dir.is_dir():
+            runs = []
+            for fp in rev_dir.glob("*/positioning.json"):
+                try:
+                    runs.append((fp.stat().st_mtime_ns, fp))
+                except OSError:
+                    continue
+            candidates.extend(fp for _, fp in sorted(runs, reverse=True))
+    base_for_rel = w_res if confine_to_workspace else workspace_dir
     for fp in candidates:
         if fp.is_file():
             try:
@@ -301,7 +332,7 @@ def _discover_peer_positioning(workspace_dir: Path, venue: str) -> dict[str, Any
                 return {
                     "venue_code": cohort["venue_code"],
                     "cohort_sha256": cohort.get("cohort_sha256"),
-                    "source": fp.relative_to(workspace_dir).as_posix(),
+                    "source": fp.relative_to(base_for_rel).as_posix(),
                     "composite_standing": share,
                     "judge_harshness": standing.get("judge_harshness", []),
                     "estimated_p_accept": model if model is not None and 0 <= model <= 1 else None,
@@ -344,16 +375,25 @@ def _extract_peer_anchor_metrics(pos_data: dict[str, Any]) -> tuple[float | None
     return cal_p, win_w
 
 
-def _read_current_must_fix_items(workspace_dir: Path, venue: str) -> tuple[int, list[str], bool, bool]:
+def _read_current_must_fix_items(
+    workspace_dir: Path, venue: str, *, confine_to_workspace: bool = False
+) -> tuple[int, list[str], bool, bool]:
     """Read latest `must_fix` findings across `harmonized_review.json`, `review.json`, and sibling Overleaf report folders."""
     w_res = workspace_dir.resolve()
-    candidates = [
-        w_res / ".foundry" / "reports" / "harmonized_review.json",
-        w_res / ".foundry" / "reports" / "review.json",
-        w_res.parent / f".foundry_{w_res.name}" / "reports" / "harmonized_review.json",
-        w_res.parent / f".foundry_{w_res.name}" / "reports" / "review.json",
-    ]
-    existing = [fp for fp in candidates if fp.is_file()]
+    if confine_to_workspace:
+        existing = [
+            p
+            for rel in (".foundry/reports/harmonized_review.json", ".foundry/reports/review.json")
+            if (p := _safe_confined_file(w_res, rel)) is not None
+        ]
+    else:
+        candidates = [
+            w_res / ".foundry" / "reports" / "harmonized_review.json",
+            w_res / ".foundry" / "reports" / "review.json",
+            w_res.parent / f".foundry_{w_res.name}" / "reports" / "harmonized_review.json",
+            w_res.parent / f".foundry_{w_res.name}" / "reports" / "review.json",
+        ]
+        existing = [fp for fp in candidates if fp.is_file()]
     if not existing:
         return 0, [], False, False
     rev_fp = max(existing, key=lambda p: p.stat().st_mtime)
@@ -397,6 +437,7 @@ def compute_project_progress_and_history(
     open_backlog: list[dict[str, Any]],
     work_state: str = "IDLE",
     lang: str = "en",
+    confine_to_workspace: bool = False,
 ) -> dict[str, Any]:
     """Compute first-principles completion `%`, remaining steps, `revision score` curve, and clean `v0..vk` milestones."""
     ui_lang = "zh" if lang == "zh" else "en"
@@ -426,7 +467,9 @@ def compute_project_progress_and_history(
             pending_gate_labels.append(lbl)
 
     denom_gates = max(1, applicable_gates)
-    report_must_fix, must_fix_titles, has_report_file, venue_changed = _read_current_must_fix_items(workspace_dir, venue)
+    report_must_fix, must_fix_titles, has_report_file, venue_changed = _read_current_must_fix_items(
+        workspace_dir, venue, confine_to_workspace=confine_to_workspace
+    )
     kept_rows = [r for r in tsv_rows if str(r.get("status") or "").lower() in {"seed", "keep", ""}]
     latest_tsv_must_fix = int(kept_rows[-1].get("must_fix_num", 0)) if kept_rows else report_must_fix
     active_must_fix = report_must_fix if has_report_file else latest_tsv_must_fix
@@ -492,7 +535,7 @@ def compute_project_progress_and_history(
         )
 
     # Imported peer comparisons never replace historical revision scores.
-    peer = _discover_peer_positioning(workspace_dir, venue)
+    peer = _discover_peer_positioning(workspace_dir, venue, confine_to_workspace=confine_to_workspace)
 
     milestones: list[dict[str, Any]] = []
     p_accept_series: list[float] = []
@@ -634,8 +677,12 @@ def compute_project_progress_and_history(
             eta_display = f"~{low_min}-{high_min} min (~{est_rounds} revision round(s)){slurm_note}"
 
     taste_echoes: list[dict[str, str]] = []
-    echo_fp = workspace_dir / ".foundry" / "taste_echo_log.jsonl"
-    if echo_fp.is_file():
+    echo_fp = (
+        _safe_confined_file(workspace_dir.resolve(), ".foundry/taste_echo_log.jsonl")
+        if confine_to_workspace
+        else (workspace_dir / ".foundry" / "taste_echo_log.jsonl")
+    )
+    if echo_fp is not None and echo_fp.is_file():
         for ln in echo_fp.read_text(encoding="utf-8", errors="ignore").splitlines()[-10:]:
             if ln.strip():
                 try:

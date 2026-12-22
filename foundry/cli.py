@@ -37,6 +37,7 @@ from foundry.autopilot.engine import (
 )
 from foundry.beads.engine import BeadEngine, builtin_v02_contract_path
 from foundry.briefing.builder import build_briefing_pack
+from foundry.company.cli import add_company_commands
 from foundry.briefing.dashboard import (
     render_mission_control_html,
     render_multi_project_portal_html,
@@ -230,6 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
 
     sub = parser.add_subparsers(dest="cmd", required=False)
+    add_company_commands(sub)
 
     # 0. Flagship Socratic Onboarding & SSH/Terminal Observability (v2.1 PaperArsenal)
     p_prog = sub.add_parser("progress", help="Show checklist readiness (0-100%%), revision scores, peer results and blockers")
@@ -756,6 +758,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     profile = load_cluster_profile(args.profile)
     home, scratch = _resolve_roots(args, profile)
+    if hasattr(args, "company_handler"):
+        return args.company_handler(args, scratch)
 
     ui_lang = resolve_ui_lang(getattr(args, "sub_lang", "") or getattr(args, "lang", ""), home_dir=home)
 
@@ -1592,6 +1596,7 @@ def main(argv: list[str] | None = None) -> int:
             verification_badges=spec_d.get("verification_badges"),
             editorial_disagreements=spec_d.get("editorial_disagreements"),
             pi_decisions_needed=spec_d.get("pi_decisions_needed"),
+            playback=spec_d.get("playback"),
         )
         _print_out(res, as_json=True)
         return 0

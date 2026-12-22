@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from foundry.company.departments import HandoffPlayback, validate_playback
+
 
 def build_briefing_pack(
     output_dir: Path,
@@ -22,10 +24,21 @@ def build_briefing_pack(
     verification_badges: dict[str, str] | None = None,
     editorial_disagreements: list[dict[str, str]] | None = None,
     pi_decisions_needed: list[str] | None = None,
+    playback: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """Compile 5-section self-contained offline `briefing.html` and MIT Patrick Winston `chalk_talk.md`."""
     output_dir.mkdir(parents=True, exist_ok=True)
     esc_title = html.escape(project_title)
+    if playback is not None:
+        intent = HandoffPlayback(**playback)
+        validation = validate_playback(intent, project_title)
+        if not validation["passed"]:
+            raise ValueError(", ".join(validation["errors"]))
+    else:
+        intent = HandoffPlayback(project_title, plain_summary_zh,
+                                 "Explain the mechanism and identify which assumption would invalidate it.")
+    plain = [("Goal", intent.goal), ("Problem", intent.problem), ("Success Check", intent.success_check)]
+    plain_html = "".join(f"<li><strong>{label}</strong> &mdash; {html.escape(value)}</li>" for label, value in plain)
     esc_venue = html.escape(target_venue)
     esc_summary = html.escape(plain_summary_zh)
     esc_mech = html.escape(core_mechanism_zh)
@@ -91,6 +104,8 @@ def build_briefing_pack(
   <div class="card">
     <span class="badge">目标刊：{esc_venue} · 赛马尝试总次数 M = {int(portfolio_trials_m)} · 防认知债交卷包</span>
     <h1>{esc_title}</h1>
+    <h2>In Plain Words</h2>
+    <ul>{plain_html}</ul>
     <div style="margin-top:8px;">{badges_html}</div>
   </div>
 
@@ -217,6 +232,9 @@ renderQA();
     chalk_lines = [
         f"# 15分钟脱稿组会 / Seminar 讲稿：{project_title}",
         f"*按 MIT Patrick Winston《How to Speak》结构编排 · 目标刊：{target_venue} · 赛马尝试总次数 M={int(portfolio_trials_m)}*",
+        "",
+        "## In Plain Words",
+        *[f"- **{label}** — {value}" for label, value in plain],
         "",
         "## 1. 开场赋能承诺（0:00–1:30）",
         f"- 今天用 15 分钟讲透一件事：{plain_summary_zh}",

@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import re
 import shutil
-import subprocess
 from typing import Any
 import urllib.parse
 import urllib.request
@@ -169,22 +168,22 @@ def probe_community_pain_points(
             "install_hint": "Optional: see https://github.com/Panniantong/Agent-Reach (`agent-reach doctor`).",
             "signals": [],
         }
+    from foundry.company.public_sources import agent_reach_search
+
     try:
-        proc = subprocess.run(
-            [exe, "search", kw, "--json"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_sec,
-            check=False,
-        )
-        parsed = json.loads(proc.stdout) if proc.returncode == 0 and proc.stdout.strip().startswith(("{", "[")) else []
+        rows = agent_reach_search(kw, timeout=timeout_sec) or []
         return {
             "enabled": True,
-            "status": "OK" if proc.returncode == 0 else "CLI_ERROR",
+            "status": "OK",
             "epistemic_tag": "UNTRUSTED_PRACTITIONER_SIGNAL_NEVER_CITE",
-            "signals": parsed if isinstance(parsed, list) else [parsed],
+            "signals": rows if isinstance(rows, list) else [rows],
+        }
+    except ValueError:
+        return {
+            "enabled": True,
+            "status": "CLI_ERROR",
+            "epistemic_tag": "UNTRUSTED_PRACTITIONER_SIGNAL_NEVER_CITE",
+            "signals": [],
         }
     except Exception as exc:
         return {"enabled": True, "status": f"ERROR:{exc}", "signals": []}
