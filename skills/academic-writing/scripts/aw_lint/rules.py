@@ -36,6 +36,23 @@ STOCK_CLICHES = [
     ("AW201", "WARNING", "AI buzzword", re.compile(r"\bsheds?\s+light\s+on\b", re.I)),
     ("AW201", "WARNING", "AI buzzword", re.compile(r"\bpaves?\s+the\s+way\b", re.I)),
     ("AW201", "WARNING", "AI buzzword", re.compile(r"\bcornerstones?\b", re.I)),
+    ("AW201", "WARNING", "Promotional verb (prefer 'has')", re.compile(r"\bboasts?\b|\bboasting\b", re.I)),
+    ("AW201", "WARNING", "Promotional verb", re.compile(r"\bunleash(?:es|ed|ing)?\b", re.I)),
+    (
+        "AW201",
+        "WARNING",
+        "Promotional verb",
+        re.compile(r"\bunlock(?:s|ed|ing)?\b(?!\s+(?:the\s+)?(?:mutex|mutexes|lock|locks|thread|threads|semaphore|semaphores)\b)", re.I),
+    ),
+    ("AW201", "WARNING", "Promotional verb (prefer 'uses' or 'applies')", re.compile(r"\bharness(?:es|ed|ing)?\b", re.I)),
+    ("AW201", "WARNING", "Promotional verb", re.compile(r"\bspearhead(?:s|ed|ing)?\b", re.I)),
+    ("AW201", "WARNING", "Copula avoidance (prefer 'is a')", re.compile(r"\bstands?\s+as\s+an?\b", re.I)),
+    (
+        "AW201",
+        "WARNING",
+        "Inflated copula phrase (prefer 'shows' or 'is')",
+        re.compile(r"\bserves?\s+as\s+an?\s+(?:testament|cornerstone|linchpin|pillar|catalyst|beacon|panacea)\b", re.I),
+    ),
     ("AW201", "REVIEW", "AI transition", re.compile(r"\b(?:notably|crucially|intriguingly|remarkably)\b", re.I)),
     (
         "AW201",
@@ -113,6 +130,33 @@ CONTRACTION_RE = re.compile(
 
 UNBACKED_COMMON_BELIEF_RE = re.compile(
     r"\b(?:commonly|widely|generally|universally)\s+(?:assumed|believed|accepted|recognized)\b",
+    re.I,
+)
+
+HOLLOW_VERB_WRAPPERS = [
+    ("AW211", "REVIEW", "Verbose light-verb wrapper (prefer 'use')", re.compile(r"\b(?:make|makes|made|making)\s+use\s+of\b", re.I)),
+    (
+        "AW211",
+        "REVIEW",
+        "Verbose nominalized wrapper (prefer direct verb, e.g. 'analyze'/'investigate')",
+        re.compile(
+            r"\b(?:conduct(?:s|ed|ing)?|perform(?:s|ed|ing)?|carr(?:y|ies|ied|ying)\s+out)\s+an?\s+"
+            r"(?:investigation|analysis|examination|assessment|evaluation)\s+(?:of|into)\b",
+            re.I,
+        ),
+    ),
+    (
+        "AW211",
+        "REVIEW",
+        "Wordy causal wrapper (prefer 'because')",
+        re.compile(r"\b(?:due\s+to|in\s+light\s+of)\s+the\s+fact\s+that\b", re.I),
+    ),
+]
+
+PARA_CLOSING_RECAP_RE = re.compile(
+    r"^\s*(?:Overall|Taken\s+together|Collectively|All\s+in\s+all|In\s+summary|To\s+summarize)\s*,\s*"
+    r"(?:these|our|the\s+above)\s+(?:results|findings|experiments|observations|analyses)\s+"
+    r"(?:confirm|demonstrate|show|indicate|highlight|underscore|validate|verify|illustrate|establish)\b",
     re.I,
 )
 
@@ -404,10 +448,40 @@ def analyze_documents(
                     f"Stacked additive connectors ({len(conn_cluster)} in one paragraph); let causal sentence order carry transitions.",
                 )
 
+            # Narrow paragraph-closing empty recap check (AW212): never fires inside proofs or when closing sentence has math/numbers/refs
+            in_proof = any(pf.start <= p_start < pf.end for pf in doc.proofs)
+            if not in_proof and not doc.is_in_abstract(p_start):
+                p_neut = neut[p_start : p_start + len(p_text)]
+                p_sents = list(re.finditer(r"[^.!?]+[.!?]", p_neut))
+                if len(p_sents) >= 3:
+                    last_m = p_sents[-1]
+                    last_raw = p_text[last_m.start() : last_m.end()]
+                    m_recap = PARA_CLOSING_RECAP_RE.search(last_raw)
+                    if m_recap and not (
+                        CITE_TOK in last_raw
+                        or XREF_TOK in last_raw
+                        or INLINE_TOK in last_raw
+                        or DISPLAY_TOK in last_raw
+                        or re.search(r"\d", last_raw)
+                    ):
+                        ws_lead = len(last_raw) - len(last_raw.lstrip())
+                        add_finding(
+                            doc,
+                            p_start + last_m.start() + ws_lead,
+                            "AW212",
+                            "REVIEW",
+                            " ".join(m_recap.group(0).split()),
+                            "Paragraph-closing summary cliché restates results without new numbers, math, or references; consider ending directly on the evidence.",
+                        )
+
         # Pattern scans across masked_prose
         for rule_id, sev, label, pat in STOCK_CLICHES:
             for m in pat.finditer(mp):
                 add_finding(doc, m.start(), rule_id, sev, " ".join(m.group(0).split()), f"{label}: prefer plain, evidence-specific phrasing.")
+
+        for rule_id, sev, label, pat in HOLLOW_VERB_WRAPPERS:
+            for m in pat.finditer(mp):
+                add_finding(doc, m.start(), rule_id, sev, " ".join(m.group(0).split()), f"{label}.")
 
         for rule_id, sev, label, pat in THROAT_CLEARING:
             for m in pat.finditer(mp):

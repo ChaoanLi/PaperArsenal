@@ -235,8 +235,12 @@ def run_subtraction_audit(
         "peer_tex_directives": peer_directives,
         "subtraction_prompt": (
             "Read the manuscript fresh WITHOUT critic logs. You may ONLY delete, merge, or tighten sentences: "
-            "remove defensive throat-clearing ('It is important to note...', 'We do not claim...'), semicolon chains, "
-            "fragmented `Why...` subheadings/pseudo-headings, `(Q1)/(Q2)` question barrages, mid-sentence bolding, "
-            "and coined hyphenated buzzwords while keeping all `\\MacroName` numbers and `\\cite` keys intact."
+            "remove defensive throat-clearing ('It is important to note...', 'We do not claim...'), promotional verbs "
+            "('boasts', 'unleashes', 'harnesses', 'spearheads', 'stands as a' -> plain 'is'/'has'/'uses'), verbose wrappers "
+            "('make use of' -> 'use', 'due to the fact that' -> 'because'), empty paragraph-closing recaps ('Overall / Taken "
+            "together, these findings confirm...'), semicolon chains, fragmented `Why...` subheadings/pseudo-headings, "
+            "`(Q1)/(Q2)` question barrages, mid-sentence bolding, and coined hyphenated buzzwords. Enforce the two-sided "
+            "register floor: NEVER add contractions, colloquialisms, or rhetorical questions, and preserve agentless passive "
+            "voice in Methods/Simulation Setup, mathematical triples, deductive proof signposts, and all `\\MacroName` numbers and `\\cite` keys."
         ),
     }

@@ -271,7 +271,7 @@ function audit(source, opts) {
     for (const m of intro[0].matchAll(/\\(?:sub(?:sub)?section|(?:sub)?paragraph|textbf)\*?(?:\s*\[[^\]]*\])?\s*\{\s*Why\b/gi))
       flag(intro.index + m.index, "why", "Consider stating the point of this “Why” heading directly.", "可考虑直接写出 Why 标题想表达的观点。");
   }
-  for (const m of prose.matchAll(/\b(?:delve|delves|delving|pivotal|tapestry|unleashing|unlocking|demystifying|seamlessly|testament\s+to|realm\s+of|paradigm\s+shift|game[- ]changing|revolutionary)\b/gi))
+  for (const m of prose.matchAll(/\b(?:delve|delves|delving|tapestry|unleash(?:es|ed|ing)?|unlock(?:s|ed|ing)?|demystifying|seamlessly|boasts?|boasting|harness(?:es|ed|ing)?|spearhead(?:s|ed|ing)?|stands?\s+as\s+an?|serves?\s+as\s+an?\s+(?:testament|cornerstone|linchpin|pillar)|testament\s+to|realm\s+of|paradigm\s+shift|game[- ]changing|revolutionary|(?:make|makes|made|making)\s+use\s+of|due\s+to\s+the\s+fact\s+that|(?:taken\s+together|collectively),\s*(?:these|our)\s+(?:results|findings)\s+(?:confirm|demonstrate))\b|(?<!asymptotically\s)(?<!exact\s)\bpivotal\b(?!\s+(?:quantit(?:y|ies)|statistics?|bootstraps?|inference|distributions?|methods?|tests?|variables?|pivots?)\b)/gi))
     flag(m.index, "phrase", "Consider a more specific phrase than “" + m[0] + "”.", "可考虑用更具体的表述替换 “" + m[0] + "”。");
   let offset = 0;
   for (const m of prose.matchAll(/(?<=[.!?])\s+|\n\s*\n|$/g)) {

@@ -2,10 +2,10 @@
   "file_hashes": {
     "academic-writing": {
       "LICENSE": "ce87e330e4e78af8847374d4e762ba583533741d03dae6859ef102ca29a47169",
-      "SKILL.md": "ebd8956df49ba74a9de1703e5b7f534d4ed192ba1969e9bde54f4d5300166e99",
+      "SKILL.md": "e7f064733d1362e766b72dd6c409779468331576d54410538aec51cc5e5c0d9f",
       "assets/profiles.json": "7deb276ea0064ff263914705c10757cfaae0fda2dac47a32e8fce25a4b70fd07",
       "assets/standard-terms.txt": "dd7d1425cc0c7181af8b329ca85c89a8d797b963941db0a5143628efe8ac9a1b",
-      "references/editorial-principles.md": "b0e12431c546f1c145673aacc612640a05ad327c237fca35762dab8f144f78ff",
+      "references/editorial-principles.md": "bcc91f2219de81c56ab850ae3372fdffba8bb92f1df5884d2a881fce6c9d7a7a",
       "references/figures-and-tables.md": "64742fb4e174b04876868bf6de23696d7dbe474d3d4918c613db397c2a9822fb",
       "references/mathematical-exposition.md": "8a7b3bd55bf2166e25a3a176c4b7f05d9907b9c21a2063835187b2e8f7e89c7b",
       "references/structural-triage.md": "336873f39efe8ac8e65dee76f0175bd8cecaff68ff3cce2d1530dde07f3291bd",
@@ -19,7 +19,7 @@
       "scripts/aw_lint/overhaul.py": "d387667f834a393e7534f35ea57c507ba1af8b25068415144b445cbd121c43f5",
       "scripts/aw_lint/profiles.py": "a7baf5ec2d9116c6937ad3d8d9158f9dcbf046f03510e18d7b88dbac33f2ab3c",
       "scripts/aw_lint/ratchet.py": "a39acfcb241f85a9db05fbf4a24bb0b6bf8baef6073d261377c4f2ebb91b31ea",
-      "scripts/aw_lint/rules.py": "9d7304c3f7a6a1a4588eb732ff3803f476271649844b74a499a899865cee0090",
+      "scripts/aw_lint/rules.py": "4e45ce3431a2e97b92398bb458d413d1947be8df80f37e9c6e43ea548e80ddf3",
       "scripts/aw_lint/tex_fingerprint.py": "3e6306761b88a388fbb49f8e546d143dae08201162987de9df270ea4ad716c30"
     },
     "code-release": {

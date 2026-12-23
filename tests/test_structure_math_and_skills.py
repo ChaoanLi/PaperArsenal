@@ -290,3 +290,105 @@ We summarize boundary conditions and implications for healthcare operations.
 
     # Non-TTY bare `foundry` (`main([])`) must print help and exit 0 without blocking!
     assert cli.main(["--home", str(home), "--scratch", str(scratch)]) == 0
+
+
+def test_targeted_anti_ai_prose_rules_and_quantitative_safe_harbors(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    from paper_arsenal.canon.authority_hierarchy import (
+        measure_manuscript_taste_profile,
+        verify_monotonic_style_and_taste_ratchet,
+    )
+
+    repo_root = Path(__file__).resolve().parents[1]
+    audit_script = repo_root / "skills" / "academic-writing" / "scripts" / "audit_manuscript.py"
+
+    # 1. Legitimate quantitative prose (Methods passive, math `functions`, `serves as a baseline`,
+    #    statistical `pivotal quantity`, math triples, `-tion` domain nouns, deductive proof conclusion,
+    #    and an evidence-bearing closing summary) must produce ZERO findings!
+    clean_quant_tex = tmp_path / "clean_quant.tex"
+    clean_quant_tex.write_text(
+        r"""\documentclass{article}
+\newtheorem{theorem}{Theorem}
+\newenvironment{proof}{Proof.}{QED.}
+\begin{document}
+\section{Methodology and Simulation Design}
+Convex loss functions and spline basis functions are evaluated across regularization, concentration, calibration, and identifiability regimes.
+The plug-in estimator serves as a baseline, and the studentized ratio is an asymptotically pivotal statistic whose finite-sample distribution approximates a pivotal quantity.
+Covariates are drawn independently from a Gaussian design, and bandwidths were selected by five-fold cross-validation across bias, variance, and covariance targets on train, validation, and test splits.
+In parallel workers, the routine unlocks the mutex after updating shared weights.
+
+\begin{theorem}
+Suppose $n \ge 50$. Then the error is $O(n^{-1/2})$.
+\end{theorem}
+\begin{proof}
+We split the proof into two steps. First we bound the empirical fluctuation term. Second we control the deterministic approximation error. Overall, these results show that the remainder is $O(n^{-1})$.
+\end{proof}
+
+Across 500 replications, empirical coverage stays near the nominal level. Under heavy-tailed noise, interval width grows sublinearly. Overall, these results reduce miscoverage by 14.2 percent relative to least squares.
+\end{document}
+""",
+        encoding="utf-8",
+    )
+    proc_clean = subprocess.run(
+        [sys.executable, str(audit_script), str(clean_quant_tex), "--profile", "snippet", "--json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rep_clean = json.loads(proc_clean.stdout)
+    flagged_ids_clean = [f["rule_id"] for f in rep_clean["findings"]]
+    assert "AW201" not in flagged_ids_clean, rep_clean["findings"]
+    assert "AW211" not in flagged_ids_clean, rep_clean["findings"]
+    assert "AW212" not in flagged_ids_clean, rep_clean["findings"]
+
+    # Also verify `authority_hierarchy` counts 0 AI clichés on statistical `pivotal statistic/quantity`!
+    prof_clean = measure_manuscript_taste_profile(clean_quant_tex.read_text(encoding="utf-8"))
+    assert prof_clean["ai_cliche_words"] == 0, prof_clean
+
+    # 2. Promotional copula-avoiding verbs, hollow light-verb wrappers, and content-free paragraph-tail recaps ARE caught!
+    slop_tex = tmp_path / "slop_quant.tex"
+    slop_tex.write_text(
+        r"""\documentclass{article}
+\begin{document}
+\section{Experiments}
+Our benchmark boasts large-scale diversity and stands as a unified framework that harnesses adaptive weighting and serves as a cornerstone for inference.
+To conduct an investigation of tail drift, we make use of synthetic streams due to the fact that real labels arrive late.
+Taken together, these findings confirm that our approach achieves superior stability across settings.
+\end{document}
+""",
+        encoding="utf-8",
+    )
+    proc_slop = subprocess.run(
+        [sys.executable, str(audit_script), str(slop_tex), "--profile", "snippet", "--json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rep_slop = json.loads(proc_slop.stdout)
+    by_rule: dict[str, list[str]] = {}
+    for f in rep_slop["findings"]:
+        by_rule.setdefault(f["rule_id"], []).append(f["match"].lower())
+
+    assert "AW201" in by_rule, rep_slop["findings"]
+    for expected_promo in ("boasts", "stands as a", "harnesses", "serves as a cornerstone"):
+        assert any(expected_promo in m for m in by_rule["AW201"]), (expected_promo, by_rule["AW201"])
+
+    assert "AW211" in by_rule, rep_slop["findings"]
+    for expected_wrap in ("conduct an investigation of", "make use of", "due to the fact that"):
+        assert any(expected_wrap in m for m in by_rule["AW211"]), (expected_wrap, by_rule["AW211"])
+
+    assert "AW212" in by_rule, rep_slop["findings"]
+    assert any("taken together, these findings confirm" in m for m in by_rule["AW212"]), by_rule["AW212"]
+
+    # Authority T0 ratchet blocks injecting `boasts` / `stands as a` / `harnesses` during candidate revision!
+    ratchet = verify_monotonic_style_and_taste_ratchet(
+        clean_quant_tex.read_text(encoding="utf-8"),
+        slop_tex.read_text(encoding="utf-8"),
+        venue="JASA",
+    )
+    assert ratchet["passed"] is False
+    assert any(v["rule_id"] == "T0-NO-AI-CLICHE-WORDS" for v in ratchet["violations"])
+

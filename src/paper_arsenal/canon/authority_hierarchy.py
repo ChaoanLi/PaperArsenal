@@ -33,7 +33,7 @@ AUTHORITY_PYRAMID: list[dict[str, Any]] = [
             "T0-FACTUAL-DECIMAL: Every prose number/percentage must match JSON/CSV experiment outputs (`Decimal`-exact); preserve negative/null boundary findings honestly.",
             "T0-THEOREM-FIDELITY: Preserve 100% of `theorem`/`lemma`/`proposition`/`assumption` math & quantifiers during prose or Math-Diet edits; Lean 4 `#print axioms` must be free of `sorryAx`.",
             "T0-PRIMARY-CITATION: Cite only primary full-text verified claims with exact page/theorem locators; never launder secondary citations.",
-            "T0-PI-ANTI-AI-TASTE: Hard monotonic ban on adding rhetorical questions (`?`) to Abstract/Introduction, chopping Introductions into `\\paragraph{Why...}` mini-headings, coining hyphenated buzzwords, inserting AI clichés (`delve`, `pivotal`, `unleashing`, `tapestry`, `seamlessly`), chaining `>=2` semicolons per sentence, or adding defensive disclaimers.",
+            "T0-PI-ANTI-AI-TASTE: Hard monotonic ban on adding rhetorical questions (`?`) to Abstract/Introduction, chopping Introductions into `\\paragraph{Why...}` mini-headings, coining hyphenated buzzwords, inserting AI clichés or promotional copula-avoiding verbs (`delve`, non-statistical `pivotal`, `unleashing`, `unlocking`, `boasts`, `harnesses`, `spearheads`, `stands as a`, `tapestry`, `seamlessly`), chaining `>=2` semicolons per sentence, adding defensive disclaimers, or over-correcting formal prose into colloquialisms/contractions or rewriting Methods passive voice into repetitive first-person narrative.",
         ],
     },
     {
@@ -122,8 +122,11 @@ _ZERO_ABSTRACT_MATH_VENUES = {
 }
 
 _AI_CLICHE_RE = re.compile(
-    r"\b(?:delve|delves|delving|pivotal|tapestry|unleashing|unlocking|demystifying|"
-    r"seamlessly|testament\s+to|realm\s+of|paradigm\s+shift|game[- ]changing|revolutionary)\b",
+    r"\b(?:delve|delves|delving|tapestry|unleash(?:es|ed|ing)?|unlock(?:s|ed|ing)?(?!\s+(?:the\s+)?(?:mutex|lock|thread|semaphore)\b)|"
+    r"demystifying|seamlessly|boasts?|boasting|harness(?:es|ed|ing)?|spearhead(?:s|ed|ing)?|"
+    r"stands?\s+as\s+an?|serves?\s+as\s+an?\s+(?:testament|cornerstone|linchpin|pillar|catalyst|beacon|panacea)|"
+    r"testament\s+to|realm\s+of|paradigm\s+shift|game[- ]changing|revolutionary)\b"
+    r"|(?<!asymptotically\s)(?<!exact\s)\bpivotal\b(?!\s+(?:quantit(?:y|ies)|statistics?|bootstraps?|inference|distributions?|methods?|tests?|variables?|pivots?)\b)",
     flags=re.IGNORECASE,
 )
 

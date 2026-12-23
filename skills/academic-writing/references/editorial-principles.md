@@ -83,7 +83,30 @@ LLMs are trained on general journalism rules that avoid repeating the same noun 
   - Heading echo: `\subsection{Asymptotic Normality}` followed by `"In this subsection, we study the asymptotic normality of our estimator."`
   - Meta-narration: `"The following table presents the results of our simulation study."`
   - Revision residue: `"In this revision, we added heavy-tailed noise experiments"` inside the manuscript body rather than the response letter.
-- **Fix**: Start the subsection directly with the mathematical setup or main condition. Lead table/figure paragraphs with the substantive finding (`"Table 2 reports empirical coverage across sample sizes: under Gaussian noise, coverage stays within 0.01 of the nominal 0.95 level for n >= 300."`). Remove revision-history narration from manuscript files.
+- **Fix**: Start the subsection directly with the mathematical setup or main condition. Lead table/figure paragraphs with the substantive finding (`"Table 2 reports empirical coverage across sample sizes: under Gaussian noise, coverage stays within 0.01 of the nominal 0.95 level for n >= 300."`). End body paragraphs once the evidence is stated rather than appending a content-free recap (`"Overall / Taken together, these findings confirm the effectiveness of our approach"`), while **preserving deductive proof and derivation signposts** (`"Hence the bias term decays at rate O(h^2), completing Step 1."`). Remove revision-history narration from manuscript files.
+
+### 8. Promotional copula-avoidance and hollow light-verb wrappers
+- **Symptom**: Avoiding plain `is`, `has`, and `uses` in favor of marketing verbs (`"Dataset X boasts 10,000 samples"`, `"This estimator stands as a unified framework"`, `"harnesses"`, `"unleashes"`, `"unlocks"`, `"spearheads"`, `"serves as a testament/cornerstone"`), or wrapping simple verbs in hollow `of`-phrases (`"make use of"`, `"conduct an investigation of"`, `"due to the fact that"`).
+- **Fix**: Use `is`, `has`, `uses`, `investigate`, and `because`. **Safe harbors**: Do not flag mathematical `functions` (`loss functions`, `basis functions`), legitimate statistical baselines (`"serves as a plug-in baseline"`), or standard `-tion/-ity` domain nouns (`regularization`, `concentration`, `calibration`, `identifiability`, `optimality`).
+
+---
+
+## 3.5 Three-Column Register Guardrail & Quantitative Safe Harbors (Prevent Over-Correction)
+
+Removing AI clichés has an asymmetric failure mode: an unanchored editor often drifts *past* formal academic prose into conversational blog voice, rhetorical questions, or choppy fragments. Judge every prose edit against both walls below:
+
+| Scene | Machine Boilerplate *(Fix)* | Colloquial / Rhetorical Over-Correction *(Forbidden)* | Target Quantitative Register *(Goal)* |
+| :--- | :--- | :--- | :--- |
+| **Opening** | *"In recent years, with the rapid development of ML, distribution shift has garnered significant attention."* | *"Distribution shift is everywhere now—and why do standard bounds suddenly fall apart?"* | *"Standard split-conformal intervals lose finite-sample validity when the test distribution shifts after calibration."* |
+| **Role / Property** | *"The proposed estimator stands as a cornerstone and boasts distribution-free guarantees."* | *"Our estimator is basically a go-to fix that packs distribution-free guarantees."* | *"The proposed estimator is distribution-free under exchangeable sampling and has coverage at level $1-\alpha$."* |
+| **Methods / Setup** | *"Through a series of carefully designed steps, we harnessed three benchmarks to showcase robustness."* | *"We drew 500 samples, and then we tuned the bandwidth, and then we checked what happened."* | *"Covariates are drawn independently from $\mathcal{N}(0,\Sigma)$, and bandwidths are selected by five-fold cross-validation across 500 replications."* |
+| **Result & Closing** | *"Table 1 shows miscoverage. Overall, taken together, these findings confirm superior robustness."* | *"You can tell right away from Table 1 that our method wins across the board."* | *"In Table 1, empirical coverage stays within 0.01 of the nominal 0.95 level under $t_2$ errors, whereas OLS drops to 0.58."* *(Stop on the evidence.)* |
+| **Boundary** | *"Although promising results have been achieved, this study still faces certain limitations."* | *"Of course, our method isn't a silver bullet when samples get tiny."* | *"When the effective sample size falls below $n = 40$, interval width exceeds the trivial range (Figure 4)."* |
+
+### Quantitative Safe Harbors (Do NOT "Humanize" Away)
+- **Methods & simulation passive voice**: Agentless passive in *Methods*, *Simulation Design*, and *Experimental Setup* (`"Samples are generated..."`, `"Hyperparameters were selected via..."`) is standard quantitative convention (empirically ~1.6–2x more frequent in human papers than in unguided LLM prose). Never rewrite it into repetitive first-person narrative (`"We generated... and then we selected..."`).
+- **Mathematical triples and parallel structure**: Never break genuine triples (`bias, variance, and covariance`; `train, validation, and test splits`; `coverage, width, and runtime`) or symmetric `Case 1..k` / `Setting 1..k` paragraphs to manufacture artificial "burstiness."
+- **Canonical `-tion / -ity` technical terms**: Never count or replace domain nouns (`regularization`, `concentration`, `distribution`, `calibration`, `identifiability`) as "nominalization bloat."
 
 ---
 
