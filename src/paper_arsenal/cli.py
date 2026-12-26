@@ -93,6 +93,12 @@ from paper_arsenal.formal.lean_bridge import (
     verify_lean4_file,
 )
 from paper_arsenal.hpc.deploy import init_cluster_workspace, run_cluster_doctor
+from paper_arsenal.hpc.remote_cockpit import (
+    connect_and_install_local_cockpit,
+    default_local_config_path,
+    discover_local_ssh_hosts,
+    init_server_remote_profile,
+)
 from paper_arsenal.hpc.slurm import SlurmJobSpec, check_gpu_budget, plan_array_chunks, render_sbatch_script
 from paper_arsenal.hpc.storage import (
     CleanupPlan,
@@ -827,6 +833,42 @@ def build_parser() -> argparse.ArgumentParser:
     p_sl.add_argument("--deadline-date", default="")
     p_sl.add_argument("--container-sqfs", default="")
     p_sl.add_argument("--out-script", default="")
+
+    p_rem = sub.add_parser(
+        "remote",
+        help="Bootstrap privacy-preserving local->HPC persistent cockpit launcher (`--stay` auto-reconnect, `board`, `peek`, `send`)",
+    )
+    rem_sub = p_rem.add_subparsers(dest="remote_cmd", required=True)
+    p_rm_ls = rem_sub.add_parser("discover-ssh", help="List non-wildcard SSH host aliases from local ~/.ssh/config")
+    p_rm_ls.add_argument("--ssh-config", default="", help="Optional path to SSH config")
+
+    p_rm_cn = rem_sub.add_parser(
+        "connect",
+        help="Pull private `0600` cluster profile over SSH and install local one-command cockpit shortcut (e.g., `vp`)",
+    )
+    p_rm_cn.add_argument("--host", default="", help="SSH Host alias from ~/.ssh/config (auto-detected if unambiguous)")
+    p_rm_cn.add_argument("--shortcut", default="", help="Local command name to install in ~/.local/bin (defaults to profile setting)")
+    p_rm_cn.add_argument("--bin-dir", default="", help="Optional target directory for shortcut binary (default: ~/.local/bin)")
+    p_rm_cn.add_argument(
+        "--sync-git-identity",
+        action="store_true",
+        help="Also apply the cluster profile's verified Git user.name & user.email to local `git config --global`",
+    )
+
+    p_rm_sv = rem_sub.add_parser(
+        "init-server-profile",
+        help="Write private `0600` cluster profile on the remote HPC `$HOME` (never stored in Git)",
+    )
+    p_rm_sv.add_argument("--out", default="~/.config/papers/remote_profile.json", help="Private profile path on cluster")
+    p_rm_sv.add_argument("--manager-bin", default="~/.local/bin/papers", help="Remote workspace manager executable")
+    p_rm_sv.add_argument("--default-target", default="hq", help="Default session/command opened when shortcut runs with no args")
+    p_rm_sv.add_argument("--shortcut", default="vp", help="Preferred local shortcut command name")
+    p_rm_sv.add_argument("--control-persist", default="12h", help="SSH ControlPersist duration (default: 12h)")
+    p_rm_sv.add_argument("--git-name", default="", help="Verified Git author name to sync to new workstations")
+    p_rm_sv.add_argument("--git-email", default="", help="Verified Git author email to sync to new workstations")
+
+    p_rm_st = rem_sub.add_parser("status", help="Show active local->HPC remote cockpit configuration")
+    p_rm_st.add_argument("--check-ssh", action="store_true", help=" unused/optional flag reserved for SSH mux check")
 
     # 11. Advanced Research-Company Rules, Scoped Departments, FTS5 Search & MCP Server
     add_company_commands(sub)
@@ -1964,6 +2006,40 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print("\n# --- NEXT ARRAY CHUNK ---\n".join(scripts))
         return 0
+
+    if args.cmd == "remote":
+        if args.remote_cmd == "discover-ssh":
+            cfg_p = Path(args.ssh_config).expanduser().resolve() if args.ssh_config else None
+            _print_out({"ssh_hosts": discover_local_ssh_hosts(cfg_p)}, as_json=True)
+            return 0
+        if args.remote_cmd == "init-server-profile":
+            res_sv = init_server_remote_profile(
+                Path(args.out).expanduser(),
+                remote_manager_bin=args.manager_bin,
+                default_target=args.default_target,
+                default_shortcut=args.shortcut,
+                control_persist=args.control_persist,
+                git_author_name=args.git_name,
+                git_author_email=args.git_email,
+            )
+            _print_out(res_sv, as_json=True)
+            return 0
+        if args.remote_cmd == "connect":
+            b_dir = Path(args.bin_dir).expanduser().resolve() if args.bin_dir else None
+            res_cn = connect_and_install_local_cockpit(
+                ssh_host_alias=args.host,
+                shortcut_name=args.shortcut,
+                bin_dir=b_dir,
+                home_dir=home,
+                sync_git_identity=bool(args.sync_git_identity),
+            )
+            _print_out(res_cn, as_json=True)
+            return 0
+        if args.remote_cmd == "status":
+            cfg_fp = default_local_config_path(home)
+            payload_rm = json.loads(cfg_fp.read_text(encoding="utf-8")) if cfg_fp.is_file() else {"configured": False}
+            _print_out(payload_rm, as_json=True)
+            return 0
 
     return 1
 

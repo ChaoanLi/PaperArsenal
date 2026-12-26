@@ -20,3 +20,4 @@ Continue reversible trials under `.foundry/` without waiting for playback approv
 - For tracking, use `arsenal register` to record the baseline, then `arsenal progress`, `arsenal history` or `arsenal top`. Treat readiness and revision scores as heuristics.
 - Before using `arsenal autopilot --continuous`, agree on provider access, execution permissions and budgets. Inspect `arsenal autopilot --help` (including `--final-cold-gate`) and specify the project and limits. Review any kept changes before applying them to source.
 - For zero-memory 3-vendor blind evaluation and anti-accretion checks, use `arsenal arena {panel,duel,tournament}` and `arsenal craft abstract-bloat`.
+- For privacy-preserving local-to-HPC persistent cockpit bootstrap on a new laptop, run `arsenal remote connect --host <ssh-alias> --sync-git-identity`.
