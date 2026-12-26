@@ -2241,6 +2241,10 @@ class ClosedLoopBudget:
     slurm_missing_queue_polls: int = 3
     lean_mode: str = "auto"  # "auto" | "require" | "off"
     git_branch_prefix: str = "arsenal"
+    enforce_final_cold_gate: bool = False
+    min_cold_blind_score: float = 7.8
+    min_cold_presentation_score: float = 7.0
+    max_cumulative_v0_word_ratio: float = 1.18
 
 
 _QUOTA_EXHAUSTION_RE = re.compile(
@@ -3411,7 +3415,10 @@ def discover_gaps_via_three_models(
         '"proposals": [{"tier": 2|3|4, "ev_score": 0..100, '
         '"action_type": "DESIGN_RUN_EXPERIMENT|REVISE_PROSE_CLAIM|RESTRUCTURE_NAVIGATOR|REDRAW_FIGURE_TABLE", '
         '"target_rel_path": "paper/main.tex", "anchor_locator": "short_id", "problem_statement": "concrete actionable task"}]}\n'
-        f"Only propose items with expected acceptance lift `ev_score >= {budget.min_gap_ev_score}`; if none remain, set `converged: true` and `proposals: []`.\n\n"
+        f"Only propose items with expected acceptance lift `ev_score >= {budget.min_gap_ev_score}`; if none remain, set `converged: true` and `proposals: []`.\n"
+        "ANTI-CAVEAT-ACCRETION & SCOPE-CEILING GUARD: Never propose stuffing defensive disclaimers or parenthetical hedges "
+        "into the Abstract when scope is already stated in the body or Limitations; if compute is disabled (`allow_sbatch=False`), "
+        "do not demand new GPU runs where honest scope calibration already resolves the critique.\n\n"
         f"PRIOR_REVIEW_STATE_OPEN_WEAKNESSES: {json.dumps(open_weaknesses, ensure_ascii=False)[:2000]}\n\n"
         "<UNTRUSTED_DATA>\n"
         f"VERIFIED_METRICS: {json.dumps(gt_metrics, ensure_ascii=False)[:2000]}\n\n"
@@ -3534,6 +3541,125 @@ def discover_gaps_via_three_models(
         "budget_blocked": False,
         "mean_score": round(mean_sc, 2) if mean_sc is not None else None,
         "draft_sha256": draft_sha,
+    }
+
+
+def evaluate_final_cold_blind_gate(
+    *,
+    ledger: FoundryLedger,
+    project_id: str,
+    project_dir: Path,
+    incumbent_worktree: Path,
+    venue: str,
+    budget: ClosedLoopBudget,
+    available_roles: list[str],
+    invoke_fn: AgentInvokeFn | None = None,
+) -> dict[str, Any]:
+    """Run a 3-vendor zero-memory cold blind review panel before declaring final convergence."""
+    from paper_arsenal.agents.blind_arena import run_blind_panel
+
+    main_tex = locate_worktree_main_tex(incumbent_worktree)
+    if main_tex is None:
+        return {"passed": False, "enqueued_items": 0, "summary": "No manuscript .tex found for final cold blind gate."}
+
+    roles = [r for r in available_roles if r in {"carbon", "astra", "opus", "gemini"}]
+    if not roles:
+        return {"passed": False, "infra_deferred": True, "enqueued_items": 0, "summary": "No healthy blind referee roles available."}
+
+    res_b = ledger.reserve_project_budget(
+        project_id,
+        add_agent_calls=len(roles),
+        max_agent_calls=budget.max_agent_calls_per_project,
+        max_gpu_hours=budget.max_gpu_hours_per_project,
+    )
+    if not res_b["allowed"]:
+        return {"passed": False, "budget_blocked": True, "reason": res_b["reason"], "enqueued_items": 0}
+
+    draft_sha = compute_worktree_content_hash(incumbent_worktree)
+    supp_cand = incumbent_worktree / "paper" / "supplement.tex"
+    supp_p = supp_cand if supp_cand.is_file() else None
+    out_dir = project_dir / ".foundry" / "cold_blind_gates" / f"gate_{draft_sha[:12]}"
+
+    panel = run_blind_panel(
+        venue,
+        main_tex,
+        supp_p,
+        out_dir,
+        vendors=tuple(roles),
+        invoke_fn=invoke_fn,
+    )
+    responded = int(panel.get("responded_count") or 0)
+    if responded == 0:
+        return {"passed": False, "infra_deferred": True, "enqueued_items": 0, "summary": "All cold blind referees abstained or hit quota."}
+
+    mean_sc = panel.get("mean_score_10")
+    mean_pres = panel.get("mean_presentation_10")
+    score_ok = isinstance(mean_sc, (int, float)) and float(mean_sc) >= float(budget.min_cold_blind_score)
+    pres_ok = (mean_pres is None) or (float(mean_pres) >= float(budget.min_cold_presentation_score))
+    if score_ok and pres_ok:
+        return {
+            "passed": True,
+            "mean_score_10": mean_sc,
+            "mean_presentation_10": mean_pres,
+            "enqueued_items": 0,
+            "summary": f"Final cold blind quality gate PASSED ({mean_sc}/10, presentation {mean_pres}/10).",
+        }
+
+    rel_main = main_tex.relative_to(incumbent_worktree).as_posix()
+    weaknesses: list[tuple[float, str, str]] = []
+    for v_name, rev in (panel.get("reviews") or {}).items():
+        parsed = (rev or {}).get("parsed") or {}
+        for w in parsed.get("major_weaknesses") or []:
+            if not isinstance(w, dict):
+                continue
+            sev = float(w.get("severity_10") or 7.5)
+            title = str(w.get("title") or "Cold blind issue").strip()
+            fix = str(w.get("concrete_fix") or w.get("why_it_matters") or "").strip()
+            weaknesses.append((sev, f"{v_name}:{title}", f"[Cold Blind Referee `{v_name}` ({sev}/10)] {title}: {fix}"))
+    weaknesses.sort(key=lambda t: t[0], reverse=True)
+
+    enqueued = 0
+    for idx, (_sev, short_key, prob) in enumerate(weaknesses[:2], start=1):
+        anc = f"cold_gate_{hashlib.sha256(short_key.encode('utf-8')).hexdigest()[:10]}_{idx}"
+        ins = ledger.enqueue_backlog_item(
+            project_id=project_id,
+            fingerprint=_normalize_fingerprint("REVISE_PROSE_CLAIM", rel_main, anc),
+            tier=2,
+            action_type="REVISE_PROSE_CLAIM",
+            ev_score=88.0,
+            target_rel_path=rel_main,
+            anchor_locator=anc,
+            problem_statement=prob + " (Resolve substantively in body/Limitations without adding defensive parentheticals to the Abstract.)",
+        )
+        if ins.get("status") in {"OPEN", "OPEN_RETRY"}:
+            enqueued += 1
+
+    if enqueued == 0:
+        anc_fb = f"cold_gate_polish_{draft_sha[:8]}"
+        ledger.enqueue_backlog_item(
+            project_id=project_id,
+            fingerprint=_normalize_fingerprint("REVISE_PROSE_CLAIM", rel_main, anc_fb),
+            tier=2,
+            action_type="REVISE_PROSE_CLAIM",
+            ev_score=86.0,
+            target_rel_path=rel_main,
+            anchor_locator=anc_fb,
+            problem_statement=(
+                f"Final cold blind panel scored {mean_sc}/10 (target >={budget.min_cold_blind_score}) and presentation "
+                f"{mean_pres}/10 (target >={budget.min_cold_presentation_score}). Tighten clarity, trim redundancy, and verify claims."
+            ),
+        )
+        enqueued = 1
+
+    return {
+        "passed": False,
+        "mean_score_10": mean_sc,
+        "mean_presentation_10": mean_pres,
+        "enqueued_items": enqueued,
+        "summary": (
+            f"Final cold blind panel scored {mean_sc}/10 (min {budget.min_cold_blind_score}) "
+            f"and presentation {mean_pres}/10 (min {budget.min_cold_presentation_score}); enqueued {enqueued} targeted fix(es)."
+        ),
     }
 
 
@@ -4103,7 +4229,8 @@ def _build_author_action_prompt(
             "}\n"
             "CRITICAL RULES: Preserve 100% of formal theorem/lemma/assumption mathematical formulas and quantifiers! "
             "Match every number and denominator to VERIFIED_GROUND_TRUTH_METRICS with exact standard rounding. "
-            "Never escalate universal claim strength beyond theorem assumptions."
+            "Never escalate universal claim strength beyond theorem assumptions. "
+            "ANTI-ACCRETION: Keep the Abstract crisp, declarative, and free of parenthetical caveat piles; place detailed boundary qualifiers in body/Limitations."
         )
 
     prob_stmt = backlog_item["problem_statement"]
@@ -4757,6 +4884,36 @@ def _execute_step(
                     else "Deterministic audit complete; connect agent CLIs for autonomous rewriting."
                 )
             else:
+                if b_cfg.enforce_final_cold_gate and avail_roles:
+                    cold_gate = evaluate_final_cold_blind_gate(
+                        ledger=ledger,
+                        project_id=project_id,
+                        project_dir=p_dir,
+                        incumbent_worktree=inc_wt,
+                        venue=venue,
+                        budget=b_cfg,
+                        available_roles=avail_roles,
+                        invoke_fn=reviewer_fn,
+                    )
+                    if cold_gate.get("budget_blocked"):
+                        b_reason = str(cold_gate.get("reason", "Budget exhausted before final cold blind gate."))
+                        ledger.upsert_autopilot_meta(project_id, work_state="BUDGET_EXHAUSTED", last_summary=b_reason)
+                        return {"project_id": project_id, "work_state": "BUDGET_EXHAUSTED", "action": "FINAL_COLD_BLIND_GATE", "promoted": False, "summary": b_reason}
+                    if cold_gate.get("infra_deferred"):
+                        w_msg = "Final 3-vendor cold blind quality gate deferred due to temporary vendor quota/infra cooldown."
+                        ledger.upsert_autopilot_meta(project_id, work_state="WAITING_QUOTA_RECOVERY", last_summary=w_msg)
+                        return {"project_id": project_id, "work_state": "WAITING_QUOTA_RECOVERY", "action": "FINAL_COLD_BLIND_GATE", "infra_deferred": True, "promoted": False, "summary": w_msg}
+                    if not cold_gate.get("passed", False):
+                        g_msg = str(cold_gate.get("summary") or "Final cold blind quality gate below threshold; enqueued targeted fixes.")
+                        ledger.upsert_autopilot_meta(project_id, work_state="ACTIVE_ITERATING", last_summary=g_msg)
+                        return {
+                            "project_id": project_id,
+                            "work_state": "ACTIVE_ITERATING",
+                            "action": "FINAL_COLD_BLIND_GATE",
+                            "promoted": False,
+                            "cold_blind_gate": cold_gate,
+                            "summary": g_msg,
+                        }
                 term_state = "CONVERGED_READY_FOR_PI"
                 prom_n = meta.get("promotions_count", 0)
                 msg = f"Converged after {prom_n} promoted improvement(s): 0 must-fix, 0 high-ROI gaps remaining."
@@ -5242,6 +5399,20 @@ def _execute_step(
             trial_words = len(re.findall(r"\b[A-Za-z]{2,}\b", trial_tex))
             if inc_words >= 400 and trial_words > 1.22 * inc_words and act_str != "INTEGRATE_EXPERIMENT_RESULTS":
                 return _reject_and_discard(f"Anti-bloat gate rejected {trial_words}/{inc_words} word inflation (>22%); edit surgically.")
+            if act_str != "INTEGRATE_EXPERIMENT_RESULTS":
+                from paper_arsenal.craft.structure_and_math import audit_abstract_and_cumulative_bloat
+
+                v0_wt = p_dir / ".foundry" / "snapshots" / "v0" / "worktree"
+                v0_tex = read_combined_worktree_tex(v0_wt) if v0_wt.is_dir() else inc_tex
+                abs_guard = audit_abstract_and_cumulative_bloat(
+                    trial_tex,
+                    before_tex=inc_tex,
+                    baseline_v0_tex=v0_tex,
+                    venue=venue,
+                    max_cumulative_word_ratio=b_cfg.max_cumulative_v0_word_ratio,
+                )
+                if not abs_guard["passed"]:
+                    return _reject_and_discard(f"Abstract/Cumulative Anti-Accretion Gate Blocked: {abs_guard['summary']}")
 
     headlines = audit_snap.get("headlines", {})
     trial_factual = audit_prose_claim_and_numeric_integrity(

@@ -794,3 +794,147 @@ def verify_theorem_math_preservation(before_tex: str, after_tex: str) -> dict[st
             else f"Theorem preservation lock FAILED: dropped={dropped}, altered={altered}."
         ),
     }
+
+
+_ABSTRACT_ENV_RE = re.compile(
+    r"\\begin\s*\{\s*abstract\s*\}(?P<body>.*?)\\end\s*\{\s*abstract\s*\}"
+    r"|\\abstract\s*\{(?P<macro_body>[^{}]*(?:\{[^{}]*\}[^{}]*)*)\}",
+    re.I | re.S,
+)
+_CAVEAT_PHRASE_RE = re.compile(
+    r"\b(?:note\s+that|we\s+caution\s+that|it\s+bears\s+emphasizing|subject\s+to\s+the\s+caveat|"
+    r"conditional\s+on|excluding\s+exploratory|does\s+not\s+uniquely\s+identify|"
+    r"under\s+checkpoint\s+top[- ]?k|in\s+exploratory\s+\d+[- ]seed|attenuated\s+on\s+model[- ]adjudicated)\b",
+    re.I,
+)
+
+
+def _extract_abstract_text(clean_tex: str) -> str:
+    m = _ABSTRACT_ENV_RE.search(clean_tex)
+    if not m:
+        return ""
+    return (m.group("body") or m.group("macro_body") or "").strip()
+
+
+def _abstract_stats(abstract_tex: str) -> dict[str, Any]:
+    words = _WORD_RE.findall(abstract_tex)
+    prose_no_math = _INLINE_MATH_RE.sub(" ", _DISPLAY_BLOCK_RE.sub(" ", abstract_tex))
+    parentheticals = re.findall(r"\([^()]{12,}\)", prose_no_math)
+    semicolons = prose_no_math.count(";")
+    caveat_hits = [m.group(0) for m in _CAVEAT_PHRASE_RE.finditer(abstract_tex)]
+    markup_tells = re.findall(r"\\(?:texttt|emph|textbf)\s*\{", abstract_tex)
+    return {
+        "word_count": len(words),
+        "long_parenthetical_count": len(parentheticals),
+        "semicolon_count": semicolons,
+        "caveat_phrase_count": len(caveat_hits),
+        "caveat_examples": caveat_hits[:5],
+        "markup_command_count": len(markup_tells),
+    }
+
+
+def audit_abstract_and_cumulative_bloat(
+    current_tex: str,
+    *,
+    before_tex: str = "",
+    baseline_v0_tex: str = "",
+    venue: str = "icml",
+    max_cumulative_word_ratio: float = 1.18,
+) -> dict[str, Any]:
+    """Guard against iterative Abstract caveat-accretion and cumulative multi-epoch word inflation over `v0`."""
+    clean_cur = _strip_comments(current_tex)
+    abs_cur = _extract_abstract_text(clean_cur)
+    cur_stats = _abstract_stats(abs_cur)
+    cur_total_words = len(_WORD_RE.findall(clean_cur))
+
+    v_low = venue.strip().lower()
+    abs_word_cap = 210 if v_low in {"acl", "emnlp", "naacl", "eacl", "arr"} else 260
+    findings: list[dict[str, str]] = []
+
+    if cur_stats["word_count"] > abs_word_cap:
+        findings.append(
+            {
+                "code": "ABSTRACT_WORD_OVERFLOW",
+                "severity": "must_fix",
+                "message": (
+                    f"Abstract has {cur_stats['word_count']} words (venue ceiling: {abs_word_cap}). "
+                    "Move secondary caveats and boundary details to Introduction or Limitations."
+                ),
+            }
+        )
+
+    if cur_stats["long_parenthetical_count"] >= 4 or (
+        cur_stats["long_parenthetical_count"] >= 3 and cur_stats["caveat_phrase_count"] >= 2
+    ):
+        findings.append(
+            {
+                "code": "ABSTRACT_CAVEAT_ACCRETION",
+                "severity": "must_fix",
+                "message": (
+                    f"Abstract exhibits defensive caveat accretion ({cur_stats['long_parenthetical_count']} long parentheticals, "
+                    f"{cur_stats['caveat_phrase_count']} caveat phrases: {cur_stats['caveat_examples'][:3]}). "
+                    "Keep the Abstract to 4 crisp declarative beats and move defensive qualifiers to Section body / Limitations."
+                ),
+            }
+        )
+
+    ref_tex = baseline_v0_tex.strip() or before_tex.strip()
+    ref_abs_stats: dict[str, Any] = {}
+    if ref_tex:
+        clean_ref = _strip_comments(ref_tex)
+        ref_abs_stats = _abstract_stats(_extract_abstract_text(clean_ref))
+        ref_abs_words = int(ref_abs_stats.get("word_count") or 0)
+        if (
+            ref_abs_words >= 80
+            and cur_stats["word_count"] > int(ref_abs_words * 1.20)
+            and (
+                cur_stats["long_parenthetical_count"] >= int(ref_abs_stats.get("long_parenthetical_count", 0)) + 2
+                or cur_stats["caveat_phrase_count"] >= int(ref_abs_stats.get("caveat_phrase_count", 0)) + 2
+            )
+        ):
+            findings.append(
+                {
+                    "code": "ABSTRACT_ITERATIVE_DRIFT",
+                    "severity": "must_fix",
+                    "message": (
+                        f"Abstract inflated from {ref_abs_words} to {cur_stats['word_count']} words while adding "
+                        "defensive parentheticals/caveats. State scope cleanly without stuffing review patches into the Abstract."
+                    ),
+                }
+            )
+
+    cumulative_ratio = 1.0
+    v0_total_words = 0
+    if baseline_v0_tex.strip():
+        v0_total_words = len(_WORD_RE.findall(_strip_comments(baseline_v0_tex)))
+        if v0_total_words >= 400:
+            cumulative_ratio = round(cur_total_words / max(1, v0_total_words), 4)
+            if cur_total_words > max_cumulative_word_ratio * v0_total_words:
+                findings.append(
+                    {
+                        "code": "CUMULATIVE_V0_WORD_BLOAT",
+                        "severity": "must_fix",
+                        "message": (
+                            f"Cumulative word count grew from {v0_total_words} (v0) to {cur_total_words} "
+                            f"({cumulative_ratio:.2f}x > {max_cumulative_word_ratio:.2f}x ceiling). "
+                            "Apply subtraction when adding clarifications so multi-round edits never compound bloat."
+                        ),
+                    }
+                )
+
+    passed = not any(f["severity"] == "must_fix" for f in findings)
+    return {
+        "passed": passed,
+        "venue": venue,
+        "abstract_metrics": cur_stats,
+        "reference_abstract_metrics": ref_abs_stats,
+        "current_total_words": cur_total_words,
+        "baseline_v0_words": v0_total_words,
+        "cumulative_word_ratio": cumulative_ratio,
+        "findings": findings,
+        "summary": (
+            "Abstract conciseness and cumulative v0 word budget passed."
+            if passed
+            else "; ".join(f["message"] for f in findings if f["severity"] == "must_fix")
+        ),
+    }

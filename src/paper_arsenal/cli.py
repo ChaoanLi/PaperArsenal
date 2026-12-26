@@ -22,6 +22,13 @@ from paper_arsenal.align import (
     run_interactive_alignment_wizard,
     write_alignment_contract,
 )
+from paper_arsenal.agents.blind_arena import (
+    parse_candidate_spec,
+    run_blind_panel,
+    run_blind_tournament,
+    run_pairwise_blind_duel,
+    sanitize_blind_manuscript,
+)
 from paper_arsenal.agents.editorial import adjudicate_honest_mixed_results, run_subtraction_audit
 from paper_arsenal.agents.runners import probe_agent_clis
 from paper_arsenal.archive.manager import FoundryArchiveManager
@@ -47,6 +54,7 @@ from paper_arsenal.canon.knowledge_packs import build_writer_canon_brief, discov
 from paper_arsenal.canon.tex_fingerprint import build_peer_tex_fingerprint, compare_candidate_to_peer_fingerprint
 from paper_arsenal.console.repl import add_steer_arguments, apply_steer, run_interactive_console
 from paper_arsenal.craft.structure_and_math import (
+    audit_abstract_and_cumulative_bloat,
     audit_macro_structure_and_supplement,
     audit_math_cognitive_load,
     verify_theorem_math_preservation,
@@ -335,6 +343,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_auto.add_argument("--max-no-improve", type=int, default=5, help="Consecutive rejected trials before marking a project STALLED_NO_IMPROVEMENT")
     p_auto.add_argument("--lean-mode", default="auto", choices=["auto", "require", "off"], help="Lean 4 formal theorem gate mode (`require` enforces Lean 4 compilation on all formal claims)")
     p_auto.add_argument("--git-branch-prefix", default="arsenal", help="Native Git branch prefix (`arsenal/<project_id>`) synced inside project `.git` on each promotion")
+    p_auto.add_argument("--final-cold-gate", action="store_true", help="Require a final 3-vendor zero-memory cold blind panel score gate before marking CONVERGED_READY_FOR_PI")
+    p_auto.add_argument("--min-cold-score", type=float, default=7.8, help="Minimum mean 0-10 cold blind score required by --final-cold-gate (default: 7.8)")
+    p_auto.add_argument("--min-cold-presentation", type=float, default=7.0, help="Minimum mean 0-10 cold presentation subscore required by --final-cold-gate (default: 7.0)")
     p_auto.add_argument("--online-peers", action="store_true", help="Auto-fetch matched target-venue arXiv .tex exemplars into .foundry/peers/tex_src")
     p_auto.add_argument("--invoke-agents", action="store_true", help="Request critiques from configured agents")
     p_auto.add_argument("--stop", action="store_true", help="Signal a running background autopilot daemon to stop safely")
@@ -361,6 +372,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_cr_pr = cr_sub.add_parser("preserve-theorems", help="Cryptographically verify that a candidate edit preserved 100%% of formal theorem/assumption math")
     p_cr_pr.add_argument("before_tex")
     p_cr_pr.add_argument("after_tex")
+
+    p_cr_ab = cr_sub.add_parser("abstract-bloat", help="Audit Abstract caveat accretion and cumulative word-count drift against v0")
+    p_cr_ab.add_argument("tex_file", help="Current manuscript .tex file")
+    p_cr_ab.add_argument("--before-tex", default="", help="Optional previous-epoch .tex file")
+    p_cr_ab.add_argument("--v0-tex", default="", help="Optional frozen v0 baseline .tex file")
+    p_cr_ab.add_argument("--venue", default="icml", help="Target venue")
+    p_cr_ab.add_argument("--max-v0-ratio", type=float, default=1.18, help="Maximum cumulative word ratio vs v0 (default: 1.18)")
+
+    p_arena = sub.add_parser("arena", help="Run 3-vendor zero-memory blind review panel, swapped AB/BA duel, or multi-version tournament + roundtable")
+    ar_sub = p_arena.add_subparsers(dest="arena_cmd", required=True)
+    p_ar_pn = ar_sub.add_parser("panel", help="3-vendor independent zero-memory blind review panel")
+    p_ar_pn.add_argument("--venue", default="ICML")
+    p_ar_pn.add_argument("--entry", required=True, help="Path to main .tex file")
+    p_ar_pn.add_argument("--supp", default="", help="Optional standalone supplement .tex file")
+    p_ar_pn.add_argument("--out", required=True, help="Output directory for blind panel artifacts")
+    p_ar_pn.add_argument("--vendors", default="carbon,astra,opus", help="Comma-separated blind referee vendors")
+
+    p_ar_dl = ar_sub.add_parser("duel", help="Position-swapped (AB & BA) 3-vendor pairwise blind comparison")
+    p_ar_dl.add_argument("--venue", default="ICML")
+    p_ar_dl.add_argument("--v1", required=True, help="LABEL1=/path/to/v1/main.tex[::/path/to/supp.tex]")
+    p_ar_dl.add_argument("--v2", required=True, help="LABEL2=/path/to/v2/main.tex[::/path/to/supp.tex]")
+    p_ar_dl.add_argument("--out", required=True, help="Output directory for swapped blind duel")
+    p_ar_dl.add_argument("--vendors", default="carbon,astra,opus", help="Comma-separated blind referee vendors")
+
+    p_ar_tn = ar_sub.add_parser("tournament", help="All-pairs position-swapped AB/BA tournament + 3-chair anonymized Blind Roundtable")
+    p_ar_tn.add_argument("--venue", default="ICML")
+    p_ar_tn.add_argument("--candidate", action="append", required=True, help="Repeatable LABEL=/path/to/main.tex[::/path/to/supp.tex]")
+    p_ar_tn.add_argument("--out", required=True, help="Output directory for tournament & roundtable report")
+    p_ar_tn.add_argument("--vendors", default="carbon,astra,opus", help="Comma-separated blind referee vendors")
 
     # 1. Autonomous Autopilot & Self-Resubmitting Slurm Controller
     p_run = sub.add_parser("run", help="Run the 7-stage unattended research state machine on a project")
@@ -1094,6 +1134,9 @@ def main(argv: list[str] | None = None) -> int:
                 poll_interval_sec=args.interval_sec,
                 lean_mode=args.lean_mode,
                 git_branch_prefix=args.git_branch_prefix,
+                enforce_final_cold_gate=bool(args.final_cold_gate),
+                min_cold_blind_score=float(args.min_cold_score),
+                min_cold_presentation_score=float(args.min_cold_presentation),
             )
             res = run_continuous_autonomous_team(
                 ledger,
@@ -1155,6 +1198,49 @@ def main(argv: list[str] | None = None) -> int:
             rep = verify_theorem_math_preservation(b_tex, a_tex)
             _print_out(rep, as_json=True)
             return 0 if rep["passed"] else 2
+        if args.craft_cmd == "abstract-bloat":
+            cur_t = Path(args.tex_file).read_text(encoding="utf-8", errors="ignore")
+            bef_t = Path(args.before_tex).read_text(encoding="utf-8", errors="ignore") if args.before_tex else ""
+            v0_t = Path(args.v0_tex).read_text(encoding="utf-8", errors="ignore") if args.v0_tex else ""
+            rep_ab = audit_abstract_and_cumulative_bloat(
+                cur_t,
+                before_tex=bef_t,
+                baseline_v0_tex=v0_t,
+                venue=args.venue,
+                max_cumulative_word_ratio=args.max_v0_ratio,
+            )
+            _print_out(rep_ab, as_json=True)
+            return 0 if rep_ab["passed"] else 2
+
+    if args.cmd == "arena":
+        v_tuple = tuple(x.strip() for x in str(args.vendors).split(",") if x.strip()) or ("carbon", "astra", "opus")
+        out_p = Path(args.out).resolve()
+        if args.arena_cmd == "panel":
+            supp_p = Path(args.supp).resolve() if args.supp else None
+            res_pn = run_blind_panel(args.venue, Path(args.entry).resolve(), supp_p, out_p, vendors=v_tuple)
+            _print_out(res_pn, as_json=True)
+            return 0 if res_pn.get("responded_count", 0) > 0 else 2
+        if args.arena_cmd == "duel":
+            lb1, p1, s1 = parse_candidate_spec(args.v1)
+            lb2, p2, s2 = parse_candidate_spec(args.v2)
+            res_dl = run_pairwise_blind_duel(
+                args.venue,
+                lb1,
+                sanitize_blind_manuscript(p1, s1),
+                lb2,
+                sanitize_blind_manuscript(p2, s2),
+                out_p,
+                vendors=v_tuple,
+            )
+            _print_out(res_dl, as_json=True)
+            return 0
+        if args.arena_cmd == "tournament":
+            if len(args.candidate) < 2:
+                parser.error("`arsenal arena tournament` requires at least two `--candidate` arguments.")
+            cands = [parse_candidate_spec(spec) for spec in args.candidate]
+            res_tn = run_blind_tournament(args.venue, cands, out_p, vendors=v_tuple)
+            _print_out(res_tn, as_json=True)
+            return 0
 
     if args.cmd == "run":
         ledger = _open_default_ledger(home, scratch)
